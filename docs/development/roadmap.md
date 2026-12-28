@@ -9,7 +9,7 @@ The kiran port keeps priority over all of this.
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-27 |
 | **0.1.0** | From an image to a texture | M1 to M3 | released 2026-12-28 |
-| **0.2.0** | A whole folder | M4 | all phases done 2026-12-28, not released |
+| **0.2.0** | A whole folder | M4 | released 2026-12-28 |
 | **0.3.0** | In the engine | M5 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -33,7 +33,7 @@ The kiran port keeps priority over all of this.
 - [x] **3.3 The stool in oak** (2026-12-28), together with phase 5.3 of katachi. `katachi-view` shows it.
 - [x] **Release 0.1.0** (2026-12-28)
 
-## 0.2.0 — A whole folder
+## 0.2.0 — A whole folder ✅
 
 *Done when* a game builds all its textures with one command, and a second run without changes does nothing.
 
@@ -41,7 +41,7 @@ The kiran port keeps priority over all of this.
 - [x] **4.2 Only what has changed** (2026-12-28), told by checksum; a report as text and JSON.
 - [x] **4.3 Atlases** (2026-12-28): many small images in one, with a table of their places.
 - [x] **4.4 Pixels as a Cyrius source file** (2026-12-28), for games without a loader, as katachi's tables are for models.
-- [ ] **Release 0.2.0**
+- [x] **Release 0.2.0** (2026-12-28)
 
 ## 0.3.0 — In the engine
 

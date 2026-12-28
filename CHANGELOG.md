@@ -2,7 +2,9 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-28
+
+A whole folder: one command makes all textures of a game, and a second run without changes does nothing.
 
 ### Added
 - **rules**, **folder**, **hada build** — all images of a folder at once. A file, `hada.toml`, says by name or folder what kind each is, with how much effort it is

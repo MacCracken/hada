@@ -1,0 +1,43 @@
+# place.cyr — a folder of its own for each run of a suite that writes files. The gate runs the suites of three targets
+# at the same time; in one folder they would change the files under each other. Include it after src/lib.cyr.
+
+var place = 0;
+
+# The path of `name` in the folder of this run.
+fn own(name: cstring): cstring {
+    var n = strlen(place);
+    var p = alloc(n + strlen(name) + 2);
+    memcpy(p, place, n);
+    store8(p + n, 47);
+    memcpy(p + n + 1, name, strlen(name) + 1);
+    return p;
+}
+
+# Makes the folder: its name has the number of the process and the time, as Wine counts processes on its own.
+fn own_begin() {
+    var digits: u8[32];
+    place = alloc(80);
+    memcpy(place, "build/own-", 11);
+    fmt_int_buf(getpid(), &digits);
+    memcpy(place + strlen(place), &digits, strlen(&digits) + 1);
+    memcpy(place + strlen(place), "-", 2);
+    fmt_int_buf(clock_epoch_ns(), &digits);
+    memcpy(place + strlen(place), &digits, strlen(&digits) + 1);
+    return assert_eq(xmkdir_p(place, 493), 0, "a folder of its own");
+}
+
+# Takes away `folder` and all that is in it.
+fn own_clear(folder: Str) {
+    var all = dir_list_full(folder);
+    for (var i = 0; i < vec_len(all); i = i + 1) {
+        if (is_dir(vec_get(all, i)) == 1) { own_clear(vec_get(all, i)); }
+        else { xunlink(str_cstr(vec_get(all, i))); }
+    }
+    return xrmdir(str_cstr(folder));
+}
+
+# Takes the folder of this run away.
+fn own_end() {
+    own_clear(str_from(place));
+    return assert_eq(is_dir(str_from(place)), 0, "...which is gone again");
+}

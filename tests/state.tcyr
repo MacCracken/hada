@@ -3,9 +3,10 @@
 include "src/lib.cyr"
 include "tests/common.cyr"
 include "tests/random.cyr"
+include "tests/place.cyr"
 
 # Three of the five test images: two as KTX2 and one as PNG.
-const RULES = "from = \"images\"\nto = \"../build/state\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
+const RULES = "from = \"../../tests/images\"\nto = \"state\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
     + "[[rule]]\nmatch = \"*.gif\"\nskip = true\n[[rule]]\nmatch = \"huge.png\"\nskip = true\n"
     + "[[rule]]\nmatch = \"ramp.bmp\"\nas = \"png\"\n";
 const NO_PLAIN = "[[rule]]\nmatch = \"plain.jpg\"\nskip = true\n";
@@ -23,7 +24,7 @@ fn builds(text: cstring, prune): i64 {
     hada_plan_init(&p);
     hada_state_init(&before);
     var bad = hada_rules_parse(&r, text, strlen(text));
-    if (bad == HADA_ERR_NONE) { bad = hada_plan(&p, &r, "tests"); }
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(&p, &r, own(".")); }
     for (var i = 0; i < p.count && bad == HADA_ERR_NONE; i = i + 1) {
         var j: *HadaJob = hada_job(&p, i);           # as the command does: nothing is made when the plan has a hole
         bad = j.error;
@@ -75,22 +76,22 @@ fn copy(from: cstring, to: cstring) {
 # Another image under the same name.
 fn another_image() {
     test_group("the image itself");
-    var rules = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+    var rules = "from = \"art\"\nto = \"out\"\n"
         + "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
-    xmkdir_p("build/state-art", 493);
-    xunlink("build/state-out/hada.state");
-    copy("tests/images/ramp.png", "build/state-art/a.png");
+    xmkdir_p(own("art"), 493);
+    xunlink(own("out/hada.state"));
+    copy("tests/images/ramp.png", own("art/a.png"));
     assert(builds(rules, 0) == 1 && builds(rules, 0) == 0, "made, and then the same");
-    var made = digest("build/state-out/a.ktx2");
-    copy("tests/images/plain.jpg", "build/state-art/a.png");
+    var made = digest(own("out/a.ktx2"));
+    copy("tests/images/plain.jpg", own("art/a.png"));
     assert_eq(builds(rules, 0), 1, "another image under its name: made again");
-    assert(digest("build/state-out/a.ktx2") != made, "...as another file");
-    copy("tests/images/ramp.png", "build/state-art/a.png");
-    assert(builds(rules, 0) == 1 && digest("build/state-out/a.ktx2") == made, "the old one again: as before");
-    copy("tests/images/make.py", "build/state-art/a.png");
+    assert(digest(own("out/a.ktx2")) != made, "...as another file");
+    copy("tests/images/ramp.png", own("art/a.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/a.ktx2")) == made, "the old one again: as before");
+    copy("tests/images/make.py", own("art/a.png"));
     assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "one that is no image fails");
     assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "...every time");
-    copy("tests/images/ramp.png", "build/state-art/a.png");
+    copy("tests/images/ramp.png", own("art/a.png"));
     assert(builds(rules, 0) == 1 && builds(rules, 0) == 0, "...until it is mended");
     return 0;
 }
@@ -98,46 +99,46 @@ fn another_image() {
 # An atlas and its table.
 fn an_atlas() {
     test_group("an atlas");
-    var rules = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+    var rules = "from = \"art\"\nto = \"out\"\n"
         + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*\"\nkind = \"color\"\n";
-    copy("tests/images/plain.jpg", "build/state-art/b.png");
-    xunlink("build/state-out/hada.state");
+    copy("tests/images/plain.jpg", own("art/b.png"));
+    xunlink(own("out/hada.state"));
     assert(builds(rules, 0) == 1 && states[HADA_JOB_SAME] == 0, "two images become one file");
     assert(builds(rules, 0) == 0 && states[HADA_JOB_SAME] == 1 && left == 0, "...once, and neither is left over");
-    var made = digest("build/state-out/s/all.ktx2");
-    var table = digest("build/state-out/s/all.json");
-    copy("tests/images/plain.jpg", "build/state-art/a.png");
+    var made = digest(own("out/s/all.ktx2"));
+    var table = digest(own("out/s/all.json"));
+    copy("tests/images/plain.jpg", own("art/a.png"));
     assert_eq(builds(rules, 0), 1, "one of them has changed");
-    copy("tests/images/ramp.png", "build/state-art/a.png");
-    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.ktx2") == made, "and is as before");
-    xunlink("build/state-out/s/all.json");
+    copy("tests/images/ramp.png", own("art/a.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/s/all.ktx2")) == made, "and is as before");
+    xunlink(own("out/s/all.json"));
     assert_eq(builds(rules, 0), 1, "its table is gone");
-    copy("tests/images/plain.jpg", "build/state-out/s/all.json");
+    copy("tests/images/plain.jpg", own("out/s/all.json"));
     assert_eq(builds(rules, 0), 1, "...or another");
-    assert_eq(digest("build/state-out/s/all.json"), table, "...and is made as it was");
-    copy("tests/images/plain.jpg", "build/state-art/c.png");
+    assert_eq(digest(own("out/s/all.json")), table, "...and is made as it was");
+    copy("tests/images/plain.jpg", own("art/c.png"));
     assert_eq(builds(rules, 0), 1, "a new image");
-    xunlink("build/state-art/c.png");
-    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.ktx2") == made, "which is gone again");
-    xunlink("build/state-art/b.png");
-    copy("tests/images/plain.jpg", "build/state-art/d.png");
-    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.json") != table,
+    xunlink(own("art/c.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/s/all.ktx2")) == made, "which is gone again");
+    xunlink(own("art/b.png"));
+    copy("tests/images/plain.jpg", own("art/d.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/s/all.json")) != table,
       "an image with another name: its table");
-    xunlink("build/state-art/d.png");
-    copy("tests/images/plain.jpg", "build/state-art/b.png");
+    xunlink(own("art/d.png"));
+    copy("tests/images/plain.jpg", own("art/b.png"));
     builds(rules, 0);
-    var two = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+    var two = "from = \"art\"\nto = \"out\"\n"
         + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*\"\nkind = \"color\"\ngap = 8\n";
     assert_eq(builds(two, 0), 1, "a wider gap");
-    copy("tests/images/plain.jpg", "build/state-art/b.jpg");
+    copy("tests/images/plain.jpg", own("art/b.jpg"));
     assert_eq(builds(rules, 0), -HADA_ERR_SAME_NAME, "two images of one name can't be told apart in the table");
-    xunlink("build/state-art/b.jpg");
-    xunlink("build/state-art/b.png");
-    var plain = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+    xunlink(own("art/b.jpg"));
+    xunlink(own("art/b.png"));
+    var plain = "from = \"art\"\nto = \"out\"\n"
         + "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
     assert(builds(plain, 1) == 1 && left == 0, "without the atlas both its files are left over, and taken away");
-    assert(file_exists("build/state-out/s/all.ktx2") == 0 && file_exists("build/state-out/s/all.json") == 0, "...gone");
-    var none = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+    assert(file_exists(own("out/s/all.ktx2")) == 0 && file_exists(own("out/s/all.json")) == 0, "...gone");
+    var none = "from = \"art\"\nto = \"out\"\n"
         + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*.gif\"\nkind = \"color\"\n";
     assert_eq(builds(none, 0), -HADA_ERR_RULES, "an atlas that no image goes into");
     return 0;
@@ -146,12 +147,12 @@ fn an_atlas() {
 # Every sort of change to rules and files.
 fn changes() {
     test_group("only what has changed");
-    xunlink("build/state/hada.state");
+    xunlink(own("state/hada.state"));
     assert_eq(builds(RULES, 0), 3, "at first all three are made");
-    var state = digest("build/state/hada.state");
-    var made = digest("build/state/plain.ktx2");
+    var state = digest(own("state/hada.state"));
+    var made = digest(own("state/plain.ktx2"));
     assert(builds(RULES, 0) == 0 && states[HADA_JOB_SAME] == 3, "then none");
-    assert_eq(digest("build/state/hada.state"), state, "...and the state stays as it is");
+    assert_eq(digest(own("state/hada.state")), state, "...and the state stays as it is");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\neffort = \"best\"\n", 0), 1, "another effort for one");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\neffort = \"best\"\n", 0), 0, "...once");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"mask\"\n", 0), 1, "another kind");
@@ -167,7 +168,7 @@ fn changes() {
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nsize = 8\n", 0), 1, "smaller");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nformat = \"bc1\"\n", 0), 1, "another format");
     assert_eq(builds(RULES, 0), 1, "and back");
-    assert_eq(digest("build/state/plain.ktx2"), made, "...to the very same file");
+    assert_eq(digest(own("state/plain.ktx2")), made, "...to the very same file");
     assert_eq(builds_with("[[rule]]\nmatch = \"*\"\ndepth = 0.5\nonce = true\n", 0), 0,
       "a depth means nothing to colors");
     assert_eq(builds_with("[[rule]]\nmatch = \"ramp.bmp\"\neffort = \"best\"\nformat = \"bc3\"\n", 0), 0,
@@ -175,29 +176,29 @@ fn changes() {
 
     test_group("a file that was touched");
     var bytes: HadaBytes;
-    _hada_load("build/state/plain.ktx2", 65536, &bytes);
+    _hada_load(own("state/plain.ktx2"), 65536, &bytes);
     store8(bytes.data + bytes.size - 1, load8(bytes.data + bytes.size - 1) ^ 1);
-    hada_save(&bytes, "build/state/plain.ktx2");
+    hada_save(&bytes, own("state/plain.ktx2"));
     hada_bytes_drop(&bytes);
     assert_eq(builds(RULES, 0), 1, "one bit in it: it is made again");
-    assert_eq(digest("build/state/plain.ktx2"), made, "...as it was");
-    xunlink("build/state/plain.ktx2");
+    assert_eq(digest(own("state/plain.ktx2")), made, "...as it was");
+    xunlink(own("state/plain.ktx2"));
     assert_eq(builds(RULES, 0), 1, "taken away: it is made again");
 
     test_group("what is left over");
     assert(builds_with(NO_PLAIN, 0) == 0 && left == 1, "one that no image becomes");
     assert(builds_with(NO_PLAIN, 0) == 0 && left == 1, "...is not forgotten");
-    assert(file_exists("build/state/plain.ktx2") == 1 && builds(RULES, 0) == 0 && left == 0,
+    assert(file_exists(own("state/plain.ktx2")) == 1 && builds(RULES, 0) == 0 && left == 0,
       "nor lost, if it comes back");
-    _hada_load("build/state/plain.ktx2", 65536, &bytes);
+    _hada_load(own("state/plain.ktx2"), 65536, &bytes);
     store8(bytes.data + 100, load8(bytes.data + 100) ^ 1);
-    hada_save(&bytes, "build/state/plain.ktx2");
+    hada_save(&bytes, own("state/plain.ktx2"));
     hada_bytes_drop(&bytes);
     assert(builds_with(NO_PLAIN, 1) == 0 && left == 1, "a changed one is not taken away");
-    assert_eq(file_exists("build/state/plain.ktx2"), 1, "...it may be somebody's work");
+    assert_eq(file_exists(own("state/plain.ktx2")), 1, "...it may be somebody's work");
     builds(RULES, 0);
     assert(builds_with(NO_PLAIN, 1) == 0 && left == 0, "the one made here is");
-    assert_eq(file_exists("build/state/plain.ktx2"), 0, "...gone");
+    assert_eq(file_exists(own("state/plain.ktx2")), 0, "...gone");
     assert(builds_with(NO_PLAIN, 0) == 0 && left == 0, "...and forgotten");
     return 0;
 }
@@ -217,7 +218,7 @@ fn strange() {
     test_group("a state that makes no sense");
     builds(RULES, 0);
     var bytes: HadaBytes;
-    _hada_load("build/state/hada.state", 65536, &bytes);
+    _hada_load(own("state/hada.state"), 65536, &bytes);
     assert_eq(files_in(bytes.data, bytes.size), 3, "the real one has three files");
     var read = 0;
     for (var n = 0; n < bytes.size; n = n + 1) {     # cut off anywhere but behind a line
@@ -259,7 +260,7 @@ fn strange() {
     }
     assert_eq(crashes, 0, "4,000 damaged ones do no harm");
     bytes.size = 40;
-    hada_save(&bytes, "build/state/hada.state");
+    hada_save(&bytes, own("state/hada.state"));
     hada_bytes_drop(&bytes);
     assert(builds(RULES, 0) == 3 && left == 0, "with such a one all is made again");
 
@@ -271,7 +272,7 @@ fn strange() {
     hada_plan_init(&p);
     hada_state_init(&before);
     hada_rules_parse(&r, RULES, strlen(RULES));
-    hada_plan(&p, &r, "tests");
+    hada_plan(&p, &r, own("."));
     hada_state_read(&before, p.to);
     var steps = 0;
     var clean = 1;
@@ -309,10 +310,12 @@ fn strange() {
 # Runs the suite.
 fn main() {
     begin();
+    own_begin();
     another_image();
     an_atlas();
     changes();
     strange();
+    own_end();
     return done();
 }
 

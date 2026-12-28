@@ -3,6 +3,9 @@
 include "src/lib.cyr"
 include "tests/common.cyr"
 include "tests/pictures.cyr"
+include "tests/place.cyr"
+
+var base = "tests";                                  # the folder that rules are seen from
 
 # 1 when `path` seen from `base` is `want`.
 fn seen(base: cstring, path: cstring, want: cstring): i64 {
@@ -48,7 +51,7 @@ fn plan(p: *HadaPlan, r: *HadaRules, text: cstring): i64 {
     hada_plan_drop(p);
     hada_rules_drop(r);
     var bad = hada_rules_parse(r, text, strlen(text));
-    if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, "tests"); }
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, base); }
     return bad;
 }
 
@@ -130,7 +133,8 @@ fn plans(p: *HadaPlan, r: *HadaRules) {
 # What is made.
 fn making(p: *HadaPlan, r: *HadaRules) {
     test_group("made as planned");
-    assert_eq(plan(p, r, "from = \"images\"\nto = \"../build/folder/new\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
+    base = own(".");
+    assert_eq(plan(p, r, "from = \"../../tests/images\"\nto = \"new\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
 
         + "[[rule]]\nmatch = \"ramp.bmp\"\nskip = true\n"
         + "[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\n"
@@ -207,7 +211,9 @@ fn main() {
     hada_rules_init(&r);
     paths();
     plans(&p, &r);
+    own_begin();
     making(&p, &r);
+    own_end();
     hada_plan_drop(&p);
     hada_rules_drop(&r);
     return done();

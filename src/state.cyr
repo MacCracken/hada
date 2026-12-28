@@ -5,7 +5,7 @@
 # left alone when both still hold.
 
 # The version, as VERSION has it: a new one makes every file again. The gate compares them.
-fn hada_version(): cstring { return "0.1.0"; }
+fn hada_version(): cstring { return "0.2.0"; }
 
 const _HADA_STATE_HEAD = "hada.state 1\n";           # the first line; the number is that of the layout
 const _HADA_STATE_FILE = "hada.state";
