@@ -18,6 +18,9 @@ struct HadaAtlas { image: HadaImage; places; count; levels; }
 #must_use
 fn hada_atlas_image(a: *HadaAtlas): *HadaImage { var p = a; return p + offsetof(HadaAtlas, image); }
 
+# The atlas at `p`.
+fn _hada_atlas_at(p): *HadaAtlas { return p; }
+
 # Place `i`, from 0.
 #must_use
 fn hada_place(a: *HadaAtlas, i): *HadaPlace { return a.places + i * sizeof(HadaPlace); }

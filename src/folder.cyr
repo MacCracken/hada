@@ -207,6 +207,7 @@ fn hada_images_in(folder: cstring, paths, failed): i64 {
 # The ending of a file that is written `as`.
 fn _hada_as_ending(as): cstring {
     if (as == HADA_AS_PNG) { return ".png"; }
+    if (as == HADA_AS_SOURCE) { return ".cyr"; }
     return ".ktx2";
 }
 
@@ -482,15 +483,18 @@ fn _hada_job_make(j: *HadaJob, image: *HadaBytes, processes): i64 {
     var h: HadaHow;
     hada_image_init(&im);
     hada_bytes_init(&out);
+    memset(&h, 0, sizeof(HadaHow));
     h.effort = j.effort;
     h.format = j.format;
     h.jobs = processes;
     h.size = j.size;
-    h.levels = 0;
+    h.title = _hada_title(j.to);
     var bad = hada_decode(&im, image.data, image.size, 0);
     if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    if (h.title == 0) { bad = HADA_ERR_MEMORY; }
     if (bad == HADA_ERR_NONE) { bad = hada_make(&im, j.kind, j.as, &h, &out, hada_job_made(j)); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&out, j.to, _hada_job_sum(j)); }
+    if (h.title != 0) { fl_free(h.title); }
     hada_bytes_drop(&out);
     hada_image_drop(&im);
     return bad;
@@ -522,15 +526,21 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
     }
     if (bad == HADA_ERR_NONE) {
         j.from = paths[0];
-        bad = hada_atlas(images, j.count, j.gap, j.size, 0, &a);
+        # A program that takes texels from a source file often needs sides that are powers of two.
+        bad = hada_atlas(images, j.count, j.gap, j.size, j.as == HADA_AS_SOURCE, &a);
     }
     for (var i = 0; i < j.count; i = i + 1) { hada_image_drop(_hada_image_at(images + i * sizeof(HadaImage))); }
     fl_free(images);
     h.levels = a.levels;
+    h.title = _hada_title(j.to);
+    h.atlas = &a;
+    h.names = j.names;
+    if (h.title == 0) { bad = HADA_ERR_MEMORY; }
     if (bad == HADA_ERR_NONE) { bad = hada_make(hada_atlas_image(&a), j.kind, j.as, &h, &out, hada_job_made(j)); }
     if (bad == HADA_ERR_NONE) { bad = hada_atlas_table(&a, _hada_words(j.names), &table); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&table, j.table, _hada_job_second(j)); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&out, j.to, _hada_job_sum(j)); }
+    if (h.title != 0) { fl_free(h.title); }
     hada_bytes_drop(&table);
     hada_bytes_drop(&out);
     hada_atlas_drop(&a);

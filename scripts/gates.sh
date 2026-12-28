@@ -159,7 +159,7 @@ part_command() {
         "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
         "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4" \
         "convert a.png b.ktx2 --kind mask --format bc7" "convert a.png b.ktx2 --kind orm --format bc6" \
-        "convert a.png b.png --kind color --size 3" "convert a.png b.png --kind color --effort best" "convert a.png b.png --kind color --jobs 2" \
+        "convert a.png b.png --kind color --size 3" "convert a.png b.png --kind color --effort best" "convert a.png b.png --kind color --jobs 2" "convert a.png b.cyr --kind color --effort best" \
         "convert a.png b.ktx2 --kind color --from height" "convert a.png b.ktx2 --kind normal --from color" \
         "convert a.png b.ktx2 --kind normal --depth 0.1" "convert a.png b.ktx2 --kind normal --once" \
         "convert a.png b.ktx2 --kind normal --from height --depth 0" "convert a.png b.ktx2 --kind normal --from height --depth 1x" \
@@ -232,6 +232,58 @@ assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || 
         || { cat "$d/told"; bad "an image without a kind"; }
     cp tests/images/huge.png "$d/game/art/"
     "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "2 files made, 1 unchanged, 1 failed" || bad "one image that fails among others"
+    # Texels as a source file: a program that includes them finds the very texels of the image, and an atlas its places.
+    "$hada" convert tests/images/ramp.png "$d/ramp-1.cyr" --kind color | grep -q "ramp-1.cyr: 16 x 8, Cyrius, " || bad "a source file"
+    "$hada" convert tests/images/ramp.png "$d/bytes.cyr" --kind mask > /dev/null || bad "a source file of bytes"
+    mkdir -p "$d/pair"
+    cp tests/images/ramp.png "$d/pair/a b.png"
+    cp tests/images/plain.jpg "$d/pair/c.jpg"
+    "$hada" atlas "$d/sheet.cyr" "$d/pair" --kind color > /dev/null || bad "an atlas as a source file"
+    for i in ramp-1 bytes sheet; do
+        cyrius fmt --check "$d/$i.cyr" > /dev/null || bad "the format of $i.cyr"
+        ! cyrius lint "$d/$i.cyr" 2>&1 | grep 'warn line' || bad "lint of $i.cyr"
+    done
+    cat > "$d/reader.cyr" <<CYR
+include "src/lib.cyr"
+include "$d/ramp-1.cyr"
+include "$d/bytes.cyr"
+include "$d/sheet.cyr"
+fn word(im: *HadaImage, i): i64 {
+    var p = im.pixels + 4 * i;
+    return (load8(p + 3) << 24) | (load8(p) << 16) | (load8(p + 1) << 8) | load8(p + 2);
+}
+fn main() {
+    alloc_init();
+    var a: HadaImage;
+    var c: HadaImage;
+    hada_image_init(&a);
+    hada_image_init(&c);
+    hada_read(&a, "tests/images/ramp.png", 0);
+    hada_read(&c, "tests/images/plain.jpg", 0);
+    if (RAMP_1_WIDTH != 16 || RAMP_1_HEIGHT != 8 || SHEET_PLACES != 2) { return 1; }
+    for (var i = 0; i < 128; i = i + 1) {
+        if ((load32(&ramp_1_texels + 4 * i) & 0xFFFFFFFF) != word(&a, i)) { return 2; }
+        if (load8(&bytes_texels + i) != load8(a.pixels + 4 * i)) { return 3; }
+    }
+    for (var k = 0; k < 2; k = k + 1) {
+        var im: *HadaImage = &a;
+        if (k == SHEET_PLACE_C) { im = &c; }
+        var at = &sheet_places + 16 * k;
+        if (load32(at + 8) != im.width || load32(at + 12) != im.height) { return 4; }
+        for (var i = 0; i < im.width * im.height; i = i + 1) {
+            var x = load32(at) + i % im.width;
+            var y = load32(at + 4) + i / im.width;
+            if ((load32(&sheet_texels + 4 * (y * SHEET_WIDTH + x)) & 0xFFFFFFFF) != word(im, i)) { return 5; }
+        }
+    }
+    return 10 + SHEET_PLACE_A_B;
+}
+var r = main();
+sys_exit_group(r);
+CYR
+    cyrius build "$d/reader.cyr" "$d/reader" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "a program that includes texels"; }
+    "$d/reader"
+    [ $? -eq 10 ] || bad "a program finds other texels in its source file"
     # An atlas, by the command and by rules: the same files. Its table says where each image lies.
     mkdir -p "$d/game/art/icons"
     for i in 1 2 3; do cp tests/images/plain.jpg "$d/game/art/icons/i$i.jpg"; done
@@ -271,7 +323,7 @@ assert r["unchanged"] == 4 and r["files"][0]["table"].endswith("icons.json") and
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
-    echo "the command converts, packs, checks, builds, makes atlases, refuses and explains"
+    echo "the command converts, packs, checks, builds, makes atlases and source files, refuses and explains"
     cyrius build examples/patterns.cyr "$OUT/patterns" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building patterns"; }
     "$OUT/patterns" "$d/patterns.png" || bad "drawing the patterns"
     cmp "$d/patterns.png" docs/images/patterns.png || bad "docs/images/patterns.png is not what examples/patterns.cyr draws"

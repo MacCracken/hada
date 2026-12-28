@@ -12,7 +12,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   programs.
 - **atlas**, **hada atlas** — many small images in one, with a table of their places as JSON. Each has a border of its own edge, and the file only as many levels as
   that lasts, so that no texel mixes two images ([ADR 0014](docs/adr/0014-an-atlas-has-no-seams.md)). In the rules it is an `[[atlas]]`.
+- **source** — an image as a Cyrius source file with its texels as a table, for programs that can't load one: `convert`, `pack` or `atlas` with a name that ends in
+  `.cyr`, or `as = "cyr"` in the rules ([ADR 0015](docs/adr/0015-texels-as-a-table-of-words.md)).
 - `--size N` for `convert` and `pack`: the image is halved until no side has more than N texels.
+
+### Fixed
+- `sync`, which sankoch includes, is locked with the other modules of the standard library. Before, a build took it from whichever toolchain was there.
 
 ## [0.1.0] - 2026-12-28
 

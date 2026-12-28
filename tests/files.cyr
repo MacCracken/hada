@@ -5,7 +5,7 @@ include "src/lib.cyr"
 include "tests/pictures.cyr"
 include "tests/samples.cyr"
 
-# Writes a normal map made from heights as a PNG: an error code.
+# Writes a normal map made from heights as a PNG and as a source file: an error code.
 fn slopes(): i64 {
     var im: HadaImage;
     var made: HadaImage;
@@ -17,6 +17,9 @@ fn slopes(): i64 {
     if (bad == HADA_ERR_NONE) { bad = hada_normals(&im, 0.1, 1, &made); }
     if (bad == HADA_ERR_NONE) { bad = hada_png(&made, &out); }
     if (bad == HADA_ERR_NONE) { bad = hada_save(&out, "build/gates/files/slopes.png"); }
+    hada_bytes_drop(&out);
+    if (bad == HADA_ERR_NONE) { bad = hada_source(&made, HADA_NORMAL, "slopes", 0, 0, &out); }
+    if (bad == HADA_ERR_NONE) { bad = hada_save(&out, "build/gates/files/slopes.cyr"); }
     hada_bytes_drop(&out);
     hada_image_drop(&made);
     hada_image_drop(&im);

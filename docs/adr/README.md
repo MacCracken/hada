@@ -35,3 +35,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0012](0012-rules-one-over-the-other.md) | A folder is made by rules that lie one over the other | — |
 | [0013](0013-told-by-checksum.md) | What has changed is told by checksum | — |
 | [0014](0014-an-atlas-has-no-seams.md) | An atlas has only as many levels as its borders last | — |
+| [0015](0015-texels-as-a-table-of-words.md) | A source file holds texels as a table of words | — |

@@ -104,7 +104,7 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M1 One image** ✅ | read, mipmaps in linear light, BC1 and BC7, write KTX2; `convert` | Khronos's `ktx validate` accepts the file, mabda loads it, and its picture is the PNG's within a set limit |
 | **M2 Kinds** ✅ | color, normal, packed roughness and metalness, height; normal maps from heights; BC4 and BC5; `check` | each kind has an image that is treated wrongly without its kind, and right with it |
 | **M3 Computed textures** ✅ | patterns that repeat without a seam, parameters, all maps of a material at once | katachi's stool is made of oak, and `katachi-view` shows it |
-| **M4 A whole folder** | rules by name or folder, only what has changed, several processes, a report as JSON; atlases; pixels as a Cyrius source file for games without a loader | a game builds its textures with one command |
+| **M4 A whole folder** ✅ | rules by name or folder, only what has changed, several processes, a report as JSON; atlases; pixels as a Cyrius source file for games without a loader | a game builds its textures with one command |
 | **M5 In the engine** | kiran's `PreprocessPipeline` calls it, after the port | a scene in kiran loads a KTX2 file made here |
 
 ### Probes

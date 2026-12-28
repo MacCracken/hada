@@ -44,6 +44,7 @@ enum HadaErrorCode {
     HADA_ERR_FOLDER = 24;            # a folder that can't be read
     HADA_ERR_GAP = 25;               # a gap that is no power of two up to 64
     HADA_ERR_ROOM = 26;              # images that don't fit into one atlas
+    HADA_ERR_NAMES = 27;             # images of an atlas whose names become one in a source file
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -76,6 +77,7 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_FOLDER) { return "the folder can't be read"; }
     if (code == HADA_ERR_GAP) { return "the gap has to be 0, 1, 2, 4, 8, 16, 32 or 64"; }
     if (code == HADA_ERR_ROOM) { return "the images don't fit into an atlas of this size"; }
+    if (code == HADA_ERR_NAMES) { return "two images of the atlas would get the same name in the source file"; }
     return "unknown error";
 }
 
@@ -1287,6 +1289,9 @@ struct HadaAtlas { image: HadaImage; places; count; levels; }
 #must_use
 fn hada_atlas_image(a: *HadaAtlas): *HadaImage { var p = a; return p + offsetof(HadaAtlas, image); }
 
+# The atlas at `p`.
+fn _hada_atlas_at(p): *HadaAtlas { return p; }
+
 # Place `i`, from 0.
 #must_use
 fn hada_place(a: *HadaAtlas, i): *HadaPlace { return a.places + i * sizeof(HadaPlace); }
@@ -1902,6 +1907,188 @@ fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
     return 0;
 }
 
+# --- source.cyr ---
+
+# source.cyr — an image as a Cyrius source file, for a program that can't load one: a game on the bare kernel, say.
+#
+# The file holds the texels as a table of words, 0xAARRGGBB, which is what a screen of 32 bits takes and what the games
+# of AGNOS draw from. Heights and masks need only a byte for each. For an atlas there are the places as well, and a
+# constant for each image that says which of them is its own.
+
+const HADA_SOURCE_MOST = 1048576;                    # the most texels that a source file may have: 1024 by 1024
+
+# Adds `name` as a part of a name in Cyrius: small letters, or capital ones with `capital` 1, and _ for all that is
+# neither a letter nor a digit.
+fn _hada_put_name(t: *HadaText, name: cstring, capital): i64 {
+    for (var i = 0; load8(name + i) != 0; i = i + 1) {
+        var c = load8(name + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        var letter = c >= 97 && c <= 122;
+        if (letter == 0 && (c < 48 || c > 57)) { c = 95; }
+        if (letter == 1 && capital == 1) { c = c - 32; }
+        var one: u8[2];
+        store8(&one, c);
+        hada_text_bytes(t, &one, 1);
+    }
+    return 0;
+}
+
+# Adds the name of the image, which must not begin with a digit.
+fn _hada_put_title(t: *HadaText, title: cstring, capital): i64 {
+    var c = load8(title);
+    if (c >= 48 && c <= 57) {
+        if (capital == 1) { hada_text_put(t, "T"); } else { hada_text_put(t, "t"); }
+    }
+    return _hada_put_name(t, title, capital);
+}
+
+# Adds "const TITLE_WHAT = n;".
+fn _hada_put_const(t: *HadaText, title: cstring, what: cstring, n): i64 {
+    hada_text_put(t, "const ");
+    _hada_put_title(t, title, 1);
+    hada_text_put(t, "_");
+    _hada_put_name(t, what, 1);
+    hada_text_put(t, " = ");
+    hada_text_int(t, n);
+    return hada_text_put(t, ";\n");
+}
+
+# Adds the head of a table of `n` numbers of the type `type`.
+fn _hada_put_table(t: *HadaText, title: cstring, what: cstring, type: cstring, n): i64 {
+    hada_text_put(t, "var ");
+    _hada_put_title(t, title, 0);
+    hada_text_put(t, "_");
+    hada_text_put(t, what);
+    hada_text_put(t, ": ");
+    hada_text_put(t, type);
+    hada_text_put(t, "[");
+    hada_text_int(t, n);
+    return hada_text_put(t, "] = {\n");
+}
+
+# Adds the texels: words of 0xAARRGGBB, or with `single` 1 the red bytes.
+fn _hada_put_texels(t: *HadaText, im: *HadaImage, single): i64 {
+    var digits = "0123456789ABCDEF";
+    var n = im.width * im.height;
+    var line: u8[128];
+    var each = 8;                                    # on a line
+    if (single == 1) { each = 16; }
+    for (var i = 0; i < n; i = i + each) {
+        var at = 4;
+        memset(&line, 32, 4);
+        for (var k = i; k < i + each && k < n; k = k + 1) {
+            var p = im.pixels + 4 * k;
+            var v = load8(p) << 16 | load8(p + 1) << 8 | load8(p + 2) | load8(p + 3) << 24;
+            var top = 28;
+            if (single == 1) {
+                v = load8(p);
+                top = 4;
+            }
+            memcpy(&line + at, "0x", 2);
+            at = at + 2;
+            for (var bit = top; bit >= 0; bit = bit - 4) {
+                store8(&line + at, load8(digits + ((v >> bit) & 15)));
+                at = at + 1;
+            }
+            memcpy(&line + at, ", ", 2);
+            at = at + 2;
+        }
+        store8(&line + at - 1, 10);
+        hada_text_bytes(t, &line, at);
+    }
+    return hada_text_put(t, "};\n");
+}
+
+# How many bytes at the beginning of all `n` names are folders that they share.
+fn _hada_shared(names: *i64, n): i64 {
+    var end = 0;
+    for (var i = 0; load8(names[0] + i) != 0; i = i + 1) {
+        for (var k = 1; k < n; k = k + 1) { if (load8(names[k] + i) != load8(names[0] + i)) { return end; } }
+        if (load8(names[0] + i) == 47) { end = i + 1; }
+    }
+    return end;
+}
+
+# 1 when the texts a and b would become the same name in Cyrius.
+fn _hada_same_word(a, b): i64 {
+    var x: HadaText;
+    var y: HadaText;
+    hada_text_init(&x);
+    hada_text_init(&y);
+    _hada_put_name(&x, a, 0);
+    _hada_put_name(&y, b, 0);
+    var same = x.size == y.size;
+    if (same == 1 && x.size > 0) { same = memeq(x.data, y.data, x.size); }
+    if (x.data != 0) { fl_free(x.data); }
+    if (y.data != 0) { fl_free(y.data); }
+    return same;
+}
+
+# Adds the places of the atlas `a`, whose images are called as the words at `names` say.
+fn _hada_put_places(t: *HadaText, title: cstring, a: *HadaAtlas, names: *i64): i64 {
+    var skip = _hada_shared(names, a.count);
+    hada_text_put(t, "\n# How many images there are, and the number of each in the table of places.\n");
+    _hada_put_const(t, title, "places", a.count);
+    for (var i = 0; i < a.count; i = i + 1) {
+        hada_text_put(t, "const ");
+        _hada_put_title(t, title, 1);
+        hada_text_put(t, "_PLACE_");
+        _hada_put_name(t, names[i] + skip, 1);
+        hada_text_put(t, " = ");
+        hada_text_int(t, i);
+        hada_text_put(t, ";\n");
+    }
+    hada_text_put(t, "\n# x, y, width and height of each, in texels.\n");
+    _hada_put_table(t, title, "places", "i32", 4 * a.count);
+    for (var i = 0; i < a.count; i = i + 1) {
+        var p: *HadaPlace = hada_place(a, i);
+        hada_text_put(t, "    ");
+        hada_text_int(t, p.x);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.y);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.width);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.height);
+        hada_text_put(t, ",\n");
+    }
+    return hada_text_put(t, "};\n");
+}
+
+# Writes `im`, taken for `kind`, as a source file into `out`, which holds nothing yet; to be freed with
+# hada_bytes_drop. `title` is what its tables are called. `a` is the atlas that the image is, whose images are called as
+# the words at `names` say, or 0. An error code: HADA_ERR_NAMES when two of them would become one constant.
+fn hada_source(im: *HadaImage, kind, title: cstring, a: *HadaAtlas, names: *i64, out: *HadaBytes): i64 {
+    if (im.pixels == 0) { return HADA_ERR_SIZE; }
+    if (im.width * im.height > HADA_SOURCE_MOST) { return HADA_ERR_TOO_BIG; }
+    if (a != 0) {
+        for (var i = 1; i < a.count; i = i + 1) {
+            for (var k = 0; k < i; k = k + 1) {
+                if (_hada_same_word(names[i], names[k]) == 1) { return HADA_ERR_NAMES; }
+            }
+        }
+    }
+    var single = kind == HADA_HEIGHT || kind == HADA_MASK;
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_put(&t, "# An image as texels, written by hada. Change the image, not this file.\n#\n");
+    if (single == 1) { hada_text_put(&t, "# One byte for each"); }
+    elif (kind == HADA_NORMAL) {
+        hada_text_put(&t, "# One word for each, 0xFFXXYYZZ, a direction with 128 for 0 and y up");
+    }
+    elif (kind == HADA_ORM) { hada_text_put(&t, "# One word for each, 0xFFOORRMM: occlusion, roughness, metalness"); }
+    else { hada_text_put(&t, "# One word for each, 0xAARRGGBB in sRGB"); }
+    hada_text_put(&t, ", from left to right and from the top down.\n\n");
+    _hada_put_const(&t, title, "width", im.width);
+    _hada_put_const(&t, title, "height", im.height);
+    if (a != 0) { _hada_put_places(&t, title, a, names); }
+    hada_text_put(&t, "\n");
+    if (single == 1) { _hada_put_table(&t, title, "texels", "u8", im.width * im.height); }
+    else { _hada_put_table(&t, title, "texels", "u32", im.width * im.height); }
+    _hada_put_texels(&t, im, single);
+    return hada_text_take(&t, out);
+}
+
 # --- command.cyr ---
 
 # command.cyr — what the command `hada` and the programs of computed textures have in common: how they speak, how a file
@@ -2042,8 +2229,8 @@ fn hada_kind_named(word: cstring): i64 {
 
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
 # texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
-# have.
-struct HadaHow { effort; format; jobs; size; levels; }
+# have. A source file needs a `title`, what its tables are called, and for an atlas its places in `atlas` and `names`.
+struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -2078,8 +2265,9 @@ fn hada_format_name(format): cstring {
     return "unknown";
 }
 
-# What a file holds: the width and height of its first level, how many levels, and its format; 0 for both in a PNG.
-struct HadaMade { width; height; levels; format; bytes; }
+# What a file holds: the width and height of its first level, how many levels, and its format. Only a KTX2 file has the
+# last two. `as` is a HadaAs.
+struct HadaMade { width; height; levels; format; bytes; as; }
 
 # Makes a file of `im`, taken for `kind`, in `out`, which holds nothing yet; to be freed with hada_bytes_drop. `as` is a
 # HadaAs. What it holds is noted in `told`. An error code.
@@ -2101,13 +2289,15 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     if (h.levels > 0 && small.count > h.levels) { small.count = h.levels; }
     told.width = l.width;
     told.height = l.height;
-    if (as == HADA_AS_PNG) {
+    told.as = as;
+    if (as != HADA_AS_KTX2) {
         var one: HadaImage;
         hada_image_init(&one);
         one.pixels = l.pixels;
         one.width = l.width;
         one.height = l.height;
-        bad = hada_png(&one, out);
+        if (as == HADA_AS_PNG) { bad = hada_png(&one, out); }
+        else { bad = hada_source(&one, kind, h.title, _hada_atlas_at(h.atlas), _hada_words(h.names), out); }
     } else {
         var o: HadaOptions;
         var effort = h.effort;
@@ -2125,6 +2315,30 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     return bad;
 }
 
+# What sort of file it is: its block format, "PNG" or "Cyrius".
+#must_use
+fn hada_made_name(told: *HadaMade): cstring {
+    if (told.as == HADA_AS_PNG) { return "PNG"; }
+    if (told.as == HADA_AS_SOURCE) { return "Cyrius"; }
+    return hada_format_name(told.format);
+}
+
+# The HadaAs for a file called `path`, or 0.
+#must_use
+fn hada_as_named(path: cstring): i64 {
+    if (_hada_ends(path, ".ktx2") == 1) { return HADA_AS_KTX2; }
+    if (_hada_ends(path, ".png") == 1) { return HADA_AS_PNG; }
+    if (_hada_ends(path, ".cyr") == 1) { return HADA_AS_SOURCE; }
+    return 0;
+}
+
+# The name of the file `path` without folders and ending, as a text of its own, or 0 when memory is refused.
+fn _hada_title(path: cstring): i64 {
+    var name = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (load8(path + i) == 47) { name = i + 1; } }
+    return _hada_text(path + name, _hada_ending(path) - name);
+}
+
 # Says what the file `path` holds.
 fn _hada_tell(path: cstring, told: *HadaMade): i64 {
     _hada_say(path);
@@ -2135,24 +2349,27 @@ fn _hada_tell(path: cstring, told: *HadaMade): i64 {
     if (told.levels > 0) {
         _hada_say(", ");
         _hada_say_int(told.levels);
-        _hada_say(" levels, ");
-        _hada_say(hada_format_name(told.format));
-    } else { _hada_say(", PNG"); }
+        _hada_say(" levels");
+    }
+    _hada_say(", ");
+    _hada_say(hada_made_name(told));
     _hada_say(", ");
     _hada_say_int(told.bytes);
     return println(" bytes");
 }
 
-# Writes `im`, taken for `kind`, to the file `to` and says so: a PNG when its name ends in .png, and else a KTX2 file
-# made as `h` says. `from` is what to name when the image itself is at fault. The exit code.
+# Writes `im`, taken for `kind`, to the file `to` and says so. Its ending says what it becomes, and `h` how a KTX2 file
+# is made. `from` is what to name when the image itself is at fault. The exit code.
 fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring, h: *HadaHow): i64 {
     var out: HadaBytes;
     var told: HadaMade;
     hada_bytes_init(&out);
-    var as = HADA_AS_KTX2;
-    if (_hada_ends(to, ".png") == 1) { as = HADA_AS_PNG; }
     var at = from;
-    var bad = hada_make(im, kind, as, h, &out, &told);
+    h.title = _hada_title(to);
+    if (h.title == 0) { return _hada_failed(title, to, HADA_ERR_MEMORY); }
+    var bad = hada_make(im, kind, hada_as_named(to), h, &out, &told);
+    fl_free(h.title);
+    h.title = 0;
     if (bad == HADA_ERR_NONE) {
         at = to;
         bad = hada_save(&out, to);
@@ -2192,6 +2409,7 @@ fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring,
 enum HadaAs {
     HADA_AS_KTX2 = 1;
     HADA_AS_PNG = 2;
+    HADA_AS_SOURCE = 3;              # a source file in Cyrius (src/source.cyr)
 }
 
 # Which of its fields a rule names, as bits.
@@ -2423,8 +2641,9 @@ fn _hada_rule_take(a: *HadaRule, key, v): cstring {
         a.says = a.says | _HADA_SAYS_AS;
         words[0] = "ktx2";                           # in the order of HadaAs
         words[1] = "png";
-        a.as = _hada_rule_word(v, &words, 2);
-        if (a.as == 0) { return "it has to be \"ktx2\" or \"png\""; }
+        words[2] = "cyr";
+        a.as = _hada_rule_word(v, &words, 3);
+        if (a.as == 0) { return "it has to be \"ktx2\", \"png\" or \"cyr\""; }
         return 0;
     }
     if (str_eq_cstr(key, "from") == 1) {
@@ -2973,6 +3192,7 @@ fn hada_images_in(folder: cstring, paths, failed): i64 {
 # The ending of a file that is written `as`.
 fn _hada_as_ending(as): cstring {
     if (as == HADA_AS_PNG) { return ".png"; }
+    if (as == HADA_AS_SOURCE) { return ".cyr"; }
     return ".ktx2";
 }
 
@@ -3248,15 +3468,18 @@ fn _hada_job_make(j: *HadaJob, image: *HadaBytes, processes): i64 {
     var h: HadaHow;
     hada_image_init(&im);
     hada_bytes_init(&out);
+    memset(&h, 0, sizeof(HadaHow));
     h.effort = j.effort;
     h.format = j.format;
     h.jobs = processes;
     h.size = j.size;
-    h.levels = 0;
+    h.title = _hada_title(j.to);
     var bad = hada_decode(&im, image.data, image.size, 0);
     if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    if (h.title == 0) { bad = HADA_ERR_MEMORY; }
     if (bad == HADA_ERR_NONE) { bad = hada_make(&im, j.kind, j.as, &h, &out, hada_job_made(j)); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&out, j.to, _hada_job_sum(j)); }
+    if (h.title != 0) { fl_free(h.title); }
     hada_bytes_drop(&out);
     hada_image_drop(&im);
     return bad;
@@ -3288,15 +3511,21 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
     }
     if (bad == HADA_ERR_NONE) {
         j.from = paths[0];
-        bad = hada_atlas(images, j.count, j.gap, j.size, 0, &a);
+        # A program that takes texels from a source file often needs sides that are powers of two.
+        bad = hada_atlas(images, j.count, j.gap, j.size, j.as == HADA_AS_SOURCE, &a);
     }
     for (var i = 0; i < j.count; i = i + 1) { hada_image_drop(_hada_image_at(images + i * sizeof(HadaImage))); }
     fl_free(images);
     h.levels = a.levels;
+    h.title = _hada_title(j.to);
+    h.atlas = &a;
+    h.names = j.names;
+    if (h.title == 0) { bad = HADA_ERR_MEMORY; }
     if (bad == HADA_ERR_NONE) { bad = hada_make(hada_atlas_image(&a), j.kind, j.as, &h, &out, hada_job_made(j)); }
     if (bad == HADA_ERR_NONE) { bad = hada_atlas_table(&a, _hada_words(j.names), &table); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&table, j.table, _hada_job_second(j)); }
     if (bad == HADA_ERR_NONE) { bad = _hada_job_save(&out, j.to, _hada_job_sum(j)); }
+    if (h.title != 0) { fl_free(h.title); }
     hada_bytes_drop(&table);
     hada_bytes_drop(&out);
     hada_atlas_drop(&a);

@@ -4,7 +4,7 @@
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
 > **Status: 0.1.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
-> from heights. Images are checked, textures computed, and a whole folder made by rules
+> from heights. Images are checked, textures computed, and whole folders and atlases made by rules
 > ([roadmap](docs/development/roadmap.md)). Names may still change before 1.0.
 
 ## The command
@@ -17,7 +17,8 @@ build/hada convert stones.png stones.ktx2 --kind normal --from height --depth 0.
 build/hada pack steel.ktx2 --roughness scratches.png --metalness 1
 ```
 
-A name that ends in `.png` gives a PNG file instead, for glTF.
+A name that ends in `.png` gives a PNG file instead, for glTF. One that ends in `.cyr` gives a Cyrius source file with the texels as a table, for programs that
+can't load a file.
 
 | `--kind` | The image holds | Becomes |
 |---|---|---|

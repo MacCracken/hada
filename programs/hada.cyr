@@ -8,8 +8,8 @@
 #
 #   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
-# IN is a PNG, JPEG, BMP or GIF. OUT is a .ktx2 file for the graphics card, or a .png for glTF, for which only --size
-# counts.
+# IN is a PNG, JPEG, BMP or GIF. OUT is a .ktx2 file for the graphics card, a .png for glTF, or a .cyr with the texels
+# as a table for programs that can't load a file. For the last two only --size counts.
 #
 # --kind says what the image is, and is never guessed (ADR 0008): colors; the directions of a normal map; occlusion,
 # roughness and metalness in red, green and blue; a height, or any other number, in red. `--kind normal --from height`
@@ -48,7 +48,7 @@ fn usage(): i64 {
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
     _hada_warn("       hada build [RULES.toml] [--again] [--prune] [--json]\n");
     _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
-    _hada_warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
+    _hada_warn("OUT is a .ktx2, .png or .cyr file, X an image or a number from 0 to 1\n");
     _hada_warn("HOW: [--size N], and for .ktx2 [--effort draft|normal|best]\n");
     _hada_warn("     [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
     return 2;
@@ -114,8 +114,8 @@ fn understand(o: *Order, maps: *i64, packs): i64 {
     }
     if (o.to == 0) { return 0; }
     var h: *HadaHow = how_of(o);
-    if (_hada_ends(o.to, ".png") == 1) { if (h.effort != 0 || h.format != 0 || h.jobs != 0) { return 0; } }
-    elif (_hada_ends(o.to, ".ktx2") == 0) { return 0; }
+    if (hada_as_named(o.to) == 0) { return 0; }
+    if (hada_as_named(o.to) != HADA_AS_KTX2) { if (h.effort != 0 || h.format != 0 || h.jobs != 0) { return 0; } }
     if (packs == 1) {
         o.kind = HADA_ORM;
         return maps[1] != 0;
@@ -377,9 +377,9 @@ fn tell_job(j: *HadaJob, json, first): i64 {
         if (made.levels > 0) {
             _hada_say(",\"levels\":");
             _hada_say_int(made.levels);
-            _hada_say(",\"format\":");
-            _hada_say_quoted(hada_format_name(made.format));
-        } else { _hada_say(",\"format\":\"PNG\""); }
+        }
+        _hada_say(",\"format\":");
+        _hada_say_quoted(hada_made_name(made));
     } else { _hada_say(",\"state\":\"unchanged\""); }
     _hada_say(",\"bytes\":");
     _hada_say_int(made.bytes);
@@ -559,9 +559,8 @@ fn atlas(): i64 {
         if (ok == 0) { return usage(); }
     }
     if (vec_len(from) == 0 || j.kind == 0) { return usage(); }
-    j.as = HADA_AS_KTX2;
-    if (_hada_ends(to, ".png") == 1) { j.as = HADA_AS_PNG; }
-    elif (_hada_ends(to, ".ktx2") == 0) { return usage(); }
+    j.as = hada_as_named(to);
+    if (j.as == 0) { return usage(); }
     if (h.format != 0 && hada_suits(j.kind, h.format) == 0) {
         _hada_failed("hada", "--format", HADA_ERR_SUITS);
         return 2;

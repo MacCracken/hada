@@ -1,0 +1,147 @@
+# source.tcyr — an image as a source file: its text, its names, and what is refused. scripts/gates.sh compiles such
+# files and compares their texels with the images.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+# Makes `im` an image of w by h texels, each red its number, green 1, blue 2, and half transparent.
+fn image(im: *HadaImage, w, h) {
+    hada_image_init(im);
+    hada_image_new(im, w, h);
+    for (var i = 0; i < w * h; i = i + 1) { store32(im.pixels + 4 * i, (i & 255) | 0x80020100); }
+    return 0;
+}
+
+# 1 when the text of the file is `want`, or else prints it.
+fn is_text(out: *HadaBytes, want: cstring): i64 {
+    var ok = out.size == strlen(want);
+    if (ok == 1) { ok = memeq(out.data, want, out.size); }
+    if (ok == 0) { print(out.data, out.size); }
+    return ok;
+}
+
+# 1 when `want` is in it.
+fn has(out: *HadaBytes, want: cstring): i64 {
+    var n = strlen(want);
+    for (var i = 0; i + n <= out.size; i = i + 1) { if (memeq(out.data + i, want, n) == 1) { return 1; } }
+    return 0;
+}
+
+# The file as text.
+fn texts() {
+    var im: HadaImage;
+    var out: HadaBytes;
+    hada_bytes_init(&out);
+    image(&im, 3, 3);
+    test_group("a table of words");
+    assert_eq(hada_source(&im, HADA_COLOR, "Oak-1", 0, 0, &out), HADA_ERR_NONE, "colors");
+    assert_eq(is_text(&out, "# An image as texels, written by hada. Change the image, not this file.\n#\n"
+        + "# One word for each, 0xAARRGGBB in sRGB, from left to right and from the top down.\n\n"
+        + "const OAK_1_WIDTH = 3;\nconst OAK_1_HEIGHT = 3;\n\nvar oak_1_texels: u32[9] = {\n"
+        + "    0x80000102, 0x80010102, 0x80020102, 0x80030102, 0x80040102, 0x80050102, 0x80060102, 0x80070102,\n"
+        + "    0x80080102,\n};\n"), 1, "...opacity, red, green, blue, eight on a line");
+    hada_bytes_drop(&out);
+    hada_source(&im, HADA_NORMAL, "a", 0, 0, &out);
+    assert_eq(has(&out, "0xFFXXYYZZ, a direction"), 1, "directions say what they are");
+    hada_bytes_drop(&out);
+    hada_source(&im, HADA_ORM, "a", 0, 0, &out);
+    assert_eq(has(&out, "0xFFOORRMM: occlusion"), 1, "...and so do packed numbers");
+    hada_bytes_drop(&out);
+
+    test_group("a table of bytes");
+    hada_source(&im, HADA_MASK, "9\xc3\xa4", 0, 0, &out);
+    assert_eq(is_text(&out, "# An image as texels, written by hada. Change the image, not this file.\n#\n"
+        + "# One byte for each, from left to right and from the top down.\n\n"
+        + "const T9___WIDTH = 3;\nconst T9___HEIGHT = 3;\n\nvar t9___texels: u8[9] = {\n"
+        + "    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,\n};\n"), 1,
+      "one number a texel; a name that begins with a digit gets a letter");
+    hada_bytes_drop(&out);
+
+    test_group("what is refused");
+    hada_image_drop(&im);
+    assert_eq(hada_source(&im, HADA_COLOR, "a", 0, 0, &out), HADA_ERR_SIZE, "no image");
+    image(&im, 1025, 1024);
+    assert_eq(hada_source(&im, HADA_COLOR, "a", 0, 0, &out), HADA_ERR_TOO_BIG, "more than 1024 by 1024 texels");
+    hada_image_drop(&im);
+    image(&im, 40, 40);
+    var steps = 0;
+    var clean = 1;
+    while (steps < 60) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_source(&im, HADA_COLOR, "a", 0, 0, &out);
+        fl_fail_after(-1);
+        hada_bytes_drop(&out);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY || out.data != 0) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 3 && clean == 1, "memory refused at every step, and nothing is left allocated");
+    hada_image_drop(&im);
+    return 0;
+}
+
+# Its names, for an atlas.
+fn atlases() {
+    test_group("an atlas");
+    var both: HadaImage[2];
+    image(&both, 6, 2);
+    image(&both + sizeof(HadaImage), 3, 5);
+    var a: HadaAtlas;
+    var out: HadaBytes;
+    hada_atlas_init(&a);
+    hada_bytes_init(&out);
+    hada_atlas(&both, 2, 1, 64, 1, &a);
+    var names: i64[2];
+    names[0] = "ui/icons/Old Key";
+    names[1] = "ui/items/heart";
+    assert_eq(hada_source(hada_atlas_image(&a), HADA_COLOR, "sheet", &a, &names, &out), 0, "of two images");
+    var all: *HadaImage = hada_atlas_image(&a);
+    assert((all.width & (all.width - 1)) == 0 && (all.height & (all.height - 1)) == 0, "both sides a power of two");
+    assert_eq(has(&out, "const SHEET_PLACES = 2;\nconst SHEET_PLACE_ICONS_OLD_KEY = 0;\n"
+        + "const SHEET_PLACE_ITEMS_HEART = 1;\n"),
+      1, "a constant for each, without the folder that both lie in");
+    var p: *HadaPlace = hada_place(&a, 0);
+    var q: *HadaPlace = hada_place(&a, 1);
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_put(&t, "var sheet_places: i32[8] = {\n    ");
+    var at: i64[8];
+    memcpy(&at, p, 32);
+    memcpy(&at + 32, q, 32);
+    for (var i = 0; i < 8; i = i + 1) {
+        hada_text_int(&t, at[i]);
+        if (i == 3) { hada_text_put(&t, ",\n    "); }
+        elif (i == 7) { hada_text_put(&t, ",\n};\n"); }
+        else { hada_text_put(&t, ", "); }
+    }
+    hada_text_bytes(&t, "\0", 1);
+    assert_eq(has(&out, t.data), 1, "and where each lies");
+    fl_free(t.data);
+    hada_bytes_drop(&out);
+    names[1] = "ui/icons/old_key";
+    assert_eq(hada_source(hada_atlas_image(&a), HADA_COLOR, "sheet", &a, &names, &out), HADA_ERR_NAMES,
+      "two that would get one name");
+    assert_eq(out.data, 0, "...and nothing is made");
+    hada_atlas_drop(&a);
+    hada_image_drop(_hada_image_at(&both));
+    hada_image_drop(_hada_image_at(&both + sizeof(HadaImage)));
+
+    test_group("what a file becomes");
+    assert(hada_as_named("a.cyr") == HADA_AS_SOURCE && hada_as_named("b/a.png") == HADA_AS_PNG, "by its ending");
+    assert(hada_as_named("a.ktx2") == HADA_AS_KTX2 && hada_as_named("a.jpg") == 0 && hada_as_named(".cyr") == 0,
+      "or none");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    texts();
+    atlases();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -136,8 +136,8 @@ fn hada_kind_named(word: cstring): i64 {
 
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
 # texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
-# have.
-struct HadaHow { effort; format; jobs; size; levels; }
+# have. A source file needs a `title`, what its tables are called, and for an atlas its places in `atlas` and `names`.
+struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -172,8 +172,9 @@ fn hada_format_name(format): cstring {
     return "unknown";
 }
 
-# What a file holds: the width and height of its first level, how many levels, and its format; 0 for both in a PNG.
-struct HadaMade { width; height; levels; format; bytes; }
+# What a file holds: the width and height of its first level, how many levels, and its format. Only a KTX2 file has the
+# last two. `as` is a HadaAs.
+struct HadaMade { width; height; levels; format; bytes; as; }
 
 # Makes a file of `im`, taken for `kind`, in `out`, which holds nothing yet; to be freed with hada_bytes_drop. `as` is a
 # HadaAs. What it holds is noted in `told`. An error code.
@@ -195,13 +196,15 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     if (h.levels > 0 && small.count > h.levels) { small.count = h.levels; }
     told.width = l.width;
     told.height = l.height;
-    if (as == HADA_AS_PNG) {
+    told.as = as;
+    if (as != HADA_AS_KTX2) {
         var one: HadaImage;
         hada_image_init(&one);
         one.pixels = l.pixels;
         one.width = l.width;
         one.height = l.height;
-        bad = hada_png(&one, out);
+        if (as == HADA_AS_PNG) { bad = hada_png(&one, out); }
+        else { bad = hada_source(&one, kind, h.title, _hada_atlas_at(h.atlas), _hada_words(h.names), out); }
     } else {
         var o: HadaOptions;
         var effort = h.effort;
@@ -219,6 +222,30 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     return bad;
 }
 
+# What sort of file it is: its block format, "PNG" or "Cyrius".
+#must_use
+fn hada_made_name(told: *HadaMade): cstring {
+    if (told.as == HADA_AS_PNG) { return "PNG"; }
+    if (told.as == HADA_AS_SOURCE) { return "Cyrius"; }
+    return hada_format_name(told.format);
+}
+
+# The HadaAs for a file called `path`, or 0.
+#must_use
+fn hada_as_named(path: cstring): i64 {
+    if (_hada_ends(path, ".ktx2") == 1) { return HADA_AS_KTX2; }
+    if (_hada_ends(path, ".png") == 1) { return HADA_AS_PNG; }
+    if (_hada_ends(path, ".cyr") == 1) { return HADA_AS_SOURCE; }
+    return 0;
+}
+
+# The name of the file `path` without folders and ending, as a text of its own, or 0 when memory is refused.
+fn _hada_title(path: cstring): i64 {
+    var name = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (load8(path + i) == 47) { name = i + 1; } }
+    return _hada_text(path + name, _hada_ending(path) - name);
+}
+
 # Says what the file `path` holds.
 fn _hada_tell(path: cstring, told: *HadaMade): i64 {
     _hada_say(path);
@@ -229,24 +256,27 @@ fn _hada_tell(path: cstring, told: *HadaMade): i64 {
     if (told.levels > 0) {
         _hada_say(", ");
         _hada_say_int(told.levels);
-        _hada_say(" levels, ");
-        _hada_say(hada_format_name(told.format));
-    } else { _hada_say(", PNG"); }
+        _hada_say(" levels");
+    }
+    _hada_say(", ");
+    _hada_say(hada_made_name(told));
     _hada_say(", ");
     _hada_say_int(told.bytes);
     return println(" bytes");
 }
 
-# Writes `im`, taken for `kind`, to the file `to` and says so: a PNG when its name ends in .png, and else a KTX2 file
-# made as `h` says. `from` is what to name when the image itself is at fault. The exit code.
+# Writes `im`, taken for `kind`, to the file `to` and says so. Its ending says what it becomes, and `h` how a KTX2 file
+# is made. `from` is what to name when the image itself is at fault. The exit code.
 fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring, h: *HadaHow): i64 {
     var out: HadaBytes;
     var told: HadaMade;
     hada_bytes_init(&out);
-    var as = HADA_AS_KTX2;
-    if (_hada_ends(to, ".png") == 1) { as = HADA_AS_PNG; }
     var at = from;
-    var bad = hada_make(im, kind, as, h, &out, &told);
+    h.title = _hada_title(to);
+    if (h.title == 0) { return _hada_failed(title, to, HADA_ERR_MEMORY); }
+    var bad = hada_make(im, kind, hada_as_named(to), h, &out, &told);
+    fl_free(h.title);
+    h.title = 0;
     if (bad == HADA_ERR_NONE) {
         at = to;
         bad = hada_save(&out, to);

@@ -25,6 +25,7 @@
 enum HadaAs {
     HADA_AS_KTX2 = 1;
     HADA_AS_PNG = 2;
+    HADA_AS_SOURCE = 3;              # a source file in Cyrius (src/source.cyr)
 }
 
 # Which of its fields a rule names, as bits.
@@ -256,8 +257,9 @@ fn _hada_rule_take(a: *HadaRule, key, v): cstring {
         a.says = a.says | _HADA_SAYS_AS;
         words[0] = "ktx2";                           # in the order of HadaAs
         words[1] = "png";
-        a.as = _hada_rule_word(v, &words, 2);
-        if (a.as == 0) { return "it has to be \"ktx2\" or \"png\""; }
+        words[2] = "cyr";
+        a.as = _hada_rule_word(v, &words, 3);
+        if (a.as == 0) { return "it has to be \"ktx2\", \"png\" or \"cyr\""; }
         return 0;
     }
     if (str_eq_cstr(key, "from") == 1) {

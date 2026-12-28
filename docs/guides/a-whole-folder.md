@@ -62,7 +62,7 @@ follow.
 | `format` | `"bc1"`, `"bc3"`, `"bc4"`, `"bc5"` or `"bc7"` | `--format` |
 | `from` | `"height"`: a normal map is made from heights. `"image"` takes that back | `--from` |
 | `depth`, `once` | how deep, and whether it doesn't repeat (`true`) | `--depth`, `--once` |
-| `as` | `"ktx2"`, or `"png"` for glTF. A PNG knows neither effort nor format | the name of the file |
+| `as` | `"ktx2"`, `"png"` for glTF, or `"cyr"` for a program that can't load a file. The last two know neither effort nor format | the name of the file |
 | `skip` | `true` leaves the image out | |
 
 ## Many small images in one
@@ -96,6 +96,27 @@ The names are the paths of the images without their endings, and stand in their 
 atlas is drawn smaller. It has as many levels as the border lasts: three with a `gap` of 4.
 
 Without rules it goes as well: `hada atlas icons.ktx2 art/icons --kind color`.
+
+## For programs that can't load a file
+
+With `as = "cyr"`, or a name that ends in `.cyr`, an image becomes a source file:
+
+```cyrius
+include "build/textures/oak.cyr"
+
+fn texel(x, y): i64 { return load32(&oak_texels + 4 * (y * OAK_WIDTH + x)); }          # 0xAARRGGBB
+```
+
+An atlas also has its places, four numbers for each image, and a constant that says which are its own:
+
+```cyrius
+include "build/textures/icons.cyr"
+
+var heart = &icons_places + 16 * ICONS_PLACE_HEART;                                    # x, y, width, height: four i32
+```
+
+A height or a mask is a table of bytes. Only the first level is written, and at most 1024 × 1024 texels. What draws on the AGNOS kernel needs sides that are powers of
+two: an atlas has them, and of a single image you have to see to it yourself.
 
 ## Only what has changed
 

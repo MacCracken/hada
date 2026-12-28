@@ -23,7 +23,8 @@
 - **Phase 4.1 is done**: `hada build` makes a whole folder by rules ([guide](../guides/a-whole-folder.md)).
 - **Phase 4.2 is done**: a second build makes only what has changed, and reports as text or JSON.
 - **Phase 4.3 is done**: many small images in one, by `hada atlas` or by rules.
-- **Next is phase 4.4**, pixels as a Cyrius source file ([roadmap](roadmap.md)).
+- **M4 is done** with phase 4.4: an image as a source file, for programs that can't load one. **0.2.0 can be released.**
+- After it comes 0.3.0, in the engine, once kiran's port is done ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -31,8 +32,8 @@
 
 ## Tests
 
-- 13 suites with 738 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- the mipmaps of 64 images, 19 KTX2 files and a PNG, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
+- 14 suites with 757 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- the mipmaps of 64 images, 19 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses

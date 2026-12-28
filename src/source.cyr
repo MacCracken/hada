@@ -1,0 +1,179 @@
+# source.cyr — an image as a Cyrius source file, for a program that can't load one: a game on the bare kernel, say.
+#
+# The file holds the texels as a table of words, 0xAARRGGBB, which is what a screen of 32 bits takes and what the games
+# of AGNOS draw from. Heights and masks need only a byte for each. For an atlas there are the places as well, and a
+# constant for each image that says which of them is its own.
+
+const HADA_SOURCE_MOST = 1048576;                    # the most texels that a source file may have: 1024 by 1024
+
+# Adds `name` as a part of a name in Cyrius: small letters, or capital ones with `capital` 1, and _ for all that is
+# neither a letter nor a digit.
+fn _hada_put_name(t: *HadaText, name: cstring, capital): i64 {
+    for (var i = 0; load8(name + i) != 0; i = i + 1) {
+        var c = load8(name + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        var letter = c >= 97 && c <= 122;
+        if (letter == 0 && (c < 48 || c > 57)) { c = 95; }
+        if (letter == 1 && capital == 1) { c = c - 32; }
+        var one: u8[2];
+        store8(&one, c);
+        hada_text_bytes(t, &one, 1);
+    }
+    return 0;
+}
+
+# Adds the name of the image, which must not begin with a digit.
+fn _hada_put_title(t: *HadaText, title: cstring, capital): i64 {
+    var c = load8(title);
+    if (c >= 48 && c <= 57) {
+        if (capital == 1) { hada_text_put(t, "T"); } else { hada_text_put(t, "t"); }
+    }
+    return _hada_put_name(t, title, capital);
+}
+
+# Adds "const TITLE_WHAT = n;".
+fn _hada_put_const(t: *HadaText, title: cstring, what: cstring, n): i64 {
+    hada_text_put(t, "const ");
+    _hada_put_title(t, title, 1);
+    hada_text_put(t, "_");
+    _hada_put_name(t, what, 1);
+    hada_text_put(t, " = ");
+    hada_text_int(t, n);
+    return hada_text_put(t, ";\n");
+}
+
+# Adds the head of a table of `n` numbers of the type `type`.
+fn _hada_put_table(t: *HadaText, title: cstring, what: cstring, type: cstring, n): i64 {
+    hada_text_put(t, "var ");
+    _hada_put_title(t, title, 0);
+    hada_text_put(t, "_");
+    hada_text_put(t, what);
+    hada_text_put(t, ": ");
+    hada_text_put(t, type);
+    hada_text_put(t, "[");
+    hada_text_int(t, n);
+    return hada_text_put(t, "] = {\n");
+}
+
+# Adds the texels: words of 0xAARRGGBB, or with `single` 1 the red bytes.
+fn _hada_put_texels(t: *HadaText, im: *HadaImage, single): i64 {
+    var digits = "0123456789ABCDEF";
+    var n = im.width * im.height;
+    var line: u8[128];
+    var each = 8;                                    # on a line
+    if (single == 1) { each = 16; }
+    for (var i = 0; i < n; i = i + each) {
+        var at = 4;
+        memset(&line, 32, 4);
+        for (var k = i; k < i + each && k < n; k = k + 1) {
+            var p = im.pixels + 4 * k;
+            var v = load8(p) << 16 | load8(p + 1) << 8 | load8(p + 2) | load8(p + 3) << 24;
+            var top = 28;
+            if (single == 1) {
+                v = load8(p);
+                top = 4;
+            }
+            memcpy(&line + at, "0x", 2);
+            at = at + 2;
+            for (var bit = top; bit >= 0; bit = bit - 4) {
+                store8(&line + at, load8(digits + ((v >> bit) & 15)));
+                at = at + 1;
+            }
+            memcpy(&line + at, ", ", 2);
+            at = at + 2;
+        }
+        store8(&line + at - 1, 10);
+        hada_text_bytes(t, &line, at);
+    }
+    return hada_text_put(t, "};\n");
+}
+
+# How many bytes at the beginning of all `n` names are folders that they share.
+fn _hada_shared(names: *i64, n): i64 {
+    var end = 0;
+    for (var i = 0; load8(names[0] + i) != 0; i = i + 1) {
+        for (var k = 1; k < n; k = k + 1) { if (load8(names[k] + i) != load8(names[0] + i)) { return end; } }
+        if (load8(names[0] + i) == 47) { end = i + 1; }
+    }
+    return end;
+}
+
+# 1 when the texts a and b would become the same name in Cyrius.
+fn _hada_same_word(a, b): i64 {
+    var x: HadaText;
+    var y: HadaText;
+    hada_text_init(&x);
+    hada_text_init(&y);
+    _hada_put_name(&x, a, 0);
+    _hada_put_name(&y, b, 0);
+    var same = x.size == y.size;
+    if (same == 1 && x.size > 0) { same = memeq(x.data, y.data, x.size); }
+    if (x.data != 0) { fl_free(x.data); }
+    if (y.data != 0) { fl_free(y.data); }
+    return same;
+}
+
+# Adds the places of the atlas `a`, whose images are called as the words at `names` say.
+fn _hada_put_places(t: *HadaText, title: cstring, a: *HadaAtlas, names: *i64): i64 {
+    var skip = _hada_shared(names, a.count);
+    hada_text_put(t, "\n# How many images there are, and the number of each in the table of places.\n");
+    _hada_put_const(t, title, "places", a.count);
+    for (var i = 0; i < a.count; i = i + 1) {
+        hada_text_put(t, "const ");
+        _hada_put_title(t, title, 1);
+        hada_text_put(t, "_PLACE_");
+        _hada_put_name(t, names[i] + skip, 1);
+        hada_text_put(t, " = ");
+        hada_text_int(t, i);
+        hada_text_put(t, ";\n");
+    }
+    hada_text_put(t, "\n# x, y, width and height of each, in texels.\n");
+    _hada_put_table(t, title, "places", "i32", 4 * a.count);
+    for (var i = 0; i < a.count; i = i + 1) {
+        var p: *HadaPlace = hada_place(a, i);
+        hada_text_put(t, "    ");
+        hada_text_int(t, p.x);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.y);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.width);
+        hada_text_put(t, ", ");
+        hada_text_int(t, p.height);
+        hada_text_put(t, ",\n");
+    }
+    return hada_text_put(t, "};\n");
+}
+
+# Writes `im`, taken for `kind`, as a source file into `out`, which holds nothing yet; to be freed with
+# hada_bytes_drop. `title` is what its tables are called. `a` is the atlas that the image is, whose images are called as
+# the words at `names` say, or 0. An error code: HADA_ERR_NAMES when two of them would become one constant.
+fn hada_source(im: *HadaImage, kind, title: cstring, a: *HadaAtlas, names: *i64, out: *HadaBytes): i64 {
+    if (im.pixels == 0) { return HADA_ERR_SIZE; }
+    if (im.width * im.height > HADA_SOURCE_MOST) { return HADA_ERR_TOO_BIG; }
+    if (a != 0) {
+        for (var i = 1; i < a.count; i = i + 1) {
+            for (var k = 0; k < i; k = k + 1) {
+                if (_hada_same_word(names[i], names[k]) == 1) { return HADA_ERR_NAMES; }
+            }
+        }
+    }
+    var single = kind == HADA_HEIGHT || kind == HADA_MASK;
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_put(&t, "# An image as texels, written by hada. Change the image, not this file.\n#\n");
+    if (single == 1) { hada_text_put(&t, "# One byte for each"); }
+    elif (kind == HADA_NORMAL) {
+        hada_text_put(&t, "# One word for each, 0xFFXXYYZZ, a direction with 128 for 0 and y up");
+    }
+    elif (kind == HADA_ORM) { hada_text_put(&t, "# One word for each, 0xFFOORRMM: occlusion, roughness, metalness"); }
+    else { hada_text_put(&t, "# One word for each, 0xAARRGGBB in sRGB"); }
+    hada_text_put(&t, ", from left to right and from the top down.\n\n");
+    _hada_put_const(&t, title, "width", im.width);
+    _hada_put_const(&t, title, "height", im.height);
+    if (a != 0) { _hada_put_places(&t, title, a, names); }
+    hada_text_put(&t, "\n");
+    if (single == 1) { _hada_put_table(&t, title, "texels", "u8", im.width * im.height); }
+    else { _hada_put_table(&t, title, "texels", "u32", im.width * im.height); }
+    _hada_put_texels(&t, im, single);
+    return hada_text_take(&t, out);
+}
