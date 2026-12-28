@@ -160,12 +160,29 @@ part_command() {
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
-    echo "the command converts, refuses and explains"
+    "$hada" check tests/images/ramp.png --kind color > "$d/told" || bad "check, of an image without a problem"
+    [ "$(cat "$d/told")" = "1 image, 0 problems" ] || { cat "$d/told"; bad "what check says of it"; }
+    "$hada" check --kind color tests/images > "$d/told"
+    [ $? -eq 1 ] || bad "check, of a folder with problems"
+    # In the order of their names; make.py is no image.
+    [ "$(cut -d: -f1,2 "$d/told" | tr '\n' ' ')" = \
+        "tests/images/huge.png: unreadable tests/images/two.gif: odd-sides 5 images, 2 problems " ] \
+        || { cat "$d/told"; bad "what check says of a folder"; }
+    "$hada" check "$d/slopes.png" "$d/orm.png" --kind color | grep -q "slopes.png: looks-normal: " || bad "a normal map as colors"
+    "$hada" check nothing.png > /dev/null
+    [ $? -eq 1 ] || bad "check, of a file that isn't there"
+    for i in "check" "check --kind color" "check a.png --kind" "check a.png --kind wood" "check a.png --jobs 2"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$hada" $i > /dev/null 2>&1
+        [ $? -eq 2 ] || bad "a wrong command line: $i"
+    done
+    echo "the command converts, packs, checks, refuses and explains"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }
     wine "$hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
     cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
+    wine "$hada.exe" check tests/images --kind color | tr -d '\r' | tail -1 | grep -qx "5 images, 2 problems" || bad "check on Windows"
     echo "the same bytes from hada.exe"
 }
 

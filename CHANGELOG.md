@@ -17,12 +17,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **normal** — a normal map from heights, `--from height`: white lies `--depth` above black, as a part of the image's width
   ([ADR 0010](docs/adr/0010-depth-is-a-part-of-the-width.md)).
 - **pack**, **hada pack** — occlusion, roughness and metalness from images of their own, or from a number, into one image.
+- **check**, **hada check** — what looks wrong about an image, or about all in a folder: sides that are no multiples of 4, an image that looks like another
+  kind, a normal map whose y points down, and with `--repeats` edges that don't meet
+  ([ADR 0011](docs/adr/0011-check-says-what-was-measured.md)).
 - PNG files, for glTF: when the name to write ends in `.png`. Written by selah 1.1.0.
 - **hada convert** — from an image to a KTX2 file, in three efforts: `draft` in BC1 or BC3, `normal` with the few modes of BC7 that matter most, five to seven
   times faster than `best` for 0.4 to 0.8 dB ([ADR 0004](docs/adr/0004-bc-formats-and-three-efforts.md)). Several processes share the work, and the bytes
   don't show how many.
 - `scripts/gates.sh`: suites and bytes on three targets, Khronos's validator, limits in dB, the command, the files on a graphics card, and a fuzzer.
 - The repository, from `cyrius init`, on cyrius 6.7.24.
-- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, ten [decisions](docs/adr/README.md) and four
+- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, eleven [decisions](docs/adr/README.md) and four
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the program that answered the four questions of M0. It is no part of the library.

@@ -4,7 +4,7 @@
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
 > **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
-> from heights. Checking images comes next ([roadmap](docs/development/roadmap.md)).
+> from heights. Computed textures come next ([roadmap](docs/development/roadmap.md)).
 
 ## The command
 
@@ -35,6 +35,16 @@ The image is taken to repeat; `--once` says that it doesn't.
 **Several maps in one**: `hada pack` makes an image of kind `orm`. `--roughness`, `--occlusion` and `--metalness` each take an image, whose red channel counts, or
 a number from 0 to 1. Without them nothing is hidden and nothing is metal; roughness has to be given.
 
+**What looks wrong**: `hada check`, for images or whole folders. The exit code is 1 when it finds something.
+
+```sh
+build/hada check bricks.png --kind color --repeats
+build/hada check textures/normals --kind normal
+```
+
+It names sides that are no multiples of 4, an image that looks like another kind, a normal map whose y points down, and with `--repeats` edges that don't
+meet. Without `--kind` it looks at sizes and edges only.
+
 | Option, for `.ktx2` | Does |
 |---|---|
 | `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
@@ -42,13 +52,9 @@ a number from 0 to 1. Without them nothing is hidden and nothing is metal; rough
 | `--jobs 4` | how many processes share the work: up to 8 by itself. The file is the same with any number |
 
 It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the
-file. The exit code is 0, 1 when the image or the file failed, and 2 when the command line is wrong.
+file. The exit code is 0, 1 when the image or the file failed or `check` found something, and 2 when the command line is wrong.
 
 ## What it will do besides
-
-```sh
-hada check textures/                              # wrong sizes, wrong kinds, seams
-```
 
 Textures can also be computed, by small programs with parameters. They sit beside the models of [katachi](https://github.com/MacCracken/katachi) (形,
 form), whose stool is to be the first thing made of oak.

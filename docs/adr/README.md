@@ -31,3 +31,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0008](0008-the-kind-decides.md) | The kind of an image decides how it is treated | — |
 | [0009](0009-a-mipmap-is-an-exact-average.md) | A mipmap is the exact average of the one before it | — |
 | [0010](0010-depth-is-a-part-of-the-width.md) | The depth of a height map is a part of its width | — |
+| [0011](0011-check-says-what-was-measured.md) | `check` warns by limits that were measured | — |

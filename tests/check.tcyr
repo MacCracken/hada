@@ -1,0 +1,199 @@
+# check.tcyr — what hada_check finds: every sort of image taken for every kind, and edges that meet or don't.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+
+# The set of one problem.
+fn one(k): i64 { return 1 << k; }
+
+# The set of two.
+fn two(a, b): i64 { return (1 << a) | (1 << b); }
+
+# Copies red into green and blue in all of `im`.
+fn grey(im: *HadaImage) {
+    for (var i = 0; i < im.width * im.height; i = i + 1) {
+        var p = im.pixels + 4 * i;
+        store8(p + 1, load8(p));
+        store8(p + 2, load8(p));
+    }
+    return 0;
+}
+
+# Turns green around in all of `im`.
+fn turn(im: *HadaImage) {
+    for (var i = 0; i < im.width * im.height; i = i + 1) {
+        store8(im.pixels + 4 * i + 1, 255 - load8(im.pixels + 4 * i + 1));
+    }
+    return 0;
+}
+
+# Packs `im` as a JPEG and unpacks it again, as images from elsewhere often were.
+fn worn(im: *HadaImage) {
+    var len = 0;
+    var why, bytes = selah_encode_rgba(im.pixels, im.width, im.height, SL_FMT_JPEG, 80, &len);
+    if (is_err_result(why) == 1) { return assert(0, "a JPEG"); }
+    hada_image_drop(im);
+    hada_decode(im, bytes, len, 0);
+    return fl_free(bytes);
+}
+
+# Checks `im` as every kind, against the sets for color, normal, orm, height and mask. Then the same as a JPEG.
+fn kinds(im: *HadaImage, color, normal, orm, single, what: cstring) {
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var bad = 0;
+        if (hada_check(im, 0, 0) != 0) { bad = bad + 1; }
+        if (hada_check(im, HADA_COLOR, 0) != color) { bad = bad + 1; }
+        if (hada_check(im, HADA_NORMAL, 0) != normal) { bad = bad + 1; }
+        if (hada_check(im, HADA_ORM, 0) != orm) { bad = bad + 1; }
+        if (hada_check(im, HADA_HEIGHT, 0) != single) { bad = bad + 1; }
+        if (hada_check(im, HADA_MASK, 0) != single) { bad = bad + 1; }
+        assert_eq(bad, 0, what);
+        if (turn == 0) { worn(im); }
+    }
+    return hada_image_drop(im);
+}
+
+# Fills a new image of w by h texels with soft noise that repeats after 128 texels, moved by (dx, dy).
+fn soft(im: *HadaImage, w, h, dx, dy) {
+    hada_image_new(im, w, h);
+    for (var i = 0; i < w * h; i = i + 1) {
+        var x = (i % w + dx) * 16;
+        var y = (i / w + dy) * 16;
+        var c = part(255.0 * smooth(x, y, 8), 0) | part(255.0 * smooth(x + 800, y, 8), 1);
+        store32(im.pixels + 4 * i, c | part(255.0 * smooth(x, y + 1100, 8), 2) | (255 << 24));
+    }
+    return 0;
+}
+
+# What is found about the edges of soft noise of w by h texels.
+fn edges(w, h, dx, dy): i64 {
+    var im: HadaImage;
+    hada_image_init(&im);
+    soft(&im, w, h, dx, dy);
+    var found = hada_check(&im, HADA_COLOR, 1);
+    if (hada_check(&im, HADA_COLOR, 0) != 0) { found = -1; }     # and nothing when it need not repeat
+    hada_image_drop(&im);
+    return found;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var im: HadaImage;
+    hada_image_init(&im);
+
+    test_group("every sort of image, taken for every kind; as it is, and as a JPEG");
+    picture(&im, 64, 64, 0);
+    kinds(&im, 0, one(HADA_NOT_NORMAL), 0, one(HADA_COLORED), "colors");
+    surface(&im, 64, 64, HADA_NORMAL, 0);
+    kinds(&im, one(HADA_LOOKS_NORMAL), 0, one(HADA_LOOKS_NORMAL), one(HADA_LOOKS_NORMAL), "a normal map");
+    surface(&im, 64, 64, HADA_NORMAL, 0);
+    turn(&im);
+    kinds(&im, one(HADA_LOOKS_NORMAL), one(HADA_Y_DOWN), one(HADA_LOOKS_NORMAL), one(HADA_LOOKS_NORMAL),
+      "...whose y points down");
+    surface(&im, 64, 64, HADA_HEIGHT, 0);
+    grey(&im);
+    kinds(&im, 0, one(HADA_LOOKS_HEIGHT), one(HADA_NOT_PACKED), 0, "heights");
+    surface(&im, 64, 64, HADA_ORM, 0);
+    kinds(&im, 0, one(HADA_NOT_NORMAL), 0, one(HADA_COLORED), "three maps in one");
+    hada_image_new(&im, 16, 16);
+    for (var i = 0; i < 256; i = i + 1) { store32(im.pixels + 4 * i, 0xFFFF8080); }
+    kinds(&im, one(HADA_LOOKS_NORMAL), 0, one(HADA_LOOKS_NORMAL), one(HADA_LOOKS_NORMAL), "a flat normal map");
+    hada_image_new(&im, 16, 16);
+    for (var i = 0; i < 256; i = i + 1) { store32(im.pixels + 4 * i, 0xFFEBCE87); }
+    assert_eq(hada_check(&im, HADA_COLOR, 0), 0, "a clear sky has the length of a direction, and is none");
+    for (var i = 0; i < 256; i = i + 1) { store32(im.pixels + 4 * i, 0xFFAA8008 + 240 * (i & 1)); }
+    assert_eq(hada_check(&im, HADA_COLOR, 0), 0, "directions that all lie nearly flat are no surface");
+    for (var c = 1; c < 7; c = c + 1) {              # red, green, blue, and two of them each
+        var v = 90 * (c & 1) | (90 * (c >> 1 & 1)) << 8 | (90 * (c >> 2)) << 16;
+        for (var i = 0; i < 256; i = i + 1) { store32(im.pixels + 4 * i, v | 0xFF000000); }
+        assert_eq(hada_check(&im, HADA_MASK, 0), one(HADA_COLORED), "one color alone is a color");
+    }
+    hada_image_drop(&im);
+
+    test_group("opacity, and sides");
+    surface(&im, 64, 64, HADA_ORM, 1);
+    assert_eq(hada_check(&im, HADA_ORM, 0), one(HADA_OPACITY), "only colors have one");
+    hada_image_drop(&im);
+    picture(&im, 64, 64, 1);
+    assert_eq(hada_check(&im, HADA_COLOR, 0), 0, "...and they may");
+    hada_image_drop(&im);
+    for (var w = 61; w <= 65; w = w + 1) {
+        picture(&im, w, 64, 0);
+        assert_eq(hada_check(&im, 0, 0), one(HADA_ODD_SIDES) * (w != 64), "a width that is a multiple of 4, or not");
+        hada_image_drop(&im);
+        picture(&im, 64, w, 0);
+        assert_eq(hada_check(&im, 0, 0), one(HADA_ODD_SIDES) * (w != 64), "...and a height");
+        hada_image_drop(&im);
+    }
+
+    test_group("edges that meet");
+    assert_eq(edges(128, 128, 0, 0), 0, "noise that repeats");
+    assert_eq(edges(128, 128, 37, 90), 0, "...from any place on");
+    assert_eq(edges(256, 128, 0, 0), 0, "...and twice");
+    hada_image_new(&im, 64, 64);                     # a tile with its joint at the left and upper edge
+    for (var i = 0; i < 4096; i = i + 1) {
+        var v = 150 + (hash(i % 64, i / 64) & 15);
+        if (i % 64 < 4 || i / 64 < 4) { v = 60 + (hash(i % 64, i / 64) & 15); }
+        store32(im.pixels + 4 * i, v * 0x010101 | 0xFF000000);
+    }
+    assert_eq(hada_check(&im, HADA_COLOR, 1), 0, "a joint at the edge breaks off, as it does inside");
+    hada_image_drop(&im);
+    hada_image_new(&im, 64, 64);
+    for (var i = 0; i < 4096; i = i + 1) { store32(im.pixels + 4 * i, hash(i % 64, i / 64) * 0x010101 | 0xFF000000); }
+    assert_eq(hada_check(&im, HADA_COLOR, 1), 0, "chance has no seam");
+    hada_image_drop(&im);
+
+    test_group("edges that don't");
+    assert_eq(edges(100, 128, 0, 0), one(HADA_SEAM_SIDES), "cut off at the right");
+    assert_eq(edges(128, 100, 0, 0), one(HADA_SEAM_ENDS), "cut off below");
+    assert_eq(edges(100, 100, 0, 0), two(HADA_SEAM_SIDES, HADA_SEAM_ENDS), "...and both");
+    soft(&im, 100, 128, 0, 0);
+    worn(&im);
+    assert_eq(hada_check(&im, HADA_COLOR, 1), one(HADA_SEAM_SIDES), "as a JPEG too");
+    grey(&im);
+    assert_eq(hada_check(&im, HADA_HEIGHT, 1), one(HADA_SEAM_SIDES), "in heights");
+    var slopes: HadaImage;
+    hada_image_init(&slopes);
+    hada_normals(&im, 0.1, 1, &slopes);
+    assert_eq(hada_check(&slopes, HADA_NORMAL, 1) & one(HADA_SEAM_ENDS), 0, "slopes meet where the heights did");
+    hada_image_drop(&slopes);
+    hada_image_drop(&im);
+    soft(&im, 100, 128, 0, 0);
+    for (var i = 0; i < 100 * 128; i = i + 1) { store8(im.pixels + 4 * i, 128); }
+    assert_eq(hada_check(&im, HADA_MASK, 1) & one(HADA_SEAM_SIDES), 0, "a seam in green is none for a mask");
+    hada_image_drop(&im);
+
+    test_group("small images, and none");
+    var odd = 0;
+    var seams = 0;
+    for (var i = 0; i < 49; i = i + 1) {
+        picture(&im, 1 + i % 7, 1 + i / 7, 0);
+        for (var kind = 0; kind <= HADA_MASK; kind = kind + 1) {
+            var found = hada_check(&im, kind, 1);
+            if ((found & one(HADA_ODD_SIDES)) != 0) { odd = odd + 1; }
+            if ((found & two(HADA_SEAM_SIDES, HADA_SEAM_ENDS)) != 0) { seams = seams + 1; }
+        }
+        hada_image_drop(&im);
+    }
+    assert_eq(odd, 6 * 48, "of every size from 1 by 1 to 7 by 7 only 4 by 4 has the right sides");
+    assert_eq(seams, 0, "...and none is large enough to speak of a seam");
+    assert_eq(hada_check(&im, HADA_COLOR, 1), 0, "no image has no problem");
+
+    test_group("names");
+    var alike = 0;
+    for (var a = 1; a <= HADA_PROBLEMS; a = a + 1) {
+        if (streq(hada_problem_name(a), "unknown") == 1 || strlen(hada_problem_text(a)) < 20) { alike = alike + 1; }
+        for (var b = 1; b < a; b = b + 1) {
+            if (streq(hada_problem_name(a), hada_problem_name(b)) == 1) { alike = alike + 1; }
+            if (streq(hada_problem_text(a), hada_problem_text(b)) == 1) { alike = alike + 1; }
+        }
+    }
+    assert_eq(alike, 0, "every problem has a name and a text of its own");
+    assert_eq(streq(hada_problem_name(HADA_PROBLEMS + 1), "unknown"), 1, "...and there are no more");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);
