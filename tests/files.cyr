@@ -1,0 +1,42 @@
+# files.cyr — writes the files of tests/samples.cyr into build/gates/files, for scripts/gates.sh: they have to be the
+# same on every target, and Khronos's validator has to accept them.
+
+include "src/lib.cyr"
+include "tests/pictures.cyr"
+include "tests/samples.cyr"
+
+# Writes them all: 0, or 1 when one failed.
+fn main(): i64 {
+    alloc_init();
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        var s: Sample;
+        var im: HadaImage;
+        var m: HadaMipmaps;
+        var out: HadaBytes;
+        sample(i, &s);
+        var bad = make(&s, &im, &m, &out);
+        var path: u8[64];
+        var n = 0;
+        var parts: i64[3];
+        parts[0] = "build/gates/files/";
+        parts[1] = s.name;
+        parts[2] = ".ktx2";
+        for (var k = 0; k < 3; k = k + 1) {
+            memcpy(&path + n, parts[k], strlen(parts[k]) + 1);
+            n = n + strlen(parts[k]);
+        }
+        if (bad == HADA_ERR_NONE) { bad = hada_save(&out, &path); }
+        hada_bytes_drop(&out);
+        hada_mipmaps_drop(&m);
+        hada_image_drop(&im);
+        if (bad != HADA_ERR_NONE) {
+            println(s.name);
+            println(hada_error_text(bad));
+            return 1;
+        }
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

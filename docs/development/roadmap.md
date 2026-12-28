@@ -21,7 +21,8 @@ The kiran port keeps priority over all of this.
 - [x] **M0 Preparation** — repository, decisions, probes
 - [x] **1.1 Images and mipmaps** (2026-12-27). Reading through chitra, within a limit on size and memory. Every mipmap, averaged in linear light. The
       gate on three targets came with it.
-- [ ] **1.2 KTX2.** The writer, with BC1 and BC7 through mabda. Each file accepted by `ktx validate` and loaded by mabda.
+- [x] **1.2 KTX2** (2026-12-28). The writer, with every BC format that mabda has. Each file accepted by `ktx validate`, and drawn by a graphics
+      card as it went in.
 - [ ] **1.3 `hada convert`**, the three efforts, several processes. Quality limits in dB join the gate.
 - [ ] **2.1 Kinds.** Color, normal, roughness with metalness, height, one channel; BC4 and BC5.
 - [ ] **2.2 Normal maps from heights**, and several maps packed into one.

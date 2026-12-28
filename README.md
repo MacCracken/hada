@@ -3,7 +3,7 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: just begun.** As a library it reads images and makes their mipmaps (phase 1.1). KTX2 files come next, then the command
+> **Status: just begun.** As a library it turns a color image into a KTX2 file with every mipmap (phases 1.1 and 1.2). The command comes next
 > ([roadmap](docs/development/roadmap.md)).
 
 ## What it will do
@@ -29,7 +29,10 @@ hada_image_init(&im);
 hada_mipmaps_init(&m);
 if (hada_read(&im, "oak.png", 0) == HADA_ERR_NONE) {           # 0: the usual limits on size and memory
     if (hada_mipmaps(&im, HADA_COLOR, &m) == HADA_ERR_NONE) {
-        var second: *HadaLevel = hada_level(&m, 1);             # half as wide and high; .pixels, .width, .height
+        var file: HadaBytes;
+        hada_bytes_init(&file);
+        if (hada_ktx2(&m, HADA_BC7, &file) == HADA_ERR_NONE) { hada_save(&file, "oak.ktx2"); }
+        hada_bytes_drop(&file);
     }
 }
 hada_mipmaps_drop(&m);

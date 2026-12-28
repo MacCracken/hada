@@ -14,7 +14,7 @@ struct HadaImage { pixels; width; height; decoded; }
 struct HadaLimits { file; side; memory; }
 
 const _HADA_FILE = 268435456;                        # 256 MB
-const _HADA_SIDE = 16384;                            # what graphics cards take
+const _HADA_SIDE = 8192;                             # the largest that mabda compresses and loads
 const _HADA_MEMORY = 268435456;                      # 8192 by 8192 texels
 
 # Fills `l` with the limits that hold when none are given.
@@ -53,7 +53,6 @@ fn hada_image_new(im: *HadaImage, width, height): i64 {
     if (width < 1 || height < 1) { return HADA_ERR_SIZE; }
     var l: HadaLimits;
     hada_limits(&l);
-    l.memory = 4 * _HADA_SIDE * _HADA_SIDE;
     if (_hada_fits(width, height, &l) == 0) { return HADA_ERR_TOO_BIG; }
     var p = fl_alloc(4 * width * height);
     if (p == 0) { return HADA_ERR_MEMORY; }

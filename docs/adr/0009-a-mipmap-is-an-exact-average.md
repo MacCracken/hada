@@ -15,7 +15,7 @@ A texel of a level is the average of the area it covers in the level before. Wit
 its part. Colors are averaged as light and weighted by opacity; where all of the area is transparent, all colors count alike. Each level is made from the exact
 numbers of the one before, and rounded once, to the nearest byte.
 
-The image goes through row by row. Each level keeps two rows of its own, so that even 16384 × 16384 texels need little memory besides the result.
+The image goes through row by row. Each level keeps two rows of its own, so that even 8192 × 8192 texels need little memory besides the result.
 
 ## Consequences
 

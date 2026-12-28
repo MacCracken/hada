@@ -1,0 +1,14 @@
+# random.cyr — made-up numbers that are the same on every run, for suites, fuzzers and the gate.
+
+var seed = 88172645463325252;
+
+# The next pseudo-random word (Marsaglia's xorshift64).
+fn next_word(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# One from 0 to n - 1.
+fn below(n): i64 { return (next_word() >> 1) % n; }

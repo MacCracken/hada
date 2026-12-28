@@ -2,7 +2,7 @@
 # every target. The images are the test images and computed ones of odd sizes, opaque and not.
 
 include "src/lib.cyr"
-include "tests/common.cyr"
+include "tests/random.cyr"
 
 var out = 0;
 var size = 0;

@@ -18,8 +18,8 @@ enum HadaKind {
 struct HadaLevel { pixels; width; height; }
 
 # The chain: `list` has `count` levels, the first being the image itself, whose pixels stay with it. `data` holds the
-# pixels of the others.
-struct HadaMipmaps { list; count; data; }
+# pixels of the others. `kind` is what the image was said to be, and `opaque` 1 when nothing in it is transparent.
+struct HadaMipmaps { list; count; data; kind; opaque; }
 
 # Level `k`, from 0.
 #must_use
@@ -30,6 +30,8 @@ fn hada_mipmaps_init(m: *HadaMipmaps): i64 {
     m.list = 0;
     m.count = 0;
     m.data = 0;
+    m.kind = 0;
+    m.opaque = 0;
     return 0;
 }
 
@@ -270,5 +272,7 @@ fn hada_mipmaps(im: *HadaImage, kind, m: *HadaMipmaps): i64 {
     m.list = made.list;
     m.count = made.count;
     m.data = made.data;
+    m.kind = kind;
+    m.opaque = c == 3;
     return HADA_ERR_NONE;
 }

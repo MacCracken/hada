@@ -23,15 +23,30 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
-      - name: qemu and wine
+      - name: qemu, wine and a software Vulkan driver
         # qemu-user runs the aarch64 builds and wine the Windows ones, which the kernel hands to it through a binfmt
         # entry for the MZ magic (muharrir's recipe).
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user wine >/dev/null
+          sudo apt-get install -y --no-install-recommends qemu-user wine mesa-vulkan-drivers libvulkan1 >/dev/null
           mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
             sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
+
+      - name: Khronos's KTX tool
+        run: |
+          curl -sSfL -o ktx.tar.bz2 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.tar.bz2
+          echo "a8781bad05f9624edbf910b7f258cd0a4ba7d3e63b49ecc0a0ab440bf6a0a245  ktx.tar.bz2" | sha256sum -c -
+          mkdir -p "$HOME/ktx" && tar -xjf ktx.tar.bz2 -C "$HOME/ktx" --strip-components 1 && rm ktx.tar.bz2
+          echo "KTX=$HOME/ktx/bin/ktx" >> "$GITHUB_ENV"
+
+      - name: mabda with wgpu-native
+        # What scripts/build-load.sh links the check on the graphics card with, at the version cyrius.cyml pins.
+        run: |
+          TAG=$(sed -n '/^\[deps.mabda\]/,/^$/s/^tag = "\(.*\)"/\1/p' cyrius.cyml)
+          git clone --quiet --depth 1 --branch "$TAG" https://github.com/MacCracken/mabda.git "$HOME/mabda"
+          sh "$HOME/mabda/deps/fetch-wgpu.sh"
+          echo "MABDA=$HOME/mabda" >> "$GITHUB_ENV"
 
       - name: Install Cyrius toolchain
         # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode

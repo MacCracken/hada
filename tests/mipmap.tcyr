@@ -3,6 +3,10 @@
 
 include "src/lib.cyr"
 include "tests/common.cyr"
+include "tests/random.cyr"
+
+# Channel c of texel (x, y) of an image w wide.
+fn texel(pixels, w, x, y, c): i64 { return load8(pixels + 4 * (y * w + x) + c); }
 
 # Sets texel (x, y).
 fn put(im: *HadaImage, x, y, r, g, b, a) {

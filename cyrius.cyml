@@ -18,16 +18,25 @@ modules = [
     "src/image.cyr",
     "src/light.cyr",
     "src/mipmap.cyr",
+    "src/blocks.cyr",
+    "src/ktx2.cyr",
 ]
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged"]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged",
+    "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text"]
 
 # chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
 [deps.chitra]
 git = "https://github.com/MacCracken/chitra.git"
 tag = "1.4.2"
 modules = ["dist/chitra.cyr"]
+
+# mabda 4.5.4: the compressors for BC1 to BC7. They need no graphics card. soorat 2.1.0 has the same version.
+[deps.mabda]
+git = "https://github.com/MacCracken/mabda.git"
+tag = "4.5.4"
+modules = ["dist/mabda.cyr"]
 
 [test]
 stdlib = ["assert", "bench"]

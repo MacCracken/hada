@@ -2,7 +2,7 @@
 # leaves no memory behind; and whatever image comes out, its mipmaps go down to one texel.
 
 include "src/lib.cyr"
-include "tests/common.cyr"
+include "tests/random.cyr"
 
 var files: i64[4];
 var sizes: i64[4];

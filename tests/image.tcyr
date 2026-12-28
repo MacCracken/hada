@@ -4,6 +4,9 @@
 include "src/lib.cyr"
 include "tests/common.cyr"
 
+# Channel c of texel (x, y) of an image w wide.
+fn texel(pixels, w, x, y, c): i64 { return load8(pixels + 4 * (y * w + x) + c); }
+
 # How many channels of the 16 by 8 ramp differ from its formula; alpha is 255 when `alpha` is 0.
 fn ramp_errors(im: *HadaImage, alpha): i64 {
     if (im.width != 16 || im.height != 8) { return -1; }
@@ -66,8 +69,8 @@ fn main() {
     hada_image_drop(&im);
     refused(&im, hada_image_new(&im, 0, 3), HADA_ERR_SIZE, "no width");
     refused(&im, hada_image_new(&im, 3, -1), HADA_ERR_SIZE, "a negative height");
-    refused(&im, hada_image_new(&im, 16385, 1), HADA_ERR_TOO_BIG, "a side above 16384");
-    refused(&im, hada_image_new(&im, 1, 16385), HADA_ERR_TOO_BIG, "...in either direction");
+    refused(&im, hada_image_new(&im, 8193, 1), HADA_ERR_TOO_BIG, "a side above 8192");
+    refused(&im, hada_image_new(&im, 1, 8193), HADA_ERR_TOO_BIG, "...in either direction");
     refused(&im, hada_image_new(&im, 0x4000000000000000, 4), HADA_ERR_TOO_BIG, "a side whose bytes overflow");
 
     test_group("limits");
@@ -135,7 +138,7 @@ fn main() {
 
     test_group("texts");
     var same = 0;
-    for (var a = 0; a <= HADA_ERR_KIND; a = a + 1) {
+    for (var a = 0; a <= HADA_ERR_SIDES; a = a + 1) {
         if (streq(hada_error_text(a), "unknown error") == 1) { same = same + 1; }
         for (var b = 0; b < a; b = b + 1) {
             if (streq(hada_error_text(a), hada_error_text(b)) == 1) { same = same + 1; }

@@ -4,16 +4,19 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh elf fuzz         # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes and fuzz. It needs qemu-aarch64 and wine for the other
-# targets. At home a missing one is skipped by name; with $CI set, as on GitHub, that is a failure.
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, fuzz and load. It needs qemu-aarch64 and wine for the
+# other targets, Khronos's ktx, on the PATH or in $KTX, and for `load` what scripts/build-load.sh names, and a graphics
+# card or Mesa's software driver. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a
+# failure.
 #
-# A change to the bytes of a mipmap fails `bytes`. When it is meant, say so in the CHANGELOG and run
+# A change to the bytes of a mipmap or a file fails `bytes`. When it is meant, say so in the CHANGELOG and run
 #   bash scripts/gates.sh golden
 set -u
 cd "$(dirname "$0")/.." || exit 2
 OUT=build/gates
 mkdir -p "$OUT"
 export WINEDEBUG=-all
+KTX=${KTX:-$(command -v ktx || true)}
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
@@ -22,7 +25,7 @@ skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 part_hygiene() {
     local f
     cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
-    for f in src/*.cyr programs/*.cyr tests/*.*cyr scripts/probes/src/*.cyr; do
+    for f in src/*.cyr programs/*.cyr tests/*.*cyr tests/gpu/*.cyr scripts/probes/src/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
     cyrius lint src/*.cyr programs/*.cyr tests/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
@@ -33,13 +36,16 @@ part_hygiene() {
     cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/hada.cyr is not current"; }
 }
 
+# The warnings in a build's log. mabda's Linux graphics calls don't exist on Windows; nothing of hada reaches them.
+warnings() { grep 'warning:' "$1" | grep -v 'warning:lib/mabda.cyr:.* is not routed on CYRIUS_TARGET_WIN'; }
+
 suites() { # suites <name> [flags...]
     local name=$1 log="$OUT/$1.log" n
     shift
     n=$(find tests -name '*.tcyr' | wc -l)
     cyrius test "$@" tests > "$log" 2>&1 || { grep -E 'FAIL|error' "$log" | head -10; bad "the suites on $name"; }
     grep -q "^$n passed, 0 failed" "$log" || bad "not all $n suites ran on $name"
-    ! grep -q 'warning:' "$log" || { grep 'warning:' "$log" | head -5; bad "warnings on $name"; }
+    ! warnings "$log" | head -5 | grep . || bad "warnings on $name"
     tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
 }
 part_elf() { suites elf; }
@@ -55,29 +61,60 @@ wine_ready() { # wine_ready <part>
 }
 part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
-# The digest of tests/chain.cyr's file on one target: digest <name> <how to run> [flags...]
-digest() {
-    local name=$1 how=$2 exe="$OUT/chain-$1"
+# Writes the mipmaps of tests/chain.cyr and the files of tests/files.cyr on one target, and prints their digests:
+# digests <name> <how to run> [flags...]
+digests() {
+    local name=$1 how=$2 what exe f
     shift 2
-    [ "$how" != wine ] || exe="$exe.exe"
-    cyrius build "$@" tests/chain.cyr "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
-    rm -f "$OUT/chain.bin"
-    # shellcheck disable=SC2086 # nothing, or a command
-    $how "./$exe" >&2 || return 1
-    sha256sum < "$OUT/chain.bin" | cut -d' ' -f1
-}
-part_bytes() { # one target after the other: they write the same file
-    local want got name
-    want=$(cat tests/golden/chain.sha256)
-    for name in elf aarch64 pe; do
-        case $name in
-            elf) got=$(digest elf "") ;;
-            aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }; got=$(digest aarch64 qemu-aarch64 --aarch64) ;;
-            pe) have wine || { skip wine; continue; }; wine_ready bytes; got=$(digest pe wine --win) ;;
-        esac || bad "writing the mipmaps on $name"
-        [ "$got" = "$want" ] || bad "the bytes of the mipmaps on $name"
-        echo "the bytes as recorded on $name"
+    for what in chain files; do
+        exe="$OUT/$what-$name"
+        [ "$how" != wine ] || exe="$exe.exe"
+        cyrius build "$@" "tests/$what.cyr" "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
+        ! warnings "$exe.log" >&2 || return 1
     done
+    rm -rf "$OUT/chain.bin" "$OUT/files"
+    mkdir -p "$OUT/files"
+    for what in chain files; do
+        exe="$OUT/$what-$name"
+        [ "$how" != wine ] || exe="$exe.exe"
+        # shellcheck disable=SC2086 # nothing, or a command
+        $how "./$exe" >&2 || return 1
+    done
+    (cd "$OUT" && sha256sum chain.bin files/*.ktx2)
+}
+part_bytes() { # one target after the other: they write the same files
+    local name
+    for name in aarch64 pe elf; do                   # elf last: `load` waits for its files
+        case $name in
+            elf) digests elf "" > "$OUT/elf.sums" ;;
+            aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
+                digests aarch64 qemu-aarch64 --aarch64 > "$OUT/aarch64.sums" ;;
+            pe) have wine || { skip wine; continue; }
+                wine_ready bytes
+                digests pe wine --win > "$OUT/pe.sums" ;;
+        esac || bad "writing the files on $name"
+        diff "$OUT/$name.sums" tests/golden/files.sha256 || bad "the bytes on $name"
+        echo "$(wc -l < "$OUT/$name.sums") files as recorded on $name"
+    done
+    if [ -z "$KTX" ]; then skip "ktx, Khronos's tool"; return; fi
+    for name in "$OUT"/files/*.ktx2; do
+        "$KTX" validate --warnings-as-errors "$name" > "$name.txt" 2>&1 || { cat "$name.txt"; bad "Khronos's validator on $name"; }
+    done
+    echo "Khronos's validator: no errors, no warnings"
+}
+
+# The same files on a graphics card, and once broken on purpose: it has to notice the five that are large enough.
+part_load() {
+    local r
+    if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip "mabda with wgpu-native"; return; fi
+    sh scripts/build-load.sh > "$OUT/load.log" 2>&1 || { tail -5 "$OUT/load.log"; bad "building the loader"; }
+    ./build/hada-load > "$OUT/load.told" 2> "$OUT/load.err"
+    r=$?
+    [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
+    [ $r -eq 0 ] || { cat "$OUT/load.told"; tail -5 "$OUT/load.err"; bad "loading the files"; }
+    ./build/hada-load broken > "$OUT/broken.told" 2> /dev/null
+    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 5 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
+    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 5 that lie about sRGB noticed"
 }
 
 part_fuzz() {
@@ -86,13 +123,13 @@ part_fuzz() {
 }
 
 if [ "${1:-}" = golden ]; then
-    digest elf "" > tests/golden/chain.sha256 || exit 1
-    cat tests/golden/chain.sha256
+    digests elf "" > tests/golden/files.sha256 || exit 1
+    cat tests/golden/files.sha256
     exit 0
 fi
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes fuzz)
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes fuzz load)
 cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do

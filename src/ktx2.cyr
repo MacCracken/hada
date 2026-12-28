@@ -1,0 +1,119 @@
+# ktx2.cyr — writes a chain of mipmaps as a KTX2 file (Khronos Group, "KTX File Format Specification", version 2.0).
+#
+# The file begins with a header and the place of each level. Then it says what its blocks hold, and who wrote it. The
+# blocks come last, the smallest level first. Nothing in it tells the day or the version of hada: the same image gives
+# the same bytes.
+
+# Bytes in memory, `size` of them at `data`.
+struct HadaBytes { data; size; }
+
+# Makes `b` empty. Call it on a new record before anything else.
+fn hada_bytes_init(b: *HadaBytes): i64 {
+    b.data = 0;
+    b.size = 0;
+    return 0;
+}
+
+# Frees what `b` holds and leaves it empty.
+fn hada_bytes_drop(b: *HadaBytes): i64 {
+    if (b.data != 0) { fl_free(b.data); }
+    return hada_bytes_init(b);
+}
+
+# Writes `b` to the file `path`. The file is replaced whole or not at all. An error code.
+fn hada_save(b: *HadaBytes, path: cstring): i64 {
+    if (file_write_atomic(path, b.data, b.size) != 0) { return HADA_ERR_WRITE; }
+    return HADA_ERR_NONE;
+}
+
+const _HADA_KTX2_LEVELS = 80;                        # where the levels' places begin, 24 bytes for each
+const _HADA_KTX2_PART = 16;                          # the bytes that describe one part of a block
+
+# Writes the header, but for the levels' places, and the data format descriptor at `dfd`.
+fn _hada_ktx2_head(at, m: *HadaMipmaps, format, srgb, dfd, dfd_size, keys, keys_size): i64 {
+    var first: *HadaLevel = hada_level(m, 0);
+    store32(at, 0x58544BAB);                         # «KTX 20», and bytes that show a file changed on its way
+    store32(at + 4, 0xBB303220);
+    store32(at + 8, 0x0A1A0A0D);
+    store32(at + 12, _hada_vulkan(format, srgb));
+    store32(at + 16, 1);                             # typeSize, 1 for blocks
+    store32(at + 20, first.width);
+    store32(at + 24, first.height);
+    store32(at + 36, 1);                             # one face; depth and layers are 0: a single flat image
+    store32(at + 40, m.count);
+    store32(at + 48, dfd);
+    store32(at + 52, dfd_size);
+    store32(at + 56, keys);
+    store32(at + 60, keys_size);
+    var d = at + dfd;
+    var block = hada_block_bytes(format);
+    var parts = _hada_parts(format);
+    store32(d, dfd_size);
+    store16(d + 8, 2);                               # the descriptor's version
+    store16(d + 10, dfd_size - 4);
+    store8(d + 12, _hada_model(format));
+    store8(d + 13, 1);                               # BT.709's primaries, which are sRGB's
+    store8(d + 14, 1 + srgb);                        # 1 linear, 2 sRGB
+    store8(d + 16, 3);                               # a block is 4 by 4: one less is written
+    store8(d + 17, 3);
+    store8(d + 20, block);
+    for (var k = 0; k < parts; k = k + 1) {
+        var p = d + 28 + _HADA_KTX2_PART * k;
+        store16(p, 8 * block / parts * k);
+        store8(p + 2, 8 * block / parts - 1);
+        store8(p + 3, _hada_part_holds(format, k, srgb));
+        store32(p + 12, 0xFFFFFFFF);
+    }
+    return 0;
+}
+
+# Writes the chain `m` in `format` into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
+# sides have to be multiples of 4: no program that draws through WebGPU, as mabda does, can load another. An error code.
+fn hada_ktx2(m: *HadaMipmaps, format, out: *HadaBytes): i64 {
+    if (_hada_is_format(format) == 0) { return HADA_ERR_NO_FORMAT; }
+    if (m.count < 1) { return HADA_ERR_SIZE; }
+    if (format == HADA_BC1 && m.opaque == 0) { return HADA_ERR_ALPHA; }
+    var whole: *HadaLevel = hada_level(m, 0);
+    if (((whole.width | whole.height) & 3) != 0) { return HADA_ERR_SIDES; }
+    var srgb = m.kind == HADA_COLOR && format != HADA_BC4 && format != HADA_BC5;
+    var writer = "KTXwriter";
+    var name = "hada";
+    var pair = strlen(writer) + strlen(name) + 2;
+    var dfd = _HADA_KTX2_LEVELS + 24 * m.count;
+    var dfd_size = 28 + _HADA_KTX2_PART * _hada_parts(format);
+    var keys = dfd + dfd_size;
+    var keys_size = 4 + ((pair + 3) & ~3);
+    # Each level begins at a multiple of the block's size, right behind the one before.
+    var block = hada_block_bytes(format);
+    var start = (keys + keys_size + block - 1) / block * block;
+    var size = start;
+    for (var k = 0; k < m.count; k = k + 1) {
+        var l: *HadaLevel = hada_level(m, k);
+        size = size + hada_blocks_size(format, l.width, l.height);
+    }
+    var file = fl_alloc(size);
+    if (file == 0) { return HADA_ERR_MEMORY; }
+    memset(file, 0, start);
+    _hada_ktx2_head(file, m, format, srgb, dfd, dfd_size, keys, keys_size);
+    store32(file + keys, pair);
+    memcpy(file + keys + 4, writer, strlen(writer) + 1);
+    memcpy(file + keys + 5 + strlen(writer), name, strlen(name) + 1);
+    var at = start;
+    for (var k = m.count - 1; k >= 0; k = k - 1) {
+        var l: *HadaLevel = hada_level(m, k);
+        var bytes = hada_blocks_size(format, l.width, l.height);
+        var bad = hada_compress(l, format, file + at);
+        if (bad != HADA_ERR_NONE) {
+            fl_free(file);
+            return bad;
+        }
+        var place = file + _HADA_KTX2_LEVELS + 24 * k;
+        store64(place, at);
+        store64(place + 8, bytes);
+        store64(place + 16, bytes);
+        at = at + bytes;
+    }
+    out.data = file;
+    out.size = size;
+    return HADA_ERR_NONE;
+}

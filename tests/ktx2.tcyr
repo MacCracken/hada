@@ -1,0 +1,182 @@
+# ktx2.tcyr — the written file, field by field as the KTX 2.0 specification lays it out, and its blocks unpacked again.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+
+# One format: its bytes a block, VkFormat without and with sRGB, color model, and how many parts a block has.
+fn format_is(format, block, plain, srgb, model, parts, what: cstring) {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_bytes_init(&out);
+    picture(&im, 40, 20, 0);
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    assert_eq(hada_ktx2(&m, format, &out), HADA_ERR_NONE, what);
+    var f = out.data;
+    assert(memeq(f, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 1, "...the twelve bytes of a KTX2 file");
+    var vk = srgb;
+    if (srgb == 0) { vk = plain; }
+    assert_eq(load32(f + 12), vk, "...its VkFormat");
+    assert(load32(f + 16) == 1 && load32(f + 20) == 40 && load32(f + 24) == 20, "...typeSize 1, 40 by 20");
+    assert(load32(f + 28) == 0 && load32(f + 32) == 0 && load32(f + 36) == 1, "...no depth, no layers, one face");
+    assert(load32(f + 40) == 6 && load32(f + 44) == 0, "...6 levels, not packed any further");
+    assert(load64(f + 64) == 0 && load64(f + 72) == 0, "...no global data");
+
+    # The descriptor: directly behind the places of the levels.
+    var d = f + load32(f + 48);
+    var size = load32(f + 52);
+    assert(load32(f + 48) == 80 + 24 * 6, "...a descriptor behind the places of the levels");
+    assert(size == 28 + 16 * parts && load32(d) == size, "...of the right size");
+    assert(load32(d + 4) == 0 && load16(d + 8) == 2 && load16(d + 10) == size - 4, "...a basic block, version 1.3");
+    assert(load8(d + 12) == model && load8(d + 13) == 1, "...the color model, sRGB's primaries");
+    assert_eq(load8(d + 14), 1 + (srgb != 0), "...linear, or sRGB");
+    assert(load8(d + 16) == 3 && load8(d + 17) == 3 && load8(d + 18) == 0 && load8(d + 20) == block,
+      "...blocks of 4 by 4");
+    var bits = 0;
+    for (var k = 0; k < parts; k = k + 1) {
+        if (load16(d + 28 + 16 * k) == bits) { bits = bits + load8(d + 30 + 16 * k) + 1; }
+    }
+    assert_eq(bits, 8 * block, "...whose parts fill the block, one behind the other");
+
+    # The keys, and then the levels: the smallest first, each at a multiple of the block, no gap and nothing behind.
+    var keys = f + load32(f + 56);
+    assert(load32(f + 56) == load32(f + 48) + size && load32(f + 60) == 20 && load32(keys) == 15, "...one key");
+    assert(memeq(keys + 4, "KTXwriter\0hada\0", 15) == 1, "...who wrote it");
+    var at = (load32(f + 56) + load32(f + 60) + block - 1) / block * block;
+    var bad = 0;
+    var w = 40;
+    var h = 20;
+    for (var k = 5; k >= 0; k = k - 1) {
+        var lw = w >> k;
+        var lh = h >> k;
+        if (lw < 1) { lw = 1; }
+        if (lh < 1) { lh = 1; }
+        var bytes = (lw + 3) / 4 * ((lh + 3) / 4) * block;
+        var p = f + 80 + 24 * k;
+        if (load64(p) != at || load64(p + 8) != bytes || load64(p + 16) != bytes) { bad = bad + 1; }
+        at = at + bytes;
+    }
+    assert_eq(bad, 0, "...every level where it has to be");
+    assert_eq(at, out.size, "...and the file ends there");
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    return 0;
+}
+
+# How many levels of the file don't have the very blocks that mabda makes of that level of the chain.
+fn wrong_levels(m: *HadaMipmaps, format, out: *HadaBytes): i64 {
+    var wrong = 0;
+    for (var k = 0; k < m.count; k = k + 1) {
+        var l: *HadaLevel = hada_level(m, k);
+        var p = out.data + 80 + 24 * k;
+        var bytes = load64(p + 8);
+        var own = fl_alloc(bytes);
+        var n = 4 * l.width * l.height;
+        mabda_bc_encode(_hada_mabda(format), l.pixels, n, l.width, l.height, 4 * l.width, own, bytes);
+        if (memeq(own, out.data + load64(p), bytes) == 0) { wrong = wrong + 1; }
+        fl_free(own);
+    }
+    return wrong;
+}
+
+# Unpacks level k of the file and compares it with the chain: the mean square of a channel, in 1/100.
+fn off(m: *HadaMipmaps, format, out: *HadaBytes, k): i64 {
+    var l: *HadaLevel = hada_level(m, k);
+    var n = l.width * l.height;
+    var back = fl_alloc(4 * n);
+    var p = out.data + 80 + 24 * k;
+    var code = mabda_bc_decode(_hada_mabda(format), out.data + load64(p), load64(p + 8), l.width, l.height, back, 4 * n,
+      4 * l.width);
+    var mean = 100 * apart(l.pixels, back, n, 4) / (4 * n);
+    fl_free(back);
+    if (code != 0) { return 1000000; }
+    return mean;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    test_group("every format, field by field");
+    format_is(HADA_BC1, 8, 131, 132, 128, 1, "BC1");
+    format_is(HADA_BC3, 16, 137, 138, 130, 2, "BC3");
+    format_is(HADA_BC4, 8, 139, 0, 131, 1, "BC4");
+    format_is(HADA_BC5, 16, 141, 0, 132, 2, "BC5");
+    format_is(HADA_BC7, 16, 145, 146, 134, 1, "BC7");
+
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_bytes_init(&out);
+
+    test_group("what the blocks hold");
+    picture(&im, 52, 36, 0);
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    hada_ktx2(&m, HADA_BC7, &out);
+    assert_eq(wrong_levels(&m, HADA_BC7, &out), 0, "BC7: every level has its own blocks");
+    assert(off(&m, HADA_BC7, &out, 0) < 100, "...which unpack to the image, within a mean square of 1");
+    hada_bytes_drop(&out);
+    hada_ktx2(&m, HADA_BC1, &out);
+    assert_eq(wrong_levels(&m, HADA_BC1, &out), 0, "BC1: the same");
+    assert(off(&m, HADA_BC1, &out, 0) < 1000, "...within 10");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    picture(&im, 52, 36, 1);
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    assert(wrong_levels(&m, HADA_BC1, &out) >= 5, "...and not those of another image");
+    hada_bytes_drop(&out);
+
+    test_group("transparency");
+    assert_eq(m.opaque, 0, "an image with a hole is not opaque");
+    assert_eq(hada_ktx2(&m, HADA_BC1, &out), HADA_ERR_ALPHA, "BC1 can't hold that");
+    assert(out.data == 0 && out.size == 0, "...and nothing is written");
+    hada_ktx2(&m, HADA_BC3, &out);
+    assert_eq(wrong_levels(&m, HADA_BC3, &out), 0, "BC3 can");
+    assert(off(&m, HADA_BC3, &out, 0) < 1000, "...within 10, opacity included");
+    var d = out.data + load32(out.data + 48);
+    assert(load8(d + 31) == 0x1F && load8(d + 47) == 0, "...and says that its first part is opacity, which is linear");
+    hada_bytes_drop(&out);
+
+    test_group("mabda reads it");
+    hada_ktx2(&m, HADA_BC7, &out);
+    var info: i64[8];
+    assert_eq(_ktx2_parse(out.data, out.size, &info), 0, "the header");
+    assert(info[0] == MABDA_TEXFMT_BC7_SRGB && info[1] == 52 && info[2] == 36 && info[3] == 6,
+      "...BC7 in sRGB, 52 by 36, 6 levels");
+    assert_eq(_ktx2_check_levels(out.data, out.size, 0, info[0], 52, 36, 6, 1), 0, "...and where they are");
+    assert_eq(hada_save(&out, "build/no such folder/a.ktx2"), HADA_ERR_WRITE, "a folder that isn't there");
+    hada_bytes_drop(&out);
+
+    test_group("what is refused");
+    assert_eq(hada_ktx2(&m, 0, &out), HADA_ERR_NO_FORMAT, "no format");
+    assert_eq(hada_ktx2(&m, 6, &out), HADA_ERR_NO_FORMAT, "one too many");
+    var none: HadaMipmaps;
+    hada_mipmaps_init(&none);
+    assert_eq(hada_ktx2(&none, HADA_BC7, &out), HADA_ERR_SIZE, "a chain without levels");
+    for (var side = 0; side < 2; side = side + 1) {
+        var wide: HadaImage;
+        var chain: HadaMipmaps;
+        hada_image_init(&wide);
+        hada_mipmaps_init(&chain);
+        picture(&wide, 50 + 2 * side, 38 - 2 * side + 1, 0);     # 50 by 39, and 52 by 37
+        hada_mipmaps(&wide, HADA_COLOR, &chain);
+        assert_eq(hada_ktx2(&chain, HADA_BC7, &out), HADA_ERR_SIDES, "a side that is no multiple of 4");
+        hada_mipmaps_drop(&chain);
+        hada_image_drop(&wide);
+    }
+    fl_fail_after(0);
+    var code = hada_ktx2(&m, HADA_BC7, &out);
+    fl_fail_after(-1);
+    assert(code == HADA_ERR_MEMORY && out.data == 0, "no memory for the file");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

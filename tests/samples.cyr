@@ -1,0 +1,34 @@
+# samples.cyr — the images whose files the gate looks at: every format, transparency, narrow and tiny ones. Include it
+# after tests/pictures.cyr.
+
+const SAMPLES = 9;
+
+struct Sample { name; w; h; clear; format; }
+
+# Fills `s` with sample `i`.
+fn sample(i, s: *Sample): i64 {
+    s.w = 64;
+    s.h = 64;
+    s.clear = 0;
+    if (i == 0) { s.name = "bc1"; s.format = HADA_BC1; }
+    if (i == 1) { s.name = "bc3"; s.format = HADA_BC3; s.h = 32; s.clear = 1; }
+    if (i == 2) { s.name = "bc4"; s.format = HADA_BC4; }
+    if (i == 3) { s.name = "bc5"; s.format = HADA_BC5; }
+    if (i == 4) { s.name = "bc7"; s.format = HADA_BC7; }
+    if (i == 5) { s.name = "clear"; s.format = HADA_BC7; s.w = 32; s.clear = 1; }
+    if (i == 6) { s.name = "wide"; s.format = HADA_BC7; s.w = 44; s.h = 12; }
+    if (i == 7) { s.name = "line"; s.format = HADA_BC3; s.w = 4; s.h = 60; s.clear = 1; }
+    if (i == 8) { s.name = "dot"; s.format = HADA_BC1; s.w = 4; s.h = 4; }
+    return 0;
+}
+
+# Makes the image of `s`, its mipmaps and its file. An error code.
+fn make(s: *Sample, im: *HadaImage, m: *HadaMipmaps, out: *HadaBytes): i64 {
+    hada_image_init(im);
+    hada_mipmaps_init(m);
+    hada_bytes_init(out);
+    var bad = picture(im, s.w, s.h, s.clear);
+    if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(im, HADA_COLOR, m); }
+    if (bad == HADA_ERR_NONE) { bad = hada_ktx2(m, s.format, out); }
+    return bad;
+}

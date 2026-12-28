@@ -1,0 +1,202 @@
+# load.cyr — loads hada's KTX2 files on a graphics card as a game would, through mabda, and looks at every level. The
+# picture has to be the one that was put in: near the image itself, sRGB turned into light, and texel for texel what the
+# CPU unpacks from the file. scripts/build-load.sh builds it. Exit 0: all as they should be, 1: not, 77: there is no
+# graphics card.
+#
+# It draws each level without filtering into a picture of 64 by 64 texels, so no sample may be larger.
+
+include "src/lib.cyr"
+include "tests/pictures.cyr"
+include "tests/samples.cyr"
+
+const SIDE = 64;
+
+var ctx = 0;
+var target = 0;
+var light: u8[256];                                  # each sRGB byte as light, in bytes
+var broken = 0;                                      # 1 breaks each file on purpose: then the check has to fail
+var shader: u8[1024];
+
+# Prints a text, or a number.
+fn say(s: cstring): i64 { return print(s, strlen(s)); }
+
+# A pipeline that shows the texels of level k one to one.
+fn pipeline(k): i64 {
+    var parts: i64[3];
+    parts[0] = "@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;\n"
+        + "@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n"
+        + "var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n"
+        + "return vec4<f32>(p[i], 0.0, 1.0); }\n"
+        + "@fragment fn fs_main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {\n"
+        + "let size = vec2<f32>(textureDimensions(t, 0";
+    parts[1] = "));\nif (at.x >= size.x || at.y >= size.y) { return vec4<f32>(0.0); }\n"
+        + "return textureSampleLevel(t, s, at.xy / size, 0";
+    parts[2] = ".0); }";
+    var n = 0;
+    for (var i = 0; i < 3; i = i + 1) {
+        var len = strlen(parts[i]);
+        memcpy(&shader + n, parts[i], len);
+        n = n + len;
+        if (i < 2) { store8(&shader + n - 1, 48 + k); }          # the level takes the place of the last 0
+    }
+    var module = gpu_shader_module_create(ctx, &shader, n);
+    if (module == 0) { return 0; }
+    return gpu_render_pipeline_create(ctx, module, module, WGPU_TEXTURE_FORMAT_RGBA8_UNORM);
+}
+
+# Copies the target's texels to `out`: 1, or 0.
+fn read_back(out): i64 {
+    var size = 4 * SIDE * SIDE;
+    var device = gpu_ctx_device(ctx);
+    var buffer = wgpu_device_create_buffer(device,
+      wgpu_buffer_descriptor("hada", WGPU_BUFFER_USAGE_MAP_READ | WGPU_BUFFER_USAGE_COPY_DST, size, 0));
+    if (buffer == 0) { return 0; }
+    var encoder = wgpu_device_create_command_encoder(device, "hada");
+    var copy: u8[72];
+    memset(&copy, 0, 72);
+    store64(&copy, load64(target));
+    store64(&copy + 32, buffer);
+    store32(&copy + 48, 4 * SIDE);
+    store32(&copy + 52, SIDE);
+    store32(&copy + 56, SIDE);
+    store32(&copy + 60, SIDE);
+    store32(&copy + 64, 1);
+    wgpu_command_encoder_copy_texture_to_buffer(encoder, &copy);
+    wgpu_queue_submit_one(gpu_ctx_queue(ctx), wgpu_command_encoder_finish(encoder, "hada"));
+    if (wgpu_buffer_map_sync(device, buffer, WGPU_MAP_MODE_READ, 0, size) != WGPU_BUFFER_MAP_ASYNC_STATUS_SUCCESS) {
+        return 0;
+    }
+    memcpy(out, wgpu_buffer_get_const_mapped_range(buffer, 0, size), size);
+    wgpu_buffer_unmap(buffer);
+    wgpu_buffer_release(buffer);
+    return 1;
+}
+
+# Draws level k of the texture and compares it with the file's own blocks: how many texels are too far off, or -1 when
+# it can't be drawn. One step is for rounding to bytes. In BC1 and BC3 the colors between a block's two ends may be off
+# by a little on every card (Direct3D 11 Functional Specification, 19.5); 3 is the most that any driver tried here was.
+fn level_off(texture, file, k, seen, want): i64 {
+    var sampler = gpu_sampler_create(ctx, NATIVE_SAMP_FILTER_POINT, NATIVE_SAMP_ADDR_CLAMP);
+    var pipe = pipeline(k);
+    if (pipe == 0) { return -1; }
+    var pass = gpu_render_pass_begin(ctx, target, color_new(F64_0, F64_0, F64_0, F64_0));
+    if (pass == 0) { return -1; }
+    if (gpu_render_pass_bind_texture(ctx, pass, texture, sampler) != 0) { return -1; }
+    if (gpu_render_pass_draw(ctx, pass, pipe, 3, 1) != 0) { return -1; }
+    gpu_render_pass_end(ctx, pass);
+    if (read_back(seen) == 0) { return -1; }
+    var info: i64[8];
+    _ktx2_parse(file, 1 << 20, &info);
+    var w = mip_level_dim(info[1], k);
+    var h = mip_level_dim(info[2], k);
+    var place = file + 80 + 24 * k;
+    var code = mabda_bc_decode(info[0], file + load64(place), load64(place + 8), w, h, want, 4 * w * h, 4 * w);
+    if (code != 0) { return -1; }
+    var most = 3;
+    if (info[0] == MABDA_TEXFMT_BC7_SRGB || info[6] == 0) { most = 1; }
+    var off = 0;
+    for (var y = 0; y < h; y = y + 1) {
+        for (var x = 0; x < w; x = x + 1) {
+            var bad = 0;
+            for (var c = 0; c < 4; c = c + 1) {
+                var v = load8(want + 4 * (y * w + x) + c);
+                if (info[6] == 1 && c < 3) { v = light[v]; }
+                var d = load8(seen + 4 * (y * SIDE + x) + c) - v;
+                if (d > most || d < -most) { bad = 1; }
+            }
+            off = off + bad;
+        }
+    }
+    return off;
+}
+
+# How far the drawn level is from level k of the image, over the `channels` that the format has: the mean square, or -1
+# for a level too small to say.
+fn from_image(m: *HadaMipmaps, k, srgb, channels, seen): i64 {
+    var l: *HadaLevel = hada_level(m, k);
+    if (l.width < 12 || l.height < 12) { return -1; }
+    var sum = 0;
+    for (var y = 0; y < l.height; y = y + 1) {
+        for (var x = 0; x < l.width; x = x + 1) {
+            for (var c = 0; c < channels; c = c + 1) {
+                var v = load8(l.pixels + 4 * (y * l.width + x) + c);
+                if (srgb == 1 && c < 3) { v = light[v]; }
+                var d = load8(seen + 4 * (y * SIDE + x) + c) - v;
+                sum = sum + d * d;
+            }
+        }
+    }
+    return sum / (channels * l.width * l.height);
+}
+
+# One sample: 0, or 1 when something is wrong with it.
+fn check(i): i64 {
+    var s: Sample;
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var out: HadaBytes;
+    sample(i, &s);
+    say(s.name);
+    if (make(&s, &im, &m, &out) != HADA_ERR_NONE) { println(": can't be made"); return 1; }
+    if (broken == 1) {                               # says the other of sRGB and linear, which changes no size
+        var vk = load32(out.data + 12);
+        if (s.format != HADA_BC4 && s.format != HADA_BC5) { store32(out.data + 12, vk - 1); }
+    }
+    var texture = gpu_texture_load_ktx2(ctx, out.data, out.size);
+    if (texture == 0) { say(": can't be loaded: "); say(gpu_last_error_message()); println(""); return 1; }
+    var channels = 4;
+    if (s.format == HADA_BC4) { channels = 1; }
+    if (s.format == HADA_BC5) { channels = 2; }
+    var seen = fl_alloc(4 * SIDE * SIDE);
+    var want = fl_alloc(4 * SIDE * SIDE);
+    var bad = 0;
+    for (var k = 0; k < m.count; k = k + 1) {
+        var off = level_off(texture, out.data, k, seen, want);
+        var far = from_image(&m, k, channels == 4, channels, seen);
+        if (off != 0 || far > 40) {
+            say(": level ");
+            fmt_int(k);
+            say(": texels not as in the file ");
+            fmt_int(off);
+            say(", mean square from the image ");
+            fmt_int(far);
+            bad = 1;
+        }
+    }
+    gpu_texture_release(ctx, texture);
+    fl_free(seen);
+    fl_free(want);
+    if (bad == 0) {
+        say(": ");
+        fmt_int(m.count);
+        say(" levels");
+    }
+    println("");
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    return bad;
+}
+
+# Called by mabda's launcher with the graphics card's functions.
+fn mabda_main(table, gpu): i64 {
+    alloc_init();
+    args_init();
+    color_init();
+    wgpu_ffi_init_table(table);
+    for (var i = 0; i < 256; i = i + 1) {
+        var c: f64 = f64_from(i) / 255.0;
+        if (c <= 0.04045) { c = c / 12.92; } else { c = ganita_f64_pow_cr((c + 0.055) / 1.055, 2.4); }
+        light[i] = f64_to(255.0 * c + 0.5);
+    }
+    var bad, it = gpu_context_from_preinit(gpu);
+    if (is_err_result(bad) == 1) { println("there is no graphics card and no software driver"); return 77; }
+    ctx = it;
+    if (gpu_ctx_supports_format(ctx, MABDA_TEXFMT_BC7_SRGB) == 0) { println("it takes no BC formats"); return 77; }
+    target = gpu_render_target_create_2d_rgba8(ctx, SIDE, SIDE);
+    if (target == 0) { println("no target to draw to"); return 1; }
+    var wrong = 0;
+    broken = argc() > 1;
+    for (var i = 0; i < SAMPLES; i = i + 1) { wrong = wrong + check(i); }
+    return wrong > 0;
+}

@@ -1,0 +1,37 @@
+# pictures.cyr — images that are computed, for the suites and the gate. Include it after src/lib.cyr.
+
+# Fills a new image of w by h texels with soft colors and a few hard edges, as textures have them: what the compressors
+# are made for. `clear` 1 makes a round hole in it, with a soft rim.
+fn picture(im: *HadaImage, w, h, clear): i64 {
+    var bad = hada_image_new(im, w, h);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    for (var y = 0; y < h; y = y + 1) {
+        for (var x = 0; x < w; x = x + 1) {
+            var r = 60 + 120 * x / w;
+            var g = 200 - 150 * y / h;
+            var b = 90 + 60 * (x + y) / (w + h);
+            if (((x / 16) ^ (y / 16)) & 1) { r = r / 2; }
+            var a = 255;
+            if (clear == 1) {
+                var dx = 2 * x - w;
+                var dy = 2 * y - h;
+                a = 512 * (dx * dx + dy * dy) / (w * w + h * h) * 2;
+                if (a > 255) { a = 255; }
+            }
+            store32(im.pixels + 4 * (y * w + x), r | (g << 8) | (b << 16) | (a << 24));
+        }
+    }
+    return HADA_ERR_NONE;
+}
+
+# How far apart two images of n texels are, over the first `channels` of each: the sum of the squares.
+fn apart(a, b, n, channels): i64 {
+    var sum = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        for (var c = 0; c < channels; c = c + 1) {
+            var d = load8(a + 4 * i + c) - load8(b + 4 * i + c);
+            sum = sum + d * d;
+        }
+    }
+    return sum;
+}
