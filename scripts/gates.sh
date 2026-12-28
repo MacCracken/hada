@@ -232,7 +232,34 @@ assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || 
         || { cat "$d/told"; bad "an image without a kind"; }
     cp tests/images/huge.png "$d/game/art/"
     "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "2 files made, 1 unchanged, 1 failed" || bad "one image that fails among others"
-    for i in "build a.toml b.toml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
+    # An atlas, by the command and by rules: the same files. Its table says where each image lies.
+    mkdir -p "$d/game/art/icons"
+    for i in 1 2 3; do cp tests/images/plain.jpg "$d/game/art/icons/i$i.jpg"; done
+    cp tests/images/ramp.png "$d/game/art/icons/r.png"
+    "$hada" atlas "$d/icons.ktx2" "$d/game/art/icons" --kind color --gap 2 > "$d/told" || bad "atlas"
+    [ "$(sed 's/, [0-9]* bytes//' "$d/told" | tr '\n' '|')" = "$d/icons.ktx2: 64 x 32, 2 levels, BC7|$d/icons.json: \
+the places of 4 images|" ] || { cat "$d/told"; bad "what atlas says"; }
+    python3 - "$d/icons.json" <<'PY' || { cat "$d/icons.json"; bad "the table of an atlas"; }
+import json, sys
+t = json.load(open(sys.argv[1]))
+assert (t["width"], t["height"]) == (64, 32) and [p["name"] for p in t["places"]] == ["i1", "i2", "i3", "r"], t
+assert t["places"][3]["width"] == 16 and t["places"][3]["height"] == 8 and all(p["x"] % 2 == 0 for p in t["places"]), t
+PY
+    printf '%s\n' '[[atlas]]' 'file = "sheets/icons"' 'match = "icons/"' 'kind = "color"' 'gap = 2' >> "$d/game/hada.toml"
+    rm "$d/game/art/huge.png"
+    "$hada" build "$d/game/hada.toml" | tail -1 | grep -qx "1 file made, 3 unchanged" || bad "an atlas by rules"
+    sed 's#"name":"icons/#"name":"#' "$d/game/made/new/sheets/icons.json" | cmp - "$d/icons.json" || bad "another table by rules"
+    cmp "$d/icons.ktx2" "$d/game/made/new/sheets/icons.ktx2" || bad "another atlas by rules"
+    "$hada" build "$d/game/hada.toml" --json | python3 -c 'import json, sys
+r = json.load(sys.stdin)
+assert r["unchanged"] == 4 and r["files"][0]["table"].endswith("icons.json") and len(r["files"][0]["images"]) == 4, r' \
+        || bad "an atlas in the report"
+    cp tests/images/huge.png "$d/game/art/icons/"
+    "$hada" build "$d/game/hada.toml" 2>&1 | grep -q "art/icons/huge.png: the image is larger" || bad "the image at fault in an atlas"
+    rm "$d/game/art/icons/huge.png"
+    for i in "atlas" "atlas a.ktx2" "atlas a.ktx2 b.png" "atlas a.jpg b.png --kind color" "atlas a.ktx2 b.png --kind color --gap 3" \
+        "atlas a.ktx2 b.png --kind color --gap x" "atlas a.ktx2 b.png --kind color --format bc5" "atlas --kind color a.ktx2" \
+        "build a.toml b.toml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
@@ -244,7 +271,7 @@ assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || 
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
-    echo "the command converts, packs, checks, builds, refuses and explains"
+    echo "the command converts, packs, checks, builds, makes atlases, refuses and explains"
     cyrius build examples/patterns.cyr "$OUT/patterns" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building patterns"; }
     "$OUT/patterns" "$d/patterns.png" || bad "drawing the patterns"
     cmp "$d/patterns.png" docs/images/patterns.png || bad "docs/images/patterns.png is not what examples/patterns.cyr draws"
@@ -293,15 +320,18 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
     wine "$hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
     cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
     wine "$hada.exe" check tests/images --kind color | tr -d '\r' | tail -1 | grep -qx "5 images, 2 problems" || bad "check on Windows"
-    rm -r "$d/game/made" "$d/game/art/huge.png"
-    (cd "$d/game" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "3 files made" || bad "build on Windows"
+    rm -r "$d/game/made"
+    (cd "$d/game" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "4 files made" || bad "build on Windows"
     cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build makes other bytes on Windows"
-    cmp "$d/linux.state" "$d/game/made/new/hada.state" || bad "the state is another one on Windows"
-    (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 3 unchanged" || bad "what Windows made is made again"
+    cmp "$d/icons.ktx2" "$d/game/made/new/sheets/icons.ktx2" || bad "an atlas has other bytes on Windows"
+    cp "$d/game/made/new/hada.state" "$d/windows.state"
+    (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 4 unchanged" || bad "what Windows made is made again"
+    "$hada" build "$d/game/hada.toml" --again > /dev/null
+    cmp "$d/windows.state" "$d/game/made/new/hada.state" || bad "the state is another one on Windows"
     echo "the same bytes from hada.exe"
 }
 
-# The same files on a graphics card, and once broken on purpose: it has to notice the ten that are large enough.
+# The same files on a graphics card, and once broken on purpose: it has to notice the eleven that are large enough.
 part_load() {
     local r
     if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip "mabda with wgpu-native"; return; fi
@@ -311,8 +341,8 @@ part_load() {
     [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
     [ $r -eq 0 ] || { cat "$OUT/load.told"; tail -5 "$OUT/load.err"; bad "loading the files"; }
     ./build/hada-load broken > "$OUT/broken.told" 2> /dev/null
-    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 10 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
-    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 10 that lie about sRGB noticed"
+    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 11 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
+    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 11 that lie about sRGB noticed"
 }
 
 part_fuzz() {

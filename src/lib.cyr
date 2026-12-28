@@ -2,6 +2,7 @@
 # [lib] (only `cyrius distlib` does), so programs and tests in this repository include this file.
 
 include "src/error.cyr"
+include "src/bytes.cyr"
 include "src/text.cyr"
 include "src/image.cyr"
 include "src/light.cyr"
@@ -12,6 +13,7 @@ include "src/blocks.cyr"
 include "src/share.cyr"
 include "src/ktx2.cyr"
 include "src/pack.cyr"
+include "src/atlas.cyr"
 include "src/check.cyr"
 include "src/pattern.cyr"
 include "src/command.cyr"

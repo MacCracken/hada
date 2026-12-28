@@ -6,9 +6,6 @@
 #
 # Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
 
-# Bytes in memory, `size` of them at `data`.
-struct HadaBytes { data; size; }
-
 # pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
 struct HadaImage { pixels; width; height; decoded; }
 

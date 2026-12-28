@@ -204,6 +204,46 @@ fn mistakes(r: *HadaRules) {
     assert_eq(hada_rules_read(r, "no such file.toml"), HADA_ERR_FILE, "no file");
     hada_rules_drop(r);
 
+    test_group("atlases");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n[[atlas]]\nfile = \"ui/icons\"\nmatch = \"icons/\"\n"
+        + "kind = \"color\"\n"
+        + "[[atlas]]\nfile = \"b\"\nmatch = \"*.png\"\nkind = \"mask\"\ngap = 16\nsize = 512\nas = \"png\"\n"), 0,
+      "two, and no rule");
+    assert(r.atlases == 2 && r.count == 0, "...are enough");
+    var a: *HadaRule = hada_sheet(r, 0);
+    assert(streq(a.file, "ui/icons") == 1 && a.gap == 4 && a.size == 4096 && a.effort == HADA_NORMAL,
+      "what one doesn't say");
+    a = hada_sheet(r, 1);
+    assert(a.gap == 16 && a.size == 512 && a.as == HADA_AS_PNG && a.kind == HADA_MASK, "...and what the other says");
+    assert(hada_sheet_for(r, "icons/a.png") == 0 && hada_sheet_for(r, "a.png") == 1, "the first that matches");
+    assert_eq(hada_sheet_for(r, "a.jpg"), -1, "or none");
+    var wrong: i64[7];
+    var why: i64[7];
+    wrong[0] = "match = \"*\"\nkind = \"color\"\n";
+    why[0] = "how its file is called";
+    wrong[1] = "file = \"a\"\nkind = \"color\"\n";
+    why[1] = "which images";
+    wrong[2] = "file = \"a\"\nmatch = \"*\"\n";
+    why[2] = "what kind";
+    wrong[3] = "file = \"../a\"\nmatch = \"*\"\nkind = \"color\"\n";
+    why[3] = "stays in the folder";
+    wrong[4] = "gap = 3\n";
+    why[4] = "it has to be 0, 1, 2";
+    wrong[5] = "skip = true\n";
+    why[5] = "no such key";
+    wrong[6] = "size = 9000\n";
+    why[6] = "from 4 to 8192";
+    for (var i = 0; i < 7; i = i + 1) {
+        var text: u8[256];
+        var top = "from = \"in\"\nto = \"out\"\n[[atlas]]\n";
+        memcpy(&text, top, strlen(top));
+        memcpy(&text + strlen(top), wrong[i], strlen(wrong[i]) + 1);
+        var ok = parse(r, &text) == HADA_ERR_RULES && r.rule == 1 && r.sheet == 1;
+        if (ok == 1) { ok = strstr(r.why, why[i]) >= 0; }
+        assert_eq(ok, 1, why[i]);
+    }
+    hada_rules_drop(r);
+
     test_group("memory refused at every step");
     var steps = 0;
     var clean = 1;

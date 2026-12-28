@@ -2,6 +2,7 @@
 #
 #   hada convert IN OUT --kind color|normal|orm|height|mask [--from height [--depth D] [--once]] [HOW]
 #   hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]
+#   hada atlas OUT IN... --kind K [--gap N] [HOW]
 #   hada check IN... [--kind K] [--repeats]
 #   hada build [RULES.toml] [--again] [--prune] [--json] [--effort draft|normal|best] [--jobs N]
 #
@@ -17,6 +18,10 @@
 #
 # pack makes an image of kind orm out of several. X is an image, whose red is taken, or a number from 0 to 1.
 # Without them occlusion is 1 and metalness 0: nothing is hidden, and nothing is metal.
+#
+# atlas puts many images into one, and writes where each lies into a .json beside it. IN may be a folder as well. Each
+# image gets a border of its own edge, N texels wide, 4 unless told otherwise, and OUT as many levels as that lasts. No
+# side of it becomes longer than --size, 4096 unless told otherwise.
 #
 # check says what looks wrong about images, and about all those in a folder and below: sides that are no multiples of 4,
 # an image that looks like another kind than K, and with --repeats edges that don't meet.
@@ -39,6 +44,7 @@ fn usage(): i64 {
     _hada_warn("usage: hada convert IN OUT --kind color|normal|orm|height|mask\n");
     _hada_warn("                    [--from height [--depth D] [--once]] [HOW]\n");
     _hada_warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
+    _hada_warn("       hada atlas OUT IN... --kind K [--gap N] [HOW]\n");
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
     _hada_warn("       hada build [RULES.toml] [--again] [--prune] [--json]\n");
     _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
@@ -274,7 +280,7 @@ fn rules_failed_json(r: *HadaRules, path: cstring, code): i64 {
             _hada_say_int(r.line);
         }
         if (r.rule > 0) {
-            _hada_say(",\"rule\":");
+            if (r.sheet == 1) { _hada_say(",\"atlas\":"); } else { _hada_say(",\"rule\":"); }
             _hada_say_int(r.rule);
         }
         if (r.word != 0) {
@@ -300,7 +306,7 @@ fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
         _hada_warn(&t);
     }
     if (r.rule > 0) {
-        _hada_warn(": rule ");
+        if (r.sheet == 1) { _hada_warn(": atlas "); } else { _hada_warn(": rule "); }
         fmt_int_buf(r.rule, &t);
         _hada_warn(&t);
     }
@@ -314,12 +320,25 @@ fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
     return 1;
 }
 
+# Tells of the table of an atlas.
+fn tell_table(j: *HadaJob): i64 {
+    _hada_say(j.table);
+    _hada_say(": the places of ");
+    _hada_say_int(j.count);
+    if (j.count == 1) { return println(" image"); }
+    return println(" images");
+}
+
 # Tells of a job that is done, or as JSON of any; `first` is 1 for the first file of a report. Files that are the same
 # are only counted.
 fn tell_job(j: *HadaJob, json, first): i64 {
     var made: *HadaMade = hada_job_made(j);
     if (json == 0) {
-        if (j.state == HADA_JOB_MADE) { return _hada_tell(j.to, made); }
+        if (j.state == HADA_JOB_MADE) {
+            _hada_tell(j.to, made);
+            if (j.count > 0) { tell_table(j); }
+            return 0;
+        }
         if (j.error == HADA_ERR_NONE) { return 0; }
         if (j.error == HADA_ERR_WRITE) { return _hada_failed("hada", j.to, j.error); }
         return _hada_failed("hada", j.from, j.error);
@@ -327,11 +346,27 @@ fn tell_job(j: *HadaJob, json, first): i64 {
     if (first == 0) { _hada_say(","); }
     _hada_say("\n{\"file\":");
     _hada_say_quoted(j.to);
-    _hada_say(",\"image\":");
-    _hada_say_quoted(j.from);
+    if (j.count > 0) {
+        var paths: *i64 = words(j.paths);
+        _hada_say(",\"table\":");
+        _hada_say_quoted(j.table);
+        _hada_say(",\"images\":[");
+        for (var i = 0; i < j.count; i = i + 1) {
+            if (i > 0) { _hada_say(","); }
+            _hada_say_quoted(paths[i]);
+        }
+        _hada_say("]");
+    } else {
+        _hada_say(",\"image\":");
+        _hada_say_quoted(j.from);
+    }
     if (j.error != HADA_ERR_NONE) {
         _hada_say(",\"state\":\"failed\",\"error\":");
         _hada_say_quoted(hada_error_text(j.error));
+        if (j.count > 0) {
+            _hada_say(",\"at\":");
+            _hada_say_quoted(j.from);
+        }
         return _hada_say("}");
     }
     if (j.state == HADA_JOB_MADE) {
@@ -479,6 +514,108 @@ fn build_with(t: *Task, r: *HadaRules, p: *HadaPlan, before: *HadaState): i64 {
     return do_all(p, before, t);
 }
 
+# Adds the image `path` to the atlas `j`, called `name` without its ending: 1, or 0 when memory is refused.
+fn sheet_add(j: *HadaJob, path: cstring, name: cstring): i64 {
+    var paths: *i64 = words(j.paths);
+    var names: *i64 = words(j.names);
+    paths[j.count] = _hada_text(path, strlen(path));
+    names[j.count] = _hada_text(name, _hada_ending(name));
+    j.count = j.count + 1;
+    if (paths[j.count - 1] == 0 || names[j.count - 1] == 0) { return 0; }
+    for (var i = 0; i < j.count - 1; i = i + 1) {
+        if (streq(names[i], names[j.count - 1]) == 0) { continue; }
+        j.error = HADA_ERR_SAME_NAME;
+        j.from = paths[j.count - 1];
+    }
+    return 1;
+}
+
+# hada atlas: the exit code.
+fn atlas(): i64 {
+    var j: HadaJob;
+    var h: HadaHow;
+    memset(&j, 0, sizeof(HadaJob));
+    memset(&h, 0, sizeof(HadaHow));
+    h.effort = HADA_NORMAL;
+    h.size = 4096;
+    j.gap = 4;
+    var to = 0;
+    var from = vec_new();
+    for (var i = 2; i < argc(); i = i + 1) {
+        var word = argv(i);
+        if (load8(word) != 45 && load8(word) != 0) {
+            if (to == 0) { to = word; } else { vec_push(from, word); }
+            continue;
+        }
+        i = i + 1;
+        if (i >= argc()) { return usage(); }
+        var value = argv(i);
+        var ok = _hada_how(&h, word, value);
+        if (streq(word, "--kind") == 1) { j.kind = hada_kind_named(value); ok = j.kind; }
+        if (streq(word, "--gap") == 1) {
+            j.gap = _hada_whole(value, 64);
+            ok = hada_gap_ok(j.gap) && (j.gap > 0 || streq(value, "0") == 1);
+        }
+        if (ok == 0) { return usage(); }
+    }
+    if (vec_len(from) == 0 || j.kind == 0) { return usage(); }
+    j.as = HADA_AS_KTX2;
+    if (_hada_ends(to, ".png") == 1) { j.as = HADA_AS_PNG; }
+    elif (_hada_ends(to, ".ktx2") == 0) { return usage(); }
+    if (h.format != 0 && hada_suits(j.kind, h.format) == 0) {
+        _hada_failed("hada", "--format", HADA_ERR_SUITS);
+        return 2;
+    }
+    j.effort = h.effort;
+    j.format = h.format;
+    j.size = h.size;
+    # Every image that is named, and all in every folder that is.
+    var paths = vec_new();
+    var names = vec_new();
+    for (var i = 0; i < vec_len(from); i = i + 1) {
+        var word = vec_get(from, i);
+        if (is_dir(str_from(word)) == 0) {
+            var name = 0;
+            for (var k = 0; load8(word + k) != 0; k = k + 1) { if (load8(word + k) == 47) { name = k + 1; } }
+            vec_push(paths, word);
+            vec_push(names, word + name);
+            continue;
+        }
+        var found = vec_new();
+        var failed = vec_new();
+        var folder = _hada_path(".", word);
+        if (folder == 0) { return _hada_failed("hada", word, HADA_ERR_MEMORY); }
+        hada_images_in(folder, found, failed);
+        if (vec_len(failed) > 0) { return _hada_failed("hada", str_cstr(vec_get(failed, 0)), HADA_ERR_FOLDER); }
+        for (var k = 0; k < vec_len(found); k = k + 1) {
+            var path = str_cstr(vec_get(found, k));
+            vec_push(paths, path);
+            vec_push(names, path + strlen(folder) + (streq(folder, "/") == 0));
+        }
+        fl_free(folder);
+    }
+    var n = vec_len(paths);
+    j.to = _hada_text(to, strlen(to));
+    j.table = fl_alloc(strlen(to) + 6);
+    j.paths = fl_alloc(8 * n + 8);
+    j.names = fl_alloc(8 * n + 8);
+    var ok = j.to != 0 && j.table != 0 && j.paths != 0 && j.names != 0;
+    for (var i = 0; i < n && ok == 1; i = i + 1) { ok = sheet_add(&j, vec_get(paths, i), vec_get(names, i)); }
+    if (ok == 0) { return _hada_failed("hada", to, HADA_ERR_MEMORY); }
+    memcpy(j.table, to, _hada_ending(to));
+    memcpy(j.table + _hada_ending(to), ".json", 6);
+    if (n == 0) { return _hada_failed("hada", vec_get(from, 0), HADA_ERR_SIZE); }
+    if (j.error == HADA_ERR_NONE) {
+        var processes = h.jobs;
+        if (processes == 0) { processes = hada_usual_processes(); }
+        hada_do(&j, 0, processes);
+    }
+    tell_job(&j, 0, 1);
+    var bad = j.error;
+    _hada_job_drop(&j);
+    return bad != HADA_ERR_NONE;
+}
+
 # hada build: the exit code.
 fn build(): i64 {
     var t: Task;
@@ -518,6 +655,7 @@ fn main(): i64 {
     if (argc() < 2) { return usage(); }
     if (streq(argv(1), "check") == 1) { return check(); }
     if (streq(argv(1), "build") == 1) { return build(); }
+    if (streq(argv(1), "atlas") == 1) { return atlas(); }
     var packs = streq(argv(1), "pack");
     if (packs == 0 && streq(argv(1), "convert") == 0) { return usage(); }
     if (understand(&o, &maps, packs) == 0) { return usage(); }

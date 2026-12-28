@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **state** — `hada build` makes only what has changed, told by checksum: 306 images take 11.5 s the first time and 0.04 s when nothing has changed
   ([ADR 0013](docs/adr/0013-told-by-checksum.md)). `--again` makes all, `--prune` takes away files that no image becomes any more, and `--json` reports to
   programs.
+- **atlas**, **hada atlas** — many small images in one, with a table of their places as JSON. Each has a border of its own edge, and the file only as many levels as
+  that lasts, so that no texel mixes two images ([ADR 0014](docs/adr/0014-an-atlas-has-no-seams.md)). In the rules it is an `[[atlas]]`.
 - `--size N` for `convert` and `pack`: the image is halved until no side has more than N texels.
 
 ## [0.1.0] - 2026-12-28

@@ -15,6 +15,7 @@ dce = true
 [lib]
 modules = [
     "src/error.cyr",
+    "src/bytes.cyr",
     "src/text.cyr",
     "src/image.cyr",
     "src/light.cyr",
@@ -25,6 +26,7 @@ modules = [
     "src/share.cyr",
     "src/ktx2.cyr",
     "src/pack.cyr",
+    "src/atlas.cyr",
     "src/check.cyr",
     "src/pattern.cyr",
     "src/command.cyr",

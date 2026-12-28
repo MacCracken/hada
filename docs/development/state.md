@@ -22,7 +22,8 @@
 - **M3 is done** with phase 3.3: katachi's stool is made of this oak, and `katachi-view` shows it.
 - **Phase 4.1 is done**: `hada build` makes a whole folder by rules ([guide](../guides/a-whole-folder.md)).
 - **Phase 4.2 is done**: a second build makes only what has changed, and reports as text or JSON.
-- **Next is phase 4.3**, atlases ([roadmap](roadmap.md)).
+- **Phase 4.3 is done**: many small images in one, by `hada atlas` or by rules.
+- **Next is phase 4.4**, pixels as a Cyrius source file ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -30,8 +31,8 @@
 
 ## Tests
 
-- 12 suites with 687 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- the mipmaps of 64 images, 18 KTX2 files and a PNG, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
+- 13 suites with 738 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- the mipmaps of 64 images, 19 KTX2 files and a PNG, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses

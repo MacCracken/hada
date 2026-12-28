@@ -65,6 +65,38 @@ follow.
 | `as` | `"ktx2"`, or `"png"` for glTF. A PNG knows neither effort nor format | the name of the file |
 | `skip` | `true` leaves the image out | |
 
+## Many small images in one
+
+```toml
+[[atlas]]
+file = "icons"             # becomes icons.ktx2 and icons.json
+match = "icons/"
+kind = "color"
+```
+
+All images that match go into one, and become no files of their own. An image goes into the first atlas that it matches. `skip = true` in a rule keeps it out of all.
+
+| Key | Is |
+|---|---|
+| `file`, `match`, `kind` | what it is called, for which images, and what they are. All three are needed |
+| `gap` | how wide the border around each image is: 0, 1, 2, 4, 8, 16, 32 or 64 texels, 4 unless told otherwise |
+| `size` | the most texels that a side of the atlas may have, 4096 unless told otherwise |
+| `effort`, `format`, `as` | as in a rule |
+
+`icons.json` says where each image lies, in texels and without its border:
+
+```json
+{"width":512,"height":256,"places":[
+{"name":"icons/heart","x":4,"y":4,"width":32,"height":32},
+{"name":"icons/key","x":44,"y":4,"width":32,"height":24}
+]}
+```
+
+The names are the paths of the images without their endings, and stand in their order. The border repeats the edge of the image, so that neighbours don't show when the
+atlas is drawn smaller. It has as many levels as the border lasts: three with a `gap` of 4.
+
+Without rules it goes as well: `hada atlas icons.ktx2 art/icons --kind color`.
+
 ## Only what has changed
 
 A second build does nothing when nothing has changed:

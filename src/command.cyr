@@ -135,8 +135,9 @@ fn hada_kind_named(word: cstring): i64 {
 }
 
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
-# texels that a side may have: the image is halved until it keeps to that.
-struct HadaHow { effort; format; jobs; size; }
+# texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
+# have.
+struct HadaHow { effort; format; jobs; size; levels; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -191,6 +192,7 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
         small.count = small.count - 1;
         l = hada_level(&small, 0);
     }
+    if (h.levels > 0 && small.count > h.levels) { small.count = h.levels; }
     told.width = l.width;
     told.height = l.height;
     if (as == HADA_AS_PNG) {

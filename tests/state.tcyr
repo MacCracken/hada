@@ -24,10 +24,14 @@ fn builds(text: cstring, prune): i64 {
     hada_state_init(&before);
     var bad = hada_rules_parse(&r, text, strlen(text));
     if (bad == HADA_ERR_NONE) { bad = hada_plan(&p, &r, "tests"); }
+    for (var i = 0; i < p.count && bad == HADA_ERR_NONE; i = i + 1) {
+        var j: *HadaJob = hada_job(&p, i);           # as the command does: nothing is made when the plan has a hole
+        bad = j.error;
+    }
     if (bad == HADA_ERR_NONE) { bad = hada_state_read(&before, p.to); }
     memset(&states, 0, 32);
-    left = hada_left_over(&p, &before);
-    for (var i = 0; i < p.count; i = i + 1) {
+    if (bad == HADA_ERR_NONE) { left = hada_left_over(&p, &before); }
+    for (var i = 0; i < p.count && bad == HADA_ERR_NONE; i = i + 1) {
         var j: *HadaJob = hada_job(&p, i);
         hada_do(j, &before, 1);
         states[j.state] = states[j.state] + 1;
@@ -88,6 +92,54 @@ fn another_image() {
     assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "...every time");
     copy("tests/images/ramp.png", "build/state-art/a.png");
     assert(builds(rules, 0) == 1 && builds(rules, 0) == 0, "...until it is mended");
+    return 0;
+}
+
+# An atlas and its table.
+fn an_atlas() {
+    test_group("an atlas");
+    var rules = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+        + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*\"\nkind = \"color\"\n";
+    copy("tests/images/plain.jpg", "build/state-art/b.png");
+    xunlink("build/state-out/hada.state");
+    assert(builds(rules, 0) == 1 && states[HADA_JOB_SAME] == 0, "two images become one file");
+    assert(builds(rules, 0) == 0 && states[HADA_JOB_SAME] == 1 && left == 0, "...once, and neither is left over");
+    var made = digest("build/state-out/s/all.ktx2");
+    var table = digest("build/state-out/s/all.json");
+    copy("tests/images/plain.jpg", "build/state-art/a.png");
+    assert_eq(builds(rules, 0), 1, "one of them has changed");
+    copy("tests/images/ramp.png", "build/state-art/a.png");
+    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.ktx2") == made, "and is as before");
+    xunlink("build/state-out/s/all.json");
+    assert_eq(builds(rules, 0), 1, "its table is gone");
+    copy("tests/images/plain.jpg", "build/state-out/s/all.json");
+    assert_eq(builds(rules, 0), 1, "...or another");
+    assert_eq(digest("build/state-out/s/all.json"), table, "...and is made as it was");
+    copy("tests/images/plain.jpg", "build/state-art/c.png");
+    assert_eq(builds(rules, 0), 1, "a new image");
+    xunlink("build/state-art/c.png");
+    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.ktx2") == made, "which is gone again");
+    xunlink("build/state-art/b.png");
+    copy("tests/images/plain.jpg", "build/state-art/d.png");
+    assert(builds(rules, 0) == 1 && digest("build/state-out/s/all.json") != table,
+      "an image with another name: its table");
+    xunlink("build/state-art/d.png");
+    copy("tests/images/plain.jpg", "build/state-art/b.png");
+    builds(rules, 0);
+    var two = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+        + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*\"\nkind = \"color\"\ngap = 8\n";
+    assert_eq(builds(two, 0), 1, "a wider gap");
+    copy("tests/images/plain.jpg", "build/state-art/b.jpg");
+    assert_eq(builds(rules, 0), -HADA_ERR_SAME_NAME, "two images of one name can't be told apart in the table");
+    xunlink("build/state-art/b.jpg");
+    xunlink("build/state-art/b.png");
+    var plain = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+        + "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+    assert(builds(plain, 1) == 1 && left == 0, "without the atlas both its files are left over, and taken away");
+    assert(file_exists("build/state-out/s/all.ktx2") == 0 && file_exists("build/state-out/s/all.json") == 0, "...gone");
+    var none = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+        + "[[atlas]]\nfile = \"s/all\"\nmatch = \"*.gif\"\nkind = \"color\"\n";
+    assert_eq(builds(none, 0), -HADA_ERR_RULES, "an atlas that no image goes into");
     return 0;
 }
 
@@ -258,6 +310,7 @@ fn strange() {
 fn main() {
     begin();
     another_image();
+    an_atlas();
     changes();
     strange();
     return done();

@@ -29,6 +29,8 @@ enum HadaErrorCode {
     HADA_ERR_SAME_NAME = 22;         # two images that would become one file
     HADA_ERR_SLOPES = 23;            # heights for an image that is no normal map
     HADA_ERR_FOLDER = 24;            # a folder that can't be read
+    HADA_ERR_GAP = 25;               # a gap that is no power of two up to 64
+    HADA_ERR_ROOM = 26;              # images that don't fit into one atlas
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -59,5 +61,7 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_SAME_NAME) { return "another image would become the same file"; }
     if (code == HADA_ERR_SLOPES) { return "only a normal map can be made from heights, and this is another kind"; }
     if (code == HADA_ERR_FOLDER) { return "the folder can't be read"; }
+    if (code == HADA_ERR_GAP) { return "the gap has to be 0, 1, 2, 4, 8, 16, 32 or 64"; }
+    if (code == HADA_ERR_ROOM) { return "the images don't fit into an atlas of this size"; }
     return "unknown error";
 }

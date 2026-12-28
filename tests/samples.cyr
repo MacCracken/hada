@@ -1,7 +1,7 @@
 # samples.cyr — the images whose files the gate looks at: every format and kind, transparency, narrow and tiny ones.
 # Include it after tests/pictures.cyr.
 
-const SAMPLES = 15;
+const SAMPLES = 16;
 
 struct Sample { name; w; h; clear; kind; format; effort; }
 
@@ -24,6 +24,7 @@ fn sample(i, s: *Sample): i64 {
     if (i == 12) { s.name = "rough"; s.format = HADA_BC1; s.kind = HADA_ORM; s.effort = HADA_DRAFT; }
     if (i == 13) { s.name = "bumps"; s.format = HADA_BC7; s.kind = HADA_NORMAL; }
     if (i == 14) { s.name = "height"; s.format = HADA_BC4; s.kind = HADA_HEIGHT; s.w = 20; s.h = 48; s.clear = 1; }
+    if (i == 15) { s.name = "few"; s.format = HADA_BC7; }
     if (i == 9) { s.name = "best"; s.format = HADA_BC7; s.effort = HADA_BEST; }
     if (i == 10) { s.name = "draft"; s.format = HADA_BC7; s.effort = HADA_DRAFT; }
     if (i == 8) { s.name = "dot"; s.format = HADA_BC1; s.w = 4; s.h = 4; }
@@ -43,6 +44,7 @@ fn make(s: *Sample, im: *HadaImage, m: *HadaMipmaps, out: *HadaBytes): i64 {
         var o: HadaOptions;
         hada_options(&o, m, s.effort);
         o.format = s.format;
+        if (streq(s.name, "few") == 1) { m.count = 3; }          # as an atlas has them
         bad = hada_ktx2(m, &o, out);
     }
     return bad;

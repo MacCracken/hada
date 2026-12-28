@@ -1,0 +1,228 @@
+# atlas.tcyr — many images in one: that none lies on another, that each is there texel for texel, and that no texel of
+# any level has two images in it.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+
+const MOST = 60;
+var images: u8[4096];                                # up to MOST records of an image
+
+# Image `i`.
+fn image(i): *HadaImage { return &images + i * sizeof(HadaImage); }
+
+# Makes image `i` new, w by h texels: random reds, and in blue and green the number of the image, from 1.
+fn make(i, w, h) {
+    var im: *HadaImage = image(i);
+    hada_image_init(im);
+    hada_image_new(im, w, h);
+    for (var k = 0; k < w * h; k = k + 1) {
+        store32(im.pixels + 4 * k, (next_word() & 255) | ((i + 1) << 16) | 0xFF000000);
+    }
+    return 0;
+}
+
+# Frees the first `n`.
+fn drop(n) {
+    for (var i = 0; i < n; i = i + 1) { hada_image_drop(image(i)); }
+    return 0;
+}
+
+# What is wrong with the atlas of the first `n` images: the sum of 1 for places outside or not at a multiple of the gap,
+# 10 for a texel that is another one, 100 for a border that doesn't repeat the edge, and 1000 for two images that touch.
+fn wrong(a: *HadaAtlas, n, gap): i64 {
+    var all: *HadaImage = hada_atlas_image(a);
+    var bad = 0;
+    var step = gap;
+    if (step == 0) { step = 1; }
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *HadaPlace = hada_place(a, i);
+        var im: *HadaImage = image(i);
+        if (p.width != im.width || p.height != im.height || p.x % step != 0 || p.y % step != 0) { return 1; }
+        if (p.x < gap || p.y < gap || p.x + p.width + gap > all.width
+          || p.y + p.height + gap > all.height) { return 1; }
+        for (var y = -gap; y < p.height + gap; y = y + 1) {
+            for (var x = -gap; x < p.width + gap; x = x + 1) {
+                var u = x;
+                var v = y;
+                if (u < 0) { u = 0; }
+                if (v < 0) { v = 0; }
+                if (u >= p.width) { u = p.width - 1; }
+                if (v >= p.height) { v = p.height - 1; }
+                var got = load32(all.pixels + 4 * ((p.y + y) * all.width + p.x + x));
+                if (got == load32(im.pixels + 4 * (v * im.width + u))) { continue; }
+                if (u == x && v == y) { return 10; }
+                return 100;
+            }
+        }
+        for (var k = 0; k < i; k = k + 1) {
+            var q: *HadaPlace = hada_place(a, k);
+            var apart = p.x >= q.x + q.width || q.x >= p.x + p.width || p.y >= q.y + q.height || q.y >= p.y + p.height;
+            if (apart == 0) { bad = 1000; }
+        }
+    }
+    return bad;
+}
+
+# How many texels of any level of the atlas mix two images, or an image and what is empty: the number of the image is in
+# blue, so every average of one image alone has that very number.
+fn mixed(a: *HadaAtlas, n): i64 {
+    var m: HadaMipmaps;
+    hada_mipmaps_init(&m);
+    hada_mipmaps(hada_atlas_image(a), HADA_ORM, &m);
+    var bad = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *HadaPlace = hada_place(a, i);
+        for (var k = 0; k < a.levels; k = k + 1) {
+            var l: *HadaLevel = hada_level(&m, k);
+            for (var y = p.y >> k; y <= (p.y + p.height - 1) >> k; y = y + 1) {
+                for (var x = p.x >> k; x <= (p.x + p.width - 1) >> k; x = x + 1) {
+                    if (load8(l.pixels + 4 * (y * l.width + x) + 2) != i + 1) { bad = bad + 1; }
+                }
+            }
+        }
+    }
+    hada_mipmaps_drop(&m);
+    return bad;
+}
+
+# Random images in random atlases.
+fn many() {
+    test_group("random images");
+    var bad = 0;
+    var both = 0;
+    var full = 0;
+    var texels = 0;
+    for (var round = 0; round < 120; round = round + 1) {
+        var n = 1 + below(MOST);
+        var gap = 1 << below(5);
+        if (below(6) == 0) { gap = 0; }
+        for (var i = 0; i < n; i = i + 1) { make(i, 1 + below(40), 1 + below(40)); }
+        var a: HadaAtlas;
+        hada_atlas_init(&a);
+        var power = round & 1;
+        if (hada_atlas(&images, n, gap, 4096, power, &a) != HADA_ERR_NONE) { bad = bad + 1; }
+        else {
+            var all: *HadaImage = hada_atlas_image(&a);
+            bad = bad + wrong(&a, n, gap);
+            both = both + mixed(&a, n);
+            if ((all.width & (all.width - 1)) != 0 || (all.height & 3) != 0) { bad = bad + 1; }
+            if (power == 1 && (all.height & (all.height - 1)) != 0) { bad = bad + 1; }
+            if ((1 << (a.levels - 1)) != gap && gap > 0) { bad = bad + 1; }
+            if (power == 0 && n > 30) {
+                texels = texels + all.width * all.height;
+                for (var i = 0; i < n; i = i + 1) {
+                    var im: *HadaImage = image(i);
+                    var step = gap + (gap == 0);
+                    full = full + _hada_up(im.width + 2 * gap, step) * _hada_up(im.height + 2 * gap, step);
+                }
+            }
+        }
+        hada_atlas_drop(&a);
+        drop(n);
+    }
+    assert_eq(bad, 0, "120 atlases: every image whole, bordered, and apart from the others");
+    assert_eq(both, 0, "no texel of any level mixes two of them");
+    print("    ", 4);
+    fmt_int(100 * full / texels);
+    println(" in 100 texels are used, borders included");
+    assert(100 * full / texels >= 80, "little is left empty");
+    return 0;
+}
+
+# Known cases, and what is refused.
+fn known() {
+    test_group("known atlases");
+    var a: HadaAtlas;
+    hada_atlas_init(&a);
+    for (var i = 0; i < 16; i = i + 1) { make(i, 24, 24); }
+    assert_eq(hada_atlas(&images, 16, 4, 4096, 0, &a), HADA_ERR_NONE, "sixteen of 24 by 24, with borders 32 by 32");
+    var all: *HadaImage = hada_atlas_image(&a);
+    assert(all.width == 128 && all.height == 128 && a.levels == 3, "fill 128 by 128, with three levels");
+    var p: *HadaPlace = hada_place(&a, 0);
+    assert(p.x == 4 && p.y == 4, "the first in the corner");
+    var names: i64[16];
+    for (var i = 0; i < 16; i = i + 1) { names[i] = "x"; }
+    names[1] = "a\"b\\\x01";
+    var out: HadaBytes;
+    hada_bytes_init(&out);
+    assert_eq(hada_atlas_table(&a, &names, &out), HADA_ERR_NONE, "its table");
+    var begins = "{\"width\":128,\"height\":128,\"places\":[\n"
+        + "{\"name\":\"x\",\"x\":4,\"y\":4,\"width\":24,\"height\":24},\n"
+        + "{\"name\":\"a\\\"b\\\\\\u0001\",\"x\":36,";
+    assert(memeq(out.data, begins, strlen(begins)) == 1, "...as JSON, with every name quoted");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 60) {
+        var live = fl_live_count();
+        var again: HadaBytes;
+        hada_bytes_init(&again);
+        fl_fail_after(steps);
+        var code = hada_atlas_table(&a, &names, &again);
+        fl_fail_after(-1);
+        hada_bytes_drop(&again);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 1 && clean == 1, "...or not at all, when memory is refused");
+    hada_bytes_drop(&out);
+    hada_atlas_drop(&a);
+
+    test_group("what is refused");
+    assert_eq(hada_atlas(&images, 16, 4, 127, 0, &a), HADA_ERR_ROOM, "too small");
+    assert(a.places == 0 && all.pixels == 0, "...and nothing is made");
+    assert_eq(hada_atlas(&images, 16, 4, 128, 0, &a), HADA_ERR_NONE, "just large enough");
+    hada_atlas_drop(&a);
+    assert_eq(hada_atlas(&images, 16, 3, 4096, 0, &a), HADA_ERR_GAP, "a gap that is no power of two");
+    assert_eq(hada_atlas(&images, 16, 128, 4096, 0, &a), HADA_ERR_GAP, "one that is too wide");
+    assert_eq(hada_atlas(&images, 0, 4, 4096, 0, &a), HADA_ERR_SIZE, "no images");
+    steps = 0;
+    clean = 1;
+    while (steps < 20) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_atlas(&images, 16, 4, 4096, 0, &a);
+        fl_fail_after(-1);
+        hada_atlas_drop(&a);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps == 3 && clean == 1, "memory refused at each of three steps, and nothing is left allocated");
+    hada_atlas(&images, 16, 4, 4096, 0, &a);
+    assert_eq(_hada_opaque(all), 1, "opaque images make an opaque atlas");
+    hada_atlas_drop(&a);
+    hada_image_drop(image(2));
+    make(2, 8, 24);                                  # with its border half as wide as the others
+    hada_atlas(&images, 3, 4, 4096, 0, &a);
+    var last = all.pixels + 4 * (all.width * all.height - 1);
+    assert_eq(load32(last) & 0xFFFFFFFF, 0xFF000000, "...even where nothing lies");
+    hada_atlas_drop(&a);
+    var seen: *HadaImage = image(1);
+    store8(seen.pixels + 3, 254);
+    hada_atlas(&images, 3, 4, 4096, 0, &a);
+    last = all.pixels + 4 * (all.width * all.height - 1);
+    assert_eq(load32(last), 0, "with a transparent one the rest is empty");
+    hada_atlas_drop(&a);
+    drop(16);
+    make(0, 7, 5);
+    hada_atlas(&images, 1, 0, 4096, 0, &a);
+    assert(all.width == 8 && all.height == 8 && a.levels == 1, "a single image without a border");
+    hada_atlas_drop(&a);
+    drop(1);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    many();
+    known();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

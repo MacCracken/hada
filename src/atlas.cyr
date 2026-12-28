@@ -1,0 +1,273 @@
+# atlas.cyr — many small images in one, so that a game draws them without changing the texture in between.
+#
+# In the smaller levels of a texture neighbours run into each other. So each image gets a border on all sides, `gap`
+# texels of its own edge repeated, and lies at a multiple of `gap`. The atlas has only as many levels as the border
+# lasts: with 4 texels the full size, a half and a quarter. Then no texel of any level has two images in it.
+#
+# The images are placed one after the other, the highest first, each where its lower edge comes out highest (the skyline
+# method; Jylänki 2010, "A Thousand Ways to Pack the Bin"). Every width that is a power of two is tried, and the
+# smallest atlas wins.
+
+# Where an image lies in the atlas, without its border.
+struct HadaPlace { x; y; width; height; }
+
+# The atlas, its `count` places in the order of the images, and how many levels it may have.
+struct HadaAtlas { image: HadaImage; places; count; levels; }
+
+# The atlas as an image.
+#must_use
+fn hada_atlas_image(a: *HadaAtlas): *HadaImage { var p = a; return p + offsetof(HadaAtlas, image); }
+
+# Place `i`, from 0.
+#must_use
+fn hada_place(a: *HadaAtlas, i): *HadaPlace { return a.places + i * sizeof(HadaPlace); }
+
+# Makes `a` an empty atlas. Call it on a new record before anything else.
+fn hada_atlas_init(a: *HadaAtlas): i64 {
+    memset(a, 0, sizeof(HadaAtlas));
+    return 0;
+}
+
+# Frees what `a` holds and leaves it empty.
+fn hada_atlas_drop(a: *HadaAtlas): i64 {
+    hada_image_drop(hada_atlas_image(a));
+    if (a.places != 0) { fl_free(a.places); }
+    return hada_atlas_init(a);
+}
+
+# 1 when `gap` is one that an atlas can have: a power of two up to 64, or 0 for none.
+#must_use
+fn hada_gap_ok(gap): i64 { return gap >= 0 && gap <= 64 && (gap & (gap - 1)) == 0; }
+
+# `n` rounded up to a multiple of `step`.
+fn _hada_up(n, step): i64 { return (n + step - 1) / step * step; }
+
+# The next power of two from `n` on.
+fn _hada_power(n): i64 {
+    var p = 1;
+    while (p < n) { p = 2 * p; }
+    return p;
+}
+
+# The longer of two sides.
+fn _hada_longer(a, b): i64 {
+    if (a > b) { return a; }
+    return b;
+}
+
+# What the packing works with: the sizes with their borders, the order of the images, and the skyline: `edges` steps
+# from left to right, step i beginning at xs[i] and lying at ys[i].
+struct HadaPacking { wide; high; order; xs; ys; edges; n; }
+
+# Orders two images: the higher one first, then the wider one, then as they came.
+fn _hada_pack_order(k: *HadaPacking, a, b): i64 {
+    var wide: *i64 = _hada_words(k.wide);
+    var high: *i64 = _hada_words(k.high);
+    if (high[a] != high[b]) { return high[b] - high[a]; }
+    if (wide[a] != wide[b]) { return wide[b] - wide[a]; }
+    return a - b;
+}
+
+# How low an image of width `w` has to go when it begins at step `i` of the skyline, or -1 when it doesn't fit into
+# `width`.
+fn _hada_pack_floor(k: *HadaPacking, i, w, width): i64 {
+    var xs: *i64 = _hada_words(k.xs);
+    var ys: *i64 = _hada_words(k.ys);
+    var end = xs[i] + w;
+    if (end > width) { return -1; }
+    var y = 0;
+    while (i < k.edges && xs[i] < end) {
+        if (ys[i] > y) { y = ys[i]; }
+        i = i + 1;
+    }
+    return y;
+}
+
+# Puts an image of w by h at step `i`, whose floor is `y`, into the skyline.
+fn _hada_pack_put(k: *HadaPacking, i, y, w, h, width): i64 {
+    var xs: *i64 = _hada_words(k.xs);
+    var ys: *i64 = _hada_words(k.ys);
+    var end = xs[i] + w;
+    var last = i;                                    # the last step that it covers, wholly or in part
+    while (last + 1 < k.edges && xs[last + 1] < end) { last = last + 1; }
+    var next = width;
+    if (last + 1 < k.edges) { next = xs[last + 1]; }
+    var rest = end < next;                           # a part of the last step stays, behind the image
+    var low = ys[last];
+    var moved = 1 + rest - (last - i + 1);
+    if (moved > 0) { for (var j = k.edges - 1; j > last; j = j - 1) { xs[j + moved] = xs[j]; ys[j + moved] = ys[j]; } }
+    if (moved < 0) { for (var j = last + 1; j < k.edges; j = j + 1) { xs[j + moved] = xs[j]; ys[j + moved] = ys[j]; } }
+    k.edges = k.edges + moved;
+    ys[i] = y + h;
+    if (rest == 1) {
+        xs[i + 1] = end;
+        ys[i + 1] = low;
+    }
+    return 0;
+}
+
+# Packs all images into `width`: how high that is. With `a` not 0 their places, border included, are noted there.
+fn _hada_pack_all(k: *HadaPacking, width, a: *HadaAtlas): i64 {
+    var wide: *i64 = _hada_words(k.wide);
+    var high: *i64 = _hada_words(k.high);
+    var order: *i64 = _hada_words(k.order);
+    var xs: *i64 = _hada_words(k.xs);
+    var ys: *i64 = _hada_words(k.ys);
+    xs[0] = 0;
+    ys[0] = 0;
+    k.edges = 1;
+    var height = 0;
+    for (var m = 0; m < k.n; m = m + 1) {
+        var id = order[m];
+        var best = -1;
+        var floor = 0;
+        for (var i = 0; i < k.edges; i = i + 1) {
+            var y = _hada_pack_floor(k, i, wide[id], width);
+            if (y >= 0 && (best < 0 || y < floor)) {
+                best = i;
+                floor = y;
+            }
+        }
+        if (best < 0) { return -1; }
+        if (a != 0) {
+            var p: *HadaPlace = hada_place(a, id);
+            p.x = xs[best];
+            p.y = floor;
+        }
+        _hada_pack_put(k, best, floor, wide[id], high[id], width);
+        if (floor + high[id] > height) { height = floor + high[id]; }
+    }
+    return height;
+}
+
+# Copies `im` with its border into `to`, its own upper left texel at (x, y). The border is `before` texels wide on the
+# left and above, `right` on the right and `low` below: there the nearest texel of the image is repeated.
+fn _hada_atlas_copy(to: *HadaImage, im: *HadaImage, x, y, before, right, low): i64 {
+    for (var j = -before; j < im.height + low; j = j + 1) {
+        var from = j;
+        if (from < 0) { from = 0; }
+        if (from >= im.height) { from = im.height - 1; }
+        from = im.pixels + 4 * from * im.width;
+        var row = to.pixels + 4 * ((y + j) * to.width + x);
+        memcpy(row, from, 4 * im.width);
+        for (var i = 1; i <= before; i = i + 1) { store32(row - 4 * i, load32(from)); }
+        for (var i = 0; i < right; i = i + 1) {
+            store32(row + 4 * (im.width + i), load32(from + 4 * (im.width - 1)));
+        }
+    }
+    return 0;
+}
+
+# Puts the `n` images at `images`, HadaImage records one behind the other, into one atlas; to be freed with
+# hada_atlas_drop. `gap` is the width of their borders, a power of two up to 64, or 0. No side becomes longer than
+# `most`. Its width is a power of two, and with `power` 1 its height as well, which some programs need; otherwise it is
+# a multiple of 4. An error code: HADA_ERR_ROOM when they don't fit.
+fn hada_atlas(images, n, gap, most, power, a: *HadaAtlas): i64 {
+    if (n < 1) { return HADA_ERR_SIZE; }
+    if (hada_gap_ok(gap) == 0) { return HADA_ERR_GAP; }
+    if (most > _HADA_SIDE) { most = _HADA_SIDE; }
+    var step = gap;
+    if (step == 0) { step = 1; }
+    var k: HadaPacking;
+    memset(&k, 0, sizeof(HadaPacking));
+    k.n = n;
+    var words = fl_alloc(8 * (6 * n + 4));
+    a.places = fl_alloc(n * sizeof(HadaPlace));
+    if (words == 0 || a.places == 0) {
+        if (words != 0) { fl_free(words); }
+        hada_atlas_drop(a);
+        return HADA_ERR_MEMORY;
+    }
+    a.count = n;
+    k.wide = words;
+    k.high = words + 8 * n;
+    k.order = words + 16 * n;
+    k.xs = words + 24 * n;
+    k.ys = words + 32 * n + 16;
+    var wide: *i64 = _hada_words(k.wide);
+    var high: *i64 = _hada_words(k.high);
+    var order: *i64 = _hada_words(k.order);
+    var bad = HADA_ERR_NONE;
+    var widest = 4;
+    for (var i = 0; i < n; i = i + 1) {
+        var im: *HadaImage = _hada_image_at(images + i * sizeof(HadaImage));
+        if (im.pixels == 0) { bad = HADA_ERR_SIZE; }
+        wide[i] = _hada_up(im.width + 2 * gap, step);
+        high[i] = _hada_up(im.height + 2 * gap, step);
+        order[i] = i;
+        if (wide[i] > widest) { widest = wide[i]; }
+    }
+    sort_stable_words(k.order, n, words + 8 * (5 * n + 4), &_hada_pack_order, &k);
+    # The smallest of all widths, and of two alike the one that is more like a square.
+    var width = 0;
+    var height = 0;
+    for (var w = _hada_power(widest); w <= most && bad == HADA_ERR_NONE; w = 2 * w) {
+        var h = _hada_pack_all(&k, w, 0);
+        h = _hada_up(_hada_up(h, step), 4);
+        if (power == 1) { h = _hada_power(h); }
+        if (h > most) { continue; }
+        var better = width == 0 || w * h < width * height;
+        if (w * h == width * height) { better = _hada_longer(w, h) < _hada_longer(width, height); }
+        if (better == 1) {
+            width = w;
+            height = h;
+        }
+    }
+    if (bad == HADA_ERR_NONE && width == 0) { bad = HADA_ERR_ROOM; }
+    if (bad == HADA_ERR_NONE) { bad = hada_image_new(hada_atlas_image(a), width, height); }
+    if (bad == HADA_ERR_NONE) {
+        # What stays empty is transparent, unless no image is: then it would make the whole atlas transparent.
+        var opaque = 1;
+        for (var i = 0; i < n; i = i + 1) {
+            if (opaque == 1) { opaque = _hada_opaque(_hada_image_at(images + i * sizeof(HadaImage))); }
+        }
+        if (opaque == 1) { hada_make_opaque(hada_atlas_image(a)); }
+        _hada_pack_all(&k, width, a);
+        for (var i = 0; i < n; i = i + 1) {
+            var im: *HadaImage = _hada_image_at(images + i * sizeof(HadaImage));
+            var p: *HadaPlace = hada_place(a, i);
+            p.x = p.x + gap;
+            p.y = p.y + gap;
+            p.width = im.width;
+            p.height = im.height;
+            var right = wide[i] - gap - im.width;
+            var low = high[i] - gap - im.height;
+            _hada_atlas_copy(hada_atlas_image(a), im, p.x, p.y, gap, right, low);
+        }
+        a.levels = 1;
+        while ((1 << a.levels) <= gap) { a.levels = a.levels + 1; }
+    }
+    fl_free(words);
+    if (bad != HADA_ERR_NONE) { hada_atlas_drop(a); }
+    return bad;
+}
+
+# Writes the table of the atlas as JSON into `out`, which holds nothing yet; to be freed with hada_bytes_drop: its width
+# and height, and for each image its name, from the words at `names`, and where it lies. An error code.
+fn hada_atlas_table(a: *HadaAtlas, names: *i64, out: *HadaBytes): i64 {
+    var t: HadaText;
+    var im: *HadaImage = hada_atlas_image(a);
+    hada_text_init(&t);
+    hada_text_put(&t, "{\"width\":");
+    hada_text_int(&t, im.width);
+    hada_text_put(&t, ",\"height\":");
+    hada_text_int(&t, im.height);
+    hada_text_put(&t, ",\"places\":[");
+    for (var i = 0; i < a.count; i = i + 1) {
+        var p: *HadaPlace = hada_place(a, i);
+        if (i > 0) { hada_text_put(&t, ","); }
+        hada_text_put(&t, "\n{\"name\":");
+        hada_text_quoted(&t, names[i]);
+        hada_text_put(&t, ",\"x\":");
+        hada_text_int(&t, p.x);
+        hada_text_put(&t, ",\"y\":");
+        hada_text_int(&t, p.y);
+        hada_text_put(&t, ",\"width\":");
+        hada_text_int(&t, p.width);
+        hada_text_put(&t, ",\"height\":");
+        hada_text_int(&t, p.height);
+        hada_text_put(&t, "}");
+    }
+    hada_text_put(&t, "\n]}\n");
+    return hada_text_take(&t, out);
+}

@@ -1,4 +1,4 @@
-# text.cyr — numbers from a command line.
+# text.cyr — numbers from a command line, and texts that are put together piece by piece.
 
 # 1 when the text at `s` is one decimal number and nothing else: a sign, digits, a point, an exponent.
 #must_use
@@ -20,4 +20,76 @@ fn hada_is_number(s: cstring): i64 {
         if (digits == 0) { return 0; }
     }
     return load8(s + i) == 0;
+}
+
+# A text that grows: `size` bytes at `data`, with room for `room`. `failed` is 1 once memory was refused; it then stays
+# as it is.
+struct HadaText { data; size; room; failed; }
+
+# Makes `t` an empty text. Call it on a new record before anything else.
+fn hada_text_init(t: *HadaText): i64 {
+    memset(t, 0, sizeof(HadaText));
+    return 0;
+}
+
+# Adds `n` bytes.
+fn hada_text_bytes(t: *HadaText, from, n): i64 {
+    if (t.failed == 1) { return 0; }
+    if (t.size + n > t.room) {
+        var room = 2 * t.room + n + 256;
+        var more = fl_alloc(room);
+        if (more == 0) {
+            t.failed = 1;
+            return 0;
+        }
+        if (t.data != 0) {
+            memcpy(more, t.data, t.size);
+            fl_free(t.data);
+        }
+        t.data = more;
+        t.room = room;
+    }
+    memcpy(t.data + t.size, from, n);
+    t.size = t.size + n;
+    return 0;
+}
+
+# Adds a text.
+fn hada_text_put(t: *HadaText, s: cstring): i64 { return hada_text_bytes(t, s, strlen(s)); }
+
+# Adds a whole number.
+fn hada_text_int(t: *HadaText, n): i64 {
+    var digits: u8[32];
+    fmt_int_buf(n, &digits);
+    return hada_text_put(t, &digits);
+}
+
+# Adds a text in quotes, as JSON has it (RFC 8259).
+fn hada_text_quoted(t: *HadaText, s: cstring): i64 {
+    var hex = "0123456789abcdef";
+    hada_text_put(t, "\"");
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c < 32) {
+            hada_text_put(t, "\\u00");
+            hada_text_bytes(t, hex + (c >> 4), 1);
+            hada_text_bytes(t, hex + (c & 15), 1);
+            continue;
+        }
+        if (c == 34 || c == 92) { hada_text_put(t, "\\"); }
+        hada_text_bytes(t, s + i, 1);
+    }
+    return hada_text_put(t, "\"");
+}
+
+# Hands the text over to `out`, which holds nothing yet; to be freed with hada_bytes_drop. An error code.
+fn hada_text_take(t: *HadaText, out: *HadaBytes): i64 {
+    if (t.failed == 1) {
+        if (t.data != 0) { fl_free(t.data); }
+        hada_text_init(t);
+        return HADA_ERR_MEMORY;
+    }
+    out.data = t.data;
+    out.size = t.size;
+    return hada_text_init(t);
 }

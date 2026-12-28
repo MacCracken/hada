@@ -12,8 +12,14 @@
 #     kind = "normal"
 #     from = "height"
 #
+#     [[atlas]]
+#     file = "icons"             # icons.ktx2, and icons.json with the places
+#     match = "icons/"
+#     kind = "color"
+#
 # Every rule that matches an image counts, from the first to the last, and a later one replaces only what it names. A
-# key that doesn't exist is an error, so that a slip of the pen can't go unnoticed.
+# key that doesn't exist is an error, so that a slip of the pen can't go unnoticed. An image that an atlas matches goes
+# into the first such atlas and becomes no file of its own.
 
 # What a file becomes.
 enum HadaAs {
@@ -36,11 +42,13 @@ enum HadaRuleField {
 
 # One rule: which images it is for, and what it says of them. `size` is the most texels a side may have, or 0. `slopes`
 # is 1 when the image holds heights that a normal map is to be made from, `depth` and `once` as hada_normals takes them.
-struct HadaRule { pattern; says; kind; effort; format; size; as; slopes; depth: f64; once; skip; }
+# An atlas is a rule too: `file` is the name of its file without the ending, and `gap` the width of the borders.
+struct HadaRule { pattern; says; kind; effort; format; size; as; slopes; depth: f64; once; skip; file; gap; }
 
-# The rules, `count` at `list`, and the two folders as the file names them. When reading failed, `why` says why,
-# `word` which key it was, or 0, and `rule` in which rule, from 1, or 0; or else `line` is the line of the file, or 0.
-struct HadaRules { list; count; from; to; why; word; rule; line; }
+# The rules, `count` at `list`, the `atlases` at `sheets`, and the two folders as the file names them. When reading
+# failed, `why` says why, `word` which key it was, or 0, and `rule` in which rule, from 1, or 0; `sheet` is 1 when that
+# is an atlas. Or else `line` is the line of the file, or 0.
+struct HadaRules { list; count; sheets; atlases; from; to; why; word; rule; sheet; line; }
 
 # The rule at `p`.
 fn _hada_rule_at(p): *HadaRule { return p; }
@@ -48,6 +56,10 @@ fn _hada_rule_at(p): *HadaRule { return p; }
 # Rule `i`, from 0.
 #must_use
 fn hada_rule(r: *HadaRules, i): *HadaRule { return r.list + i * sizeof(HadaRule); }
+
+# Atlas `i`, from 0.
+#must_use
+fn hada_sheet(r: *HadaRules, i): *HadaRule { return r.sheets + i * sizeof(HadaRule); }
 
 # Makes `r` an empty set of rules. Call it on a new record before anything else.
 fn hada_rules_init(r: *HadaRules): i64 {
@@ -61,7 +73,13 @@ fn hada_rules_drop(r: *HadaRules): i64 {
         var a: *HadaRule = hada_rule(r, i);
         if (a.pattern != 0) { fl_free(a.pattern); }
     }
+    for (var i = 0; i < r.atlases; i = i + 1) {
+        var a: *HadaRule = hada_sheet(r, i);
+        if (a.pattern != 0) { fl_free(a.pattern); }
+        if (a.file != 0) { fl_free(a.file); }
+    }
     if (r.list != 0) { fl_free(r.list); }
+    if (r.sheets != 0) { fl_free(r.sheets); }
     if (r.from != 0) { fl_free(r.from); }
     if (r.to != 0) { fl_free(r.to); }
     if (r.word != 0) { fl_free(r.word); }
@@ -177,6 +195,28 @@ fn _hada_rule_word(v, words: *i64, n): i64 {
     return 0;
 }
 
+# Takes key `key` with value `v` into the atlas `a`: 0, or what is wrong. A text stays 0 when memory is refused.
+fn _hada_sheet_take(a: *HadaRule, key, v): cstring {
+    if (str_eq_cstr(key, "file") == 1) {
+        if (_hada_rule_is_text(v) == 0) { return "it has to be a name such as \"icons\", without an ending"; }
+        a.file = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
+        if (a.file != 0) {
+            if (_hada_stays(a.file) == 0) { return "it has to be a name that stays in the folder for the files"; }
+        }
+        return 0;
+    }
+    if (str_eq_cstr(key, "gap") == 1) {
+        a.gap = -1;
+        if (bayan_json_v_is_int(v) == 1) { a.gap = bayan_json_v_int(v); }
+        if (hada_gap_ok(a.gap) == 0) { return "it has to be 0, 1, 2, 4, 8, 16, 32 or 64"; }
+        return 0;
+    }
+    var known = str_eq_cstr(key, "match") + str_eq_cstr(key, "kind") + str_eq_cstr(key, "effort")
+    + str_eq_cstr(key, "format") + str_eq_cstr(key, "size") + str_eq_cstr(key, "as");
+    if (known == 0) { return "an atlas has no such key"; }
+    return _hada_rule_take(a, key, v);
+}
+
 # Takes key `key` with value `v` into the rule `a`: 0, or what is wrong. A pattern stays 0 when memory is refused.
 fn _hada_rule_take(a: *HadaRule, key, v): cstring {
     var words: i64[5];
@@ -250,6 +290,55 @@ fn _hada_rule_take(a: *HadaRule, key, v): cstring {
     return "there is no such key";
 }
 
+# Takes the tables `v`, which stand under `key`, as rules, or as atlases with `sheet` 1: an error code.
+fn _hada_rules_list(r: *HadaRules, key, v, sheet): i64 {
+    var how = "rules begin with [[rule]]";
+    if (sheet == 1) { how = "atlases begin with [[atlas]]"; }
+    var n = 0;
+    if (bayan_json_v_is_arr(v) == 1) { n = bayan_json_v_arr_len(v); }
+    if (n == 0) { return _hada_rules_fail(r, how, key, 0); }
+    var list = fl_alloc(n * sizeof(HadaRule));
+    if (list == 0) { return HADA_ERR_MEMORY; }
+    memset(list, 0, n * sizeof(HadaRule));
+    if (sheet == 1) {
+        r.sheets = list;
+        r.atlases = n;
+    } else {
+        r.list = list;
+        r.count = n;
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        var table = bayan_json_v_arr_get(v, k);
+        if (bayan_json_v_is_obj(table) == 0) { return _hada_rules_fail(r, how, key, 0); }
+        r.sheet = sheet;                             # only looked at when something is wrong with one
+        var a: *HadaRule = _hada_rule_at(list + k * sizeof(HadaRule));
+        if (sheet == 1) {
+            a.gap = 4;
+            a.effort = HADA_NORMAL;
+            a.as = HADA_AS_KTX2;
+            a.size = 4096;
+        }
+        var named = 0;
+        var filed = 0;
+        for (var j = 0; j < bayan_json_v_obj_len(table); j = j + 1) {
+            var name = bayan_json_v_obj_key(table, j);
+            var why = 0;
+            if (sheet == 1) { why = _hada_sheet_take(a, name, bayan_json_v_obj_val(table, j)); }
+            else { why = _hada_rule_take(a, name, bayan_json_v_obj_val(table, j)); }
+            if (why != 0) { return _hada_rules_fail(r, why, name, k + 1); }
+            if (str_eq_cstr(name, "match") == 1) { named = 1; }
+            if (str_eq_cstr(name, "file") == 1) { filed = 1; }
+        }
+        if (named == 0) { return _hada_rules_fail(r, "it doesn't say which images it is for", 0, k + 1); }
+        if (sheet == 1 && filed == 0) { return _hada_rules_fail(r, "it doesn't say how its file is called", 0, k + 1); }
+        if (sheet == 1 && a.kind == 0) {
+            return _hada_rules_fail(r, "it doesn't say what kind its images are", 0, k + 1);
+        }
+        if (a.pattern == 0 || (sheet == 1 && a.file == 0)) { return HADA_ERR_MEMORY; }
+    }
+    return HADA_ERR_NONE;
+}
+
 # Takes the tables of the file into `r`: an error code.
 fn _hada_rules_take(r: *HadaRules, root): i64 {
     for (var i = 0; i < bayan_json_v_obj_len(root); i = i + 1) {
@@ -262,32 +351,16 @@ fn _hada_rules_take(r: *HadaRules, root): i64 {
             if (str_eq_cstr(key, "from") == 1) { r.from = text; } else { r.to = text; }
             continue;
         }
-        if (str_eq_cstr(key, "rule") == 0) { return _hada_rules_fail(r, "there is no such key", key, 0); }
-        var n = 0;
-        if (bayan_json_v_is_arr(v) == 1) { n = bayan_json_v_arr_len(v); }
-        if (n == 0) { return _hada_rules_fail(r, "rules begin with [[rule]]", key, 0); }
-        r.list = fl_alloc(n * sizeof(HadaRule));
-        if (r.list == 0) { return HADA_ERR_MEMORY; }
-        memset(r.list, 0, n * sizeof(HadaRule));
-        r.count = n;
-        for (var k = 0; k < n; k = k + 1) {
-            var table = bayan_json_v_arr_get(v, k);
-            if (bayan_json_v_is_obj(table) == 0) { return _hada_rules_fail(r, "rules begin with [[rule]]", key, 0); }
-            var a: *HadaRule = hada_rule(r, k);
-            var named = 0;
-            for (var j = 0; j < bayan_json_v_obj_len(table); j = j + 1) {
-                var name = bayan_json_v_obj_key(table, j);
-                var why = _hada_rule_take(a, name, bayan_json_v_obj_val(table, j));
-                if (why != 0) { return _hada_rules_fail(r, why, name, k + 1); }
-                if (str_eq_cstr(name, "match") == 1) { named = 1; }
-            }
-            if (named == 0) { return _hada_rules_fail(r, "it doesn't say which images it is for", 0, k + 1); }
-            if (a.pattern == 0) { return HADA_ERR_MEMORY; }
+        var sheet = str_eq_cstr(key, "atlas");
+        if (sheet == 0 && str_eq_cstr(key, "rule") == 0) {
+            return _hada_rules_fail(r, "there is no such key", key, 0);
         }
+        var bad = _hada_rules_list(r, key, v, sheet);
+        if (bad != HADA_ERR_NONE) { return bad; }
     }
     if (r.from == 0) { return _hada_rules_fail(r, "it doesn't say where the images are: from", 0, 0); }
     if (r.to == 0) { return _hada_rules_fail(r, "it doesn't say where the files go: to", 0, 0); }
-    if (r.count == 0) { return _hada_rules_fail(r, "it has no [[rule]]", 0, 0); }
+    if (r.count + r.atlases == 0) { return _hada_rules_fail(r, "it has no [[rule]]", 0, 0); }
     return HADA_ERR_NONE;
 }
 
@@ -349,4 +422,14 @@ fn hada_rules_for(r: *HadaRules, path: cstring, out: *HadaRule): i64 {
         if ((a.says & _HADA_SAYS_SKIP) != 0) { out.skip = a.skip; }
     }
     return 0;
+}
+
+# The number of the atlas that the image at `path` goes into, from 0, or -1.
+#must_use
+fn hada_sheet_for(r: *HadaRules, path: cstring): i64 {
+    for (var i = 0; i < r.atlases; i = i + 1) {
+        var a: *HadaRule = hada_sheet(r, i);
+        if (hada_matches(a.pattern, path) == 1) { return i; }
+    }
+    return -1;
 }

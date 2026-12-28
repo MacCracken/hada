@@ -4,25 +4,6 @@
 # blocks come last, the smallest level first. Nothing in it tells the day or the version of hada: the same image gives
 # the same bytes.
 
-# Makes `b` empty. Call it on a new record before anything else.
-fn hada_bytes_init(b: *HadaBytes): i64 {
-    b.data = 0;
-    b.size = 0;
-    return 0;
-}
-
-# Frees what `b` holds and leaves it empty.
-fn hada_bytes_drop(b: *HadaBytes): i64 {
-    if (b.data != 0) { fl_free(b.data); }
-    return hada_bytes_init(b);
-}
-
-# Writes `b` to the file `path`. The file is replaced whole or not at all. An error code.
-fn hada_save(b: *HadaBytes, path: cstring): i64 {
-    if (file_write_atomic(path, b.data, b.size) != 0) { return HADA_ERR_WRITE; }
-    return HADA_ERR_NONE;
-}
-
 const _HADA_KTX2_LEVELS = 80;                        # where the levels' places begin, 24 bytes for each
 const _HADA_KTX2_PART = 16;                          # the bytes that describe one part of a block
 

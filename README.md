@@ -46,6 +46,8 @@ build/hada check textures/normals --kind normal
 It names sides that are no multiples of 4, an image that looks like another kind, a normal map whose y points down, and with `--repeats` edges that don't
 meet. Without `--kind` it looks at sizes and edges only.
 
+**Many small images in one**: `hada atlas icons.ktx2 icons/ --kind color`. Beside it, `icons.json` says where each lies. No texel mixes two of them, at any level.
+
 **A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.toml` say: what kind an image is by its name or folder, how large it may be,
 with how much effort. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
 

@@ -1,0 +1,26 @@
+# bytes.cyr — bytes in memory that somebody owns, and writing them to a file.
+
+# Bytes in memory, `size` of them at `data`.
+struct HadaBytes { data; size; }
+
+# The bytes at `p`.
+fn _hada_bytes_at(p): *HadaBytes { return p; }
+
+# Makes `b` empty. Call it on a new record before anything else.
+fn hada_bytes_init(b: *HadaBytes): i64 {
+    b.data = 0;
+    b.size = 0;
+    return 0;
+}
+
+# Frees what `b` holds and leaves it empty.
+fn hada_bytes_drop(b: *HadaBytes): i64 {
+    if (b.data != 0) { fl_free(b.data); }
+    return hada_bytes_init(b);
+}
+
+# Writes `b` to the file `path`. The file is replaced whole or not at all. An error code.
+fn hada_save(b: *HadaBytes, path: cstring): i64 {
+    if (file_write_atomic(path, b.data, b.size) != 0) { return HADA_ERR_WRITE; }
+    return HADA_ERR_NONE;
+}
