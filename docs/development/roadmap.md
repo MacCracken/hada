@@ -110,7 +110,7 @@ It waits for kiran's port, and for nothing before it but 7.3. When the port is d
 - [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.toml`, and of the reports. Whatever is to change changes here, with a guide for projects
       from before.
 - [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It
-      goes when mabda has an effort for BC7 (T1).
+      goes when mabda has an effort for BC7 (T1) and the maintainer has moved the pin.
 - [ ] **9.3 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
 - [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.toml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
       their own, as images have one.
@@ -135,8 +135,7 @@ What is marked with ° holds today and has to stay so.
 
 ## For every release
 
-- It begins with the versions of cyrius and the libraries, together with katachi and soorat, which use the same mabda. Today that is cyrius 6.7.24 and mabda 4.5.4,
-  while 6.8.5 and 4.5.6 are out.
+- **The pins stay**: cyrius and the libraries keep their versions until the maintainer moves them, for all projects together. No phase moves one by itself.
 - It is tried from a fresh project through a tag in a clone before it is tagged, and from GitHub afterwards.
 
 ## When somebody asks for it
