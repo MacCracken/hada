@@ -1,0 +1,186 @@
+# pattern.tcyr — the patterns against values that tests/reference/pattern.py computed from their definitions in
+# fractions, and what each promises: its range, and no seam.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+
+# The places of the reference.
+var places_u: f64[5] = { 0.14285714285714285, 0.45454545454545453, 0.96875, -0.3, 0.6 };
+var places_v: f64[5] = { 0.2222222222222222, 0.9230769230769231, 0.015625, 1.7, 0.3333333333333333 };
+var noise_is: f64[5] = { 0.173761112889059, -0.254388962547300, 0.237632596642609, -0.134005435151291, 0.0 };
+var layers_are: f64[5] = { 0.217416399110830, -0.179113574597959, 0.014007829529330, -0.332012615337981,
+    0.060172731339794 };
+var grain_is: f64[5] = { 0.0, 0.0, 0.501433719305276, 0.448377186240818, 0.084481181486516 };
+var rings_are: f64[5] = { 0.012947239453272, 0.551879286001113, 0.603119179661621, 0.475536908771151,
+    0.008234618607198 };
+var ring_is: i64[5] = { 1, 2, 5, 4, 3 };
+
+# 1 when a and b are the same to twelve places.
+fn near(a: f64, b: f64): i64 { return f64_abs(a - b) < 0.000000000001; }
+
+# Pattern `k` at (u, v), with cells that depend on `n`.
+fn pattern(k, u: f64, v: f64, n): f64 {
+    if (k == 0) { return hada_noise(u, v, 1 + n % 7, 1 + n % 5, n); }
+    if (k == 1) { return hada_layers(u, v, 1 + n % 4, 1 + n % 3, 1 + n % 6, n); }
+    if (k == 2) { return hada_grain(u, v, 1 + n % 23, 1 + n % 6, n); }
+    if (k == 3) { return hada_rings(u, v, 1 + n % 9, 0.3 * f64_from(n % 8), n, 0); }
+    var b: HadaBrick;
+    hada_bricks(u, v, 1 + n % 5, 1 + n % 9, 0.01, &b);
+    return b.edge + f64_from(b.number);
+}
+
+# How many of the images of pattern `k` have a seam. Each is drawn from a place of its own on, but none from 0: there a
+# single straight ring has its edge, and nowhere else, which hada_check can't tell from a seam.
+fn seams(k): i64 {
+    var bad = 0;
+    for (var n = 0; n < 12; n = n + 1) {
+        var im: HadaImage;
+        hada_image_init(&im);
+        hada_image_new(&im, 128, 128);
+        for (var i = 0; i < 128 * 128; i = i + 1) {
+            var u: f64 = f64_from(i % 128 + 11 * n + 5) / 128.0;
+            var v: f64 = f64_from(i / 128 + 17 * n + 3) / 128.0;
+            var t: f64 = pattern(k, u, v, n);
+            if (k < 2) { t = 0.5 + 0.5 * t; }
+            if (k == 4) { t = t / 60.0 + 0.1; }
+            store32(im.pixels + 4 * i, f64_to(255.0 * t) * 0x010101 | 0xFF000000);
+        }
+        if (hada_check(&im, HADA_HEIGHT, 1) != 0) { bad = bad + 1; }
+        hada_image_drop(&im);
+    }
+    return bad;
+}
+
+# What holds for a pattern whatever its cells are: it is the same one texture further on, and keeps from `low` to
+# `high`.
+fn promises(k, low: f64, high: f64, what: cstring) {
+    var differ = 0;
+    var beyond = 0;
+    for (var n = 0; n < 4000; n = n + 1) {
+        # In 1/1024, so that a step of 1 changes no digit.
+        var u: f64 = f64_from(below(1024)) / 1024.0;
+        var v: f64 = f64_from(below(1024)) / 1024.0;
+        var t: f64 = pattern(k, u, v, n);
+        if (t < low || t > high) { beyond = beyond + 1; }
+        if (near(t, pattern(k, u + 1.0, v, n)) == 0 || near(t, pattern(k, u, v - 1.0, n)) == 0) { differ = differ + 1; }
+    }
+    test_group(what);
+    assert_eq(differ, 0, "the same a texture further on");
+    assert_eq(beyond, 0, "within its range");
+    assert_eq(seams(k), 0, "no seam, wherever it is cut");
+    return 0;
+}
+
+# The noise, its layers and chance.
+fn noise() {
+    test_group("chance");
+    assert_eq(_hada_mix(0), 0xE220A8397B1DCDAF, "the first number of SplitMix64, as published");
+    assert(near(hada_random(5, 3), 0.34232823898594678) == 1, "a number from it");
+    var many: i64[10];
+    for (var i = 0; i < 10; i = i + 1) { many[i] = 0; }
+    for (var i = 0; i < 100000; i = i + 1) {
+        var k = f64_to(10.0 * hada_random(i, 9));
+        many[k] = many[k] + 1;
+    }
+    var uneven = 0;
+    for (var i = 0; i < 10; i = i + 1) { if (many[i] < 9600 || many[i] > 10400) { uneven = uneven + 1; } }
+    assert_eq(uneven, 0, "a tenth of 100,000 in every tenth, within 4 of a hundred");
+
+    test_group("against the reference");
+    var bad = 0;
+    for (var i = 0; i < 5; i = i + 1) {
+        var u: f64 = places_u[i];
+        var v: f64 = places_v[i];
+        if (near(hada_noise(u, v, 5, 3, 7), noise_is[i]) == 0) { bad = bad + 1; }
+        if (near(hada_layers(u, v, 4, 2, 5, 1), layers_are[i]) == 0) { bad = bad + 10; }
+        if (near(hada_grain(u, v, 9, 4, 2), grain_is[i]) == 0) { bad = bad + 100; }
+        var ring = -1;
+        if (near(hada_rings(u, v, 6, 2.5, 11, &ring), rings_are[i]) == 0) { bad = bad + 1000; }
+        if (ring != ring_is[i]) { bad = bad + 10000; }
+    }
+    assert_eq(bad, 0, "noise, layers, grain and rings at five places");
+
+    test_group("noise");
+    var off = 0;
+    for (var i = 0; i < 64; i = i + 1) {
+        if (hada_noise(f64_from(i % 8) / 8.0, f64_from(i / 8) / 8.0, 8, 8, 3) != 0.0) { off = off + 1; }
+    }
+    assert_eq(off, 0, "0 at every corner of its cells");
+    var most: f64 = 0.0;
+    var sum: f64 = 0.0;
+    var other = 0;
+    for (var i = 0; i < 40000; i = i + 1) {
+        var u: f64 = f64_from(i % 200) / 200.0;
+        var v: f64 = f64_from(i / 200) / 200.0;
+        var t: f64 = hada_noise(u, v, 23, 23, 5);
+        sum = sum + t;
+        if (f64_abs(t) > most) { most = f64_abs(t); }
+        if (near(t, hada_noise(u, v, 23, 23, 6)) == 0) { other = other + 1; }
+    }
+    assert(f64_abs(sum) < 800.0, "0 on average, within 0.02");
+    assert(most > 0.8 && most <= 1.0, "it nearly reaches 1");
+    assert(other > 39000, "another seed is another noise");
+    var one: f64 = hada_layers(0.3, 0.7, 5, 4, 1, 8);
+    assert(near(one, hada_noise(0.3, 0.7, 5, 4, 8)) == 1, "one layer is the noise itself");
+    assert(hada_layers(0.3, 0.7, 5, 4, 0, 8) == 0.0, "none is 0");
+    assert(hada_smooth(-1.0) == 0.0 && hada_smooth(0.5) == 0.5 && hada_smooth(2.0) == 1.0, "a smooth step");
+    return 0;
+}
+
+# Rings, grain and bricks.
+fn shapes() {
+    test_group("rings and grain");
+    var bad = 0;
+    for (var i = 0; i < 700; i = i + 1) {
+        var ring = -1;
+        var t: f64 = hada_rings(f64_from(2 * i + 1) / 1400.0, 0.4, 7, 0.0, 1, &ring);
+        if (ring != i / 100 || near(t, f64_from(2 * (i % 100) + 1) / 200.0) == 0) { bad = bad + 1; }
+    }
+    assert_eq(bad, 0, "seven straight rings when none wanders, numbered from 0");
+    var on = 0;
+    for (var i = 0; i < 40000; i = i + 1) {
+        if (hada_grain(f64_from(i % 200) / 200.0, f64_from(i / 200) / 200.0, 25, 5, 4) > 0.0) { on = on + 1; }
+    }
+    assert(on > 17000 && on < 27000, "fibres are from 0.2 to 0.9 long: they cover about 0.55");
+
+    test_group("a wall");
+    var b: HadaBrick;
+    hada_bricks(0.125, 0.0625, 4, 8, 0.02, &b);      # the middle of the first brick: 1/4 by 1/8, so 1/16 to its side
+    assert(b.number == 0 && b.x == 0.5 && b.y == 0.5 && near(b.edge, 0.0525) == 1, "the middle of the first brick");
+    hada_bricks(0.0, 0.1875, 4, 8, 0.02, &b);
+    assert(b.number == 4 && b.x == 0.5, "the second row is shifted by half a brick");
+    hada_bricks(0.25, 0.0625, 4, 8, 0.02, &b);
+    assert(b.number == 1 && near(b.edge, -0.01) == 1, "the middle of a joint lies half its width outside");
+    hada_bricks(-0.01, -0.01, 4, 8, 0.02, &b);
+    assert(b.number == 28 && near(b.x, 0.46) == 1, "above the first brick is the last row, which is shifted");
+    var joint = 0;
+    var numbers = 0;
+    var seen: i64[32];
+    for (var i = 0; i < 32; i = i + 1) { seen[i] = 0; }
+    for (var i = 0; i < 160000; i = i + 1) {
+        hada_bricks((f64_from(i % 400) + 0.5) / 400.0, (f64_from(i / 400) + 0.5) / 400.0, 4, 8, 0.02, &b);
+        if (b.edge < 0.0) { joint = joint + 1; }
+        elif (b.number >= 0 && b.number < 32) { seen[b.number] = seen[b.number] + 1; }
+    }
+    for (var i = 0; i < 32; i = i + 1) { if (seen[i] == 92 * 42) { numbers = numbers + 1; } }
+    assert_eq(numbers, 32, "32 bricks, each 0.23 by 0.105");
+    assert_eq(joint, 160000 - 32 * 92 * 42, "the rest is joint");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    noise();
+    shapes();
+    promises(0, -1.0, 1.0, "noise, at every size and seed");
+    promises(1, -1.0, 1.0, "layers");
+    promises(2, 0.0, 1.0, "grain");
+    promises(3, 0.0, 1.0, "rings");
+    promises(4, -0.005, 45.5, "bricks, with odd rows too");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

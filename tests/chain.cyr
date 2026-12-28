@@ -1,5 +1,6 @@
 # chain.cyr — writes every mipmap of some images into one file, for scripts/gates.sh: the bytes have to be the same on
-# every target. The images are the test images and computed ones of odd sizes, opaque and not, of every kind.
+# every target. The images are the test images and computed ones of odd sizes, opaque and not, of every kind. Behind
+# them come the numbers of every pattern, unrounded.
 
 include "src/lib.cyr"
 include "tests/random.cyr"
@@ -29,6 +30,25 @@ fn one(path: cstring): i64 {
     return add(&im, HADA_COLOR);
 }
 
+# Adds the numbers of every pattern at 48 by 48 places.
+fn patterns() {
+    var b: HadaBrick;
+    for (var i = 0; i < 48 * 48; i = i + 1) {
+        var u: f64 = f64_from(i % 48) / 47.0 - 0.2;
+        var v: f64 = f64_from(i / 48) / 45.0 + 0.1;
+        var t: f64[5];
+        t[0] = hada_noise(u, v, 7, 5, 1);
+        t[1] = hada_layers(u, v, 5, 3, 6, 2);
+        t[2] = hada_grain(u, v, 31, 4, 3);
+        t[3] = hada_rings(u, v, 8, 1.7, 4, 0);
+        hada_bricks(u, v, 3, 7, 0.02, &b);
+        t[4] = b.edge + hada_random(b.number, 5);
+        memcpy(out + size, &t, 40);
+        size = size + 40;
+    }
+    return 0;
+}
+
 # Writes build/gates/chain.bin.
 fn main(): i64 {
     alloc_init();
@@ -49,6 +69,7 @@ fn main(): i64 {
         bad = bad + add(&im, kind);
     }
     if (bad != 0) { println("chain: an image failed"); return 1; }
+    patterns();
     if (file_write_atomic("build/gates/chain.bin", out, size) != 0) { println("chain: can't write"); return 1; }
     return 0;
 }

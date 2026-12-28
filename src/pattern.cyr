@@ -1,0 +1,150 @@
+# pattern.cyr — patterns to compute textures from. Each takes a place (u, v) on the texture, from 0 to 1 across and
+# down, and repeats after 1 without a seam: its cells are counted around, so that the first follows the last.
+#
+# `seed` is any whole number. Another one gives another texture of the same sort. hisab has noise as well, but it
+# repeats only after 256 cells, and a texture has fewer.
+
+# Mixes the bits of `n` so that neighbours have nothing in common (Steele, Lea, Flood 2014, SplitMix64).
+fn _hada_mix(n): i64 {
+    n = n + 0x9E3779B97F4A7C15;
+    n = (n ^ (n >> 30)) * 0xBF58476D1CE4E5B9;
+    n = (n ^ (n >> 27)) * 0x94D049BB133111EB;
+    return n ^ (n >> 31);
+}
+
+# A number from 0 up to 1 that looks like chance, and is always the same for the same `n` and `seed`: the shade of
+# brick n, say.
+#must_use
+fn hada_random(n, seed): f64 {
+    return f64_from(_hada_mix(_hada_mix(seed) + n) >> 11) / 9007199254740992.0;
+}
+
+# `i` counted around `n`, from 0; for an `i` below 0 too.
+fn _hada_around(i, n): i64 {
+    i = i % n;
+    if (i < 0) { return i + n; }
+    return i;
+}
+
+# From 0 to 1 as `x` goes from 0 to 1, flat at both ends; 0 before and 1 behind.
+#must_use
+fn hada_smooth(x: f64): f64 {
+    if (x <= 0.0) { return 0.0; }
+    if (x >= 1.0) { return 1.0; }
+    return x * x * (3.0 - 2.0 * x);
+}
+
+# Sixteen directions of length 1, x and then y.
+var _hada_ways: f64[32] = { 1.0, 0.0, 0.9238795325112867, 0.3826834323650898, 0.7071067811865476, 0.7071067811865476,
+    0.3826834323650898, 0.9238795325112867, 0.0, 1.0, -0.3826834323650898, 0.9238795325112867, -0.7071067811865476,
+    0.7071067811865476, -0.9238795325112867, 0.3826834323650898, -1.0, 0.0, -0.9238795325112867, -0.3826834323650898,
+    -0.7071067811865476, -0.7071067811865476, -0.3826834323650898, -0.9238795325112867, 0.0, -1.0, 0.3826834323650898,
+    -0.9238795325112867, 0.7071067811865476, -0.7071067811865476, 0.9238795325112867, -0.3826834323650898 };
+
+# How high the slope of corner (x, y) of the grid is at a place (dx, dy) from it.
+fn _hada_corner(x, y, seed, dx: f64, dy: f64): f64 {
+    var k = 2 * (_hada_mix(_hada_mix(seed + x) + y) & 15);
+    return _hada_ways[k] * dx + _hada_ways[k + 1] * dy;
+}
+
+# Soft noise from -1 to 1, with `across` by `down` cells on the texture (Perlin 2002, with 16 directions of one
+# length). It is 0 at the corners of the cells.
+#must_use
+fn hada_noise(u: f64, v: f64, across, down, seed): f64 {
+    var x: f64 = u * f64_from(across);
+    var y: f64 = v * f64_from(down);
+    var left: f64 = f64_floor(x);
+    var top: f64 = f64_floor(y);
+    x = x - left;
+    y = y - top;
+    var x0 = _hada_around(f64_to(left), across);
+    var y0 = _hada_around(f64_to(top), down);
+    var x1 = _hada_around(x0 + 1, across);
+    var y1 = _hada_around(y0 + 1, down);
+    seed = _hada_mix(seed);
+    var a: f64 = _hada_corner(x0, y0, seed, x, y);
+    var b: f64 = _hada_corner(x1, y0, seed, x - 1.0, y);
+    var c: f64 = _hada_corner(x0, y1, seed, x, y - 1.0);
+    var d: f64 = _hada_corner(x1, y1, seed, x - 1.0, y - 1.0);
+    var s: f64 = x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+    var t: f64 = y * y * y * (y * (y * 6.0 - 15.0) + 10.0);
+    a = a + s * (b - a);
+    c = c + s * (d - c);
+    return (a + t * (c - a)) * 1.4142135623730951;
+}
+
+# `layers` of noise over each other, each with twice the cells and half the strength of the one before: from -1 to 1.
+#must_use
+fn hada_layers(u: f64, v: f64, across, down, layers, seed): f64 {
+    var sum: f64 = 0.0;
+    var whole: f64 = 0.0;
+    var part: f64 = 1.0;
+    for (var k = 0; k < layers; k = k + 1) {
+        sum = sum + part * hada_noise(u, v, across, down, seed + k);
+        whole = whole + part;
+        part = part * 0.5;
+        across = 2 * across;
+        down = 2 * down;
+    }
+    if (whole == 0.0) { return 0.0; }
+    return sum / whole;
+}
+
+# Fine fibres or pores that run down the texture: 0 between them, up to 1 on one. There are `lines` side by side, and in
+# each `down` of them, one behind the other, of different length, strength and place.
+#must_use
+fn hada_grain(u: f64, v: f64, lines, down, seed): f64 {
+    var x: f64 = u * f64_from(lines);
+    var left: f64 = f64_floor(x);
+    var line = _hada_around(f64_to(left), lines);
+    seed = _hada_mix(seed) + 3 * line;
+    var y: f64 = v * f64_from(down) + hada_random(0, seed);
+    var top: f64 = f64_floor(y);
+    var n = _hada_around(f64_to(top), down);
+    y = y - top;
+    var long: f64 = 0.2 + 0.7 * hada_random(3 * n + 1, seed);
+    if (y >= long) { return 0.0; }
+    var side: f64 = 2.0 * (x - left) - 1.0;                      # -1 at one side of the line, 1 at the other
+    var along: f64 = 2.0 * y / long - 1.0;
+    var strong: f64 = 0.3 + 0.7 * hada_random(3 * n + 2, seed);
+    return strong * (1.0 - side * side) * (1.0 - along * along * along * along);
+}
+
+# The rings of a tree in a board that was cut along the trunk: how far the place is through its ring, from 0, where the
+# tree began to grow in spring, up to 1. There are `rings` side by side, running down the texture. They wander by up to
+# `wander` rings; from about 1 on they close to the arches and eyes of a real board. `ring` is the address of a word for
+# the ring's number, from 0, or 0.
+fn hada_rings(u: f64, v: f64, rings, wander: f64, seed, ring): f64 {
+    var x: f64 = u * f64_from(rings) + wander * hada_layers(u, v, 3, 1, 3, seed);
+    var left: f64 = f64_floor(x);
+    if (ring != 0) { store64(ring, _hada_around(f64_to(left), rings)); }
+    return x - left;
+}
+
+# A place on a wall. `number` is the brick's, from 0, row by row. `x` and `y` go from 0 to 1 over the brick and half the
+# joint around it. `edge` is how far the place lies inside the brick, as a part of the texture's width; in the joint it
+# is below 0.
+struct HadaBrick { number; x: f64; y: f64; edge: f64; }
+
+# Which brick of a wall lies at (u, v): `rows` rows of `across` bricks, every other row shifted by half a brick.
+# `joint` is the joint's width, as a part of the texture's width; the texture is square. With an odd number of rows the
+# first and the last are not shifted against each other.
+fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+    var y: f64 = v * f64_from(rows);
+    var top: f64 = f64_floor(y);
+    var row = _hada_around(f64_to(top), rows);
+    var x: f64 = u * f64_from(across) + 0.5 * f64_from(row & 1);
+    var left: f64 = f64_floor(x);
+    b.number = row * across + _hada_around(f64_to(left), across);
+    b.x = x - left;
+    b.y = y - top;
+    var side: f64 = b.x;                             # to the nearer end of the brick, and to the nearer long side
+    if (side > 0.5) { side = 1.0 - side; }
+    var end: f64 = b.y;
+    if (end > 0.5) { end = 1.0 - end; }
+    side = side / f64_from(across);
+    end = end / f64_from(rows);
+    if (end < side) { side = end; }
+    b.edge = side - 0.5 * joint;
+    return 0;
+}

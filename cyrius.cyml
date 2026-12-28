@@ -26,6 +26,7 @@ modules = [
     "src/ktx2.cyr",
     "src/pack.cyr",
     "src/check.cyr",
+    "src/pattern.cyr",
 ]
 
 [deps]

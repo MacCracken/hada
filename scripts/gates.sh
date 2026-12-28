@@ -25,10 +25,10 @@ skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 part_hygiene() {
     local f
     cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
-    for f in src/*.cyr programs/*.cyr tests/*.*cyr tests/gpu/*.cyr scripts/probes/src/*.cyr; do
+    for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr scripts/probes/src/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
-    cyrius lint src/*.cyr programs/*.cyr tests/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
+    cyrius lint src/*.cyr programs/*.cyr examples/*.cyr tests/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
     grep -q '^0 warnings total' "$OUT/lint.log" || { grep warn "$OUT/lint.log"; bad "lint"; }
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
@@ -177,6 +177,10 @@ part_command() {
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
     echo "the command converts, packs, checks, refuses and explains"
+    cyrius build examples/patterns.cyr "$OUT/patterns" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building patterns"; }
+    "$OUT/patterns" "$d/patterns.png" || bad "drawing the patterns"
+    cmp "$d/patterns.png" docs/images/patterns.png || bad "docs/images/patterns.png is not what examples/patterns.cyr draws"
+    echo "the examples draw the pictures in docs/images"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }

@@ -25,9 +25,36 @@ fn chain(name: cstring, kind, w, h, alpha, rounds) {
     return hada_image_drop(&im);
 }
 
+# One pattern at each of 256 by 256 places.
+fn pattern(name: cstring, k) {
+    var sum: f64 = 0.0;
+    var wall: HadaBrick;
+    var b = bench_new(name);
+    for (var round = 0; round < 10; round = round + 1) {
+        bench_start(b);
+        for (var i = 0; i < 65536; i = i + 1) {
+            var u: f64 = f64_from(i & 255) / 256.0;
+            var v: f64 = f64_from(i >> 8) / 256.0;
+            if (k == 0) { sum = sum + hada_noise(u, v, 9, 7, 1); }
+            if (k == 1) { sum = sum + hada_layers(u, v, 9, 7, 5, 1); }
+            if (k == 2) { sum = sum + hada_grain(u, v, 90, 7, 1); }
+            if (k == 3) { sum = sum + hada_rings(u, v, 9, 1.0, 1, 0); }
+            if (k == 4) { hada_bricks(u, v, 3, 8, 0.02, &wall); }
+        }
+        bench_stop(b);
+    }
+    bench_report(b);
+    return sum == 0.5;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
+    pattern("noise_256", 0);
+    pattern("layers_256", 1);
+    pattern("grain_256", 2);
+    pattern("rings_256", 3);
+    pattern("bricks_256", 4);
     chain("mipmaps_256", HADA_COLOR, 256, 256, 255, 50);
     chain("mipmaps_1024", HADA_COLOR, 1024, 1024, 255, 5);
     chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);

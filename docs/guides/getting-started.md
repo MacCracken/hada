@@ -14,9 +14,11 @@ with a checkout of mabda beside this repository. At home a missing target is ski
 ## Layout
 
 - `programs/hada.cyr` — the command
+- `examples/` — programs that use the library
 - `src/` — the library. `src/lib.cyr` includes its modules in the order of `[lib]` in `cyrius.cyml`
 - `tests/*.tcyr` — the suites, `tests/common.cyr` what they share. Begin a suite with `begin()` and end it with `done()`
 - `tests/images/` — the images they read, and the script that wrote them
+- `tests/reference/` — calculations in Python that gave the suites their expected values
 - `tests/chain.cyr`, `tests/files.cyr` — write mipmaps and files whose bytes have to be the same on every target; `tests/golden/` has their digests
 - `tests/gpu/load.cyr` — draws the files on a graphics card; `scripts/build-load.sh` builds it
 - `scripts/probes/` — the program that answered M0's questions. It has a manifest of its own and is no part of the library

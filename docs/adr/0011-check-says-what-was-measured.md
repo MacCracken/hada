@@ -27,7 +27,8 @@ The kind is still named by the user. Without one only sizes and edges are checke
 
 - **Positive** — A normal map with y pointing down, as many programs write it, is noticed. By eye it is easily missed: bumps only look like dents.
 - **Positive** — The limits hold after JPEG compression too. The suite checks every sort of image both ways.
-- **Negative** — A seam that is no stronger than an edge inside the image is not found. A flat normal map can't tell where its y points.
+- **Negative** — A seam that is no stronger than an edge inside the image is not found. The other way round, a hard edge that belongs to the texture is called
+  a seam when it lies exactly at the border and nowhere else. A flat normal map can't tell where its y points.
 - **Neutral** — Packed maps can't be told from colors, so `check` says nothing there, unless they are grey.
 
 ## Alternatives considered

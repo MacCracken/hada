@@ -16,7 +16,8 @@
 - **Phase 2.1 is done**: normal maps, packed roughness and metalness, heights and single channels, each averaged and compressed as its kind needs.
 - **Phase 2.2 is done**: normal maps from heights, occlusion, roughness and metalness packed into one image, and PNG files for glTF.
 - **M2 is done** with phase 2.3: `hada check` says what looks wrong about an image, or about all in a folder.
-- **Next is phase 3.1**, patterns that repeat without a seam.
+- **Phase 3.1 is done**: noise, grain, rings and bricks that repeat without a seam ([guide](../guides/patterns.md)).
+- **Next is phase 3.2**, textures as programs.
 
 ## Toolchain
 
@@ -24,7 +25,7 @@
 
 ## Tests
 
-- 7 suites with 437 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 8 suites with 474 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - the mipmaps of 64 images, 15 KTX2 files and a PNG, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
@@ -41,6 +42,8 @@ On 2026-12-28 at a load of 4, for 1024 × 1024 and in turns with phase 1.3: opaq
 (78). Normals take 39 ms, three plain numbers 30 ms.
 
 `hada convert` with a photo of 768 × 512 and eight processes: 0.3 s as a draft, 0.7 s normal, 4.9 s best.
+
+A pattern at 256 × 256 places on one core: noise 6 ms, five layers of it 32 ms, grain 5 ms, rings 21 ms, bricks 2 ms.
 
 ## Dependencies
 
