@@ -1,0 +1,31 @@
+# Architecture Decision Records
+
+Decisions about hada — what we chose, the context, and the consequences we accept. Use these when a future reader would reasonably ask *"why did we do it this way?"*
+
+## Conventions
+
+- **Filename**: `NNNN-kebab-case-title.md`, zero-padded to four digits. Never renumber.
+- **One decision per ADR.** If a decision supersedes a prior one, add a new ADR and set the old one's status to `Superseded by NNNN`.
+- **Status lifecycle**: `Proposed` → `Accepted` → (optionally) `Superseded` or `Deprecated`.
+- Use [`template.md`](template.md) as the starting point.
+
+## ADR vs. architecture note vs. guide
+
+| Kind | Lives in | Answers |
+|---|---|---|
+| ADR | `docs/adr/` | *Why did we choose X over Y?* |
+| Architecture note | `docs/architecture/` | *What non-obvious constraint is true about the code?* |
+| Guide | `docs/guides/` | *How do I do X?* |
+
+## Index
+
+| # | Decision | Plan |
+|---|---|---|
+| [0001](0001-a-library-and-a-command.md) | A library and a command of its own, called hada | D1, D3, D9 |
+| [0002](0002-computed-textures-are-programs.md) | A computed texture is a program with parameters | D4 |
+| [0003](0003-ktx2-and-png.md) | KTX2 for the graphics card, PNG for glTF | D5 |
+| [0004](0004-bc-formats-and-three-efforts.md) | BC formats, at three levels of effort | D6 |
+| [0005](0005-same-bytes-on-every-target.md) | The same input gives the same bytes on every target | D7 |
+| [0006](0006-new-pixel-code-starts-here.md) | New pixel code starts here and moves to ranga when a second project needs it | D8 |
+| [0007](0007-katachi-first.md) | katachi is the first user | D2 |
+| [0008](0008-the-kind-decides.md) | The kind of an image decides how it is treated | — |

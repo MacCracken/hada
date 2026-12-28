@@ -1,0 +1,37 @@
+[package]
+name = "hada-probes"
+version = "0.0.0"
+description = "Throwaway programs that answered the questions of M0"
+license = "GPL-3.0-only"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "src/tex.cyr"
+output = "build/tex"
+dce = true
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
+    "result", "tagged", "sakshi", "chrono", "thread_local", "bayan", "mmap", "process", "random", "hashmap", "heap",
+    "fs", "overflow", "sort", "fnptr"]
+
+[deps.chitra]
+git = "https://github.com/MacCracken/chitra.git"
+tag = "1.4.2"
+modules = ["dist/chitra.cyr"]
+
+[deps.ranga]
+git = "https://github.com/MacCracken/ranga.git"
+tag = "2.5.0"
+modules = ["dist/ranga.cyr"]
+
+[deps.selah]
+git = "https://github.com/MacCracken/selah.git"
+tag = "1.1.0"
+modules = ["dist/selah-core.cyr"]
+
+[deps.mabda]
+git = "https://github.com/MacCracken/mabda.git"
+tag = "4.5.4"
+modules = ["dist/mabda.cyr"]

@@ -1,0 +1,21 @@
+[package]
+name = "hada"
+version = "${file:VERSION}"
+description = "Hada — images turned into the textures a game loads: mipmaps, compression and KTX2 files"
+license = "GPL-3.0-only"
+repository = "https://github.com/MacCracken/hada"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "programs/smoke.cyr"
+output = "build/hada-smoke"
+
+[lib]
+modules = ["src/main.cyr"]
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls"]
+
+[test]
+stdlib = ["assert", "bench"]

@@ -1,0 +1,11 @@
+# Sources
+
+The methods that hada's code will follow. A function names its source in its comment.
+
+| Method | Source | Phase |
+|---|---|---|
+| sRGB and linear light | IEC 61966-2-1 | 1.1 |
+| File format | Khronos Group, *KTX File Format Specification*, version 2.0 | 1.2 |
+| What a texel's bytes mean | Khronos Group, *Khronos Data Format Specification*, version 1.3 | 1.2 |
+| BC1 to BC7 | mabda's own sources; Microsoft, *Direct3D 11 Functional Specification*, chapter 19 | 1.2 |
+| Maps as glTF has them | Khronos Group, *glTF 2.0 Specification* | 2.1 |

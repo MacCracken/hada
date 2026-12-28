@@ -1,0 +1,15 @@
+/build/
+*.core
+.claude/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+/scripts/probes/build/
+/scripts/probes/lib/

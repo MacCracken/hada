@@ -1,0 +1,365 @@
+# tex.cyr — the whole path of a texture, as a probe: a computed image, mipmaps, compression and a KTX2 file. It answered
+# the four questions of M0 and is no part of the library.
+#
+#   tex gen oak|noise|check SIZE OUT.png     a computed image
+#   tex bc7 IN VARIANT [PART OF OUT]         time and quality; VARIANT 0 all modes, 1 to 4 fewer (see fewer())
+#   tex half IN                              the average of one mipmap, right, in sRGB bytes, and as ranga resizes
+#   tex ktx2 IN OUT.ktx2 bc7|bc1|bc5 srgb|linear       a file with every mipmap
+
+var linear: f64[256];                                # the linear value of each sRGB byte (IEC 61966-2-1), exact
+
+fn tables() {
+    for (var i = 0; i < 256; i = i + 1) {
+        var c: f64 = f64_from(i) / 255.0;
+        if (c <= 0.04045) { linear[i] = c / 12.92; }
+        else {
+            var p: f64 = ganita_f64_pow_cr((c + 0.055) / 1.055, 2.4);
+            linear[i] = p;
+        }
+    }
+    return 0;
+}
+
+# The sRGB byte nearest to the linear value x.
+fn to_srgb(x: f64): i64 {
+    var low = 0;
+    var high = 255;
+    while (high - low > 1) {
+        var mid = (low + high) / 2;
+        if (linear[mid] <= x) { low = mid; } else { high = mid; }
+    }
+    if (x - linear[low] > linear[high] - x) { return high; }
+    return low;
+}
+
+fn hash(x, y): i64 {
+    var h = (x * 374761393 + y * 668265263) & 0xFFFFFFFF;
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF;
+    return (h ^ (h >> 16)) & 255;
+}
+
+# Smooth noise that repeats every n cells: 0 to 1 at (x, y) in 1/256 cell.
+fn smooth(x, y, n): f64 {
+    var cx = (x >> 8) % n;
+    var cy = (y >> 8) % n;
+    var fx: f64 = f64_from(x & 255) / 256.0;
+    var fy: f64 = f64_from(y & 255) / 256.0;
+    fx = fx * fx * (3.0 - 2.0 * fx);
+    fy = fy * fy * (3.0 - 2.0 * fy);
+    var a: f64 = f64_from(hash(cx, cy));
+    var b: f64 = f64_from(hash((cx + 1) % n, cy));
+    var c: f64 = f64_from(hash(cx, (cy + 1) % n));
+    var d: f64 = f64_from(hash((cx + 1) % n, (cy + 1) % n));
+    return ((a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy) / 255.0;
+}
+
+fn byte(x: f64): i64 {
+    if (x < 0.0) { return 0; }
+    if (x > 255.0) { return 255; }
+    return f64_to(x);
+}
+
+# A computed image of n by n: oak with rings and grain, plain noise, or a chessboard of single texels.
+fn compute(kind: cstring, n, px) {
+    for (var y = 0; y < n; y = y + 1) {
+        for (var x = 0; x < n; x = x + 1) {
+            var r = 0;
+            var g = 0;
+            var b = 0;
+            if (streq(kind, "oak") == 1) {
+                var u = x * 2048 / n;
+                var v = y * 2048 / n;
+                var bend: f64 = smooth(u, v / 4, 8);
+                var ring: f64 = f64_from(u) / 160.0 + 3.0 * bend;
+                ring = ring - f64_floor(ring);
+                var grain: f64 = smooth(u * 16, v, 128);
+                var tone: f64 = 0.62 + 0.24 * ring * ring - 0.16 * grain;
+                r = byte(230.0 * tone);
+                g = byte(168.0 * tone);
+                b = byte(104.0 * tone);
+            }
+            if (streq(kind, "noise") == 1) {
+                r = hash(x, y);
+                g = hash(x + 7919, y);
+                b = hash(x, y + 7919);
+            }
+            if (streq(kind, "check") == 1) {
+                r = 255 * ((x + y) & 1);
+                g = r;
+                b = r;
+            }
+            store32(px + (y * n + x) * 4, 0xFF000000 | (b << 16) | (g << 8) | r);
+        }
+    }
+    return 0;
+}
+
+struct Image { px; w; h; }
+
+fn read_image(path: cstring, im: *Image): i64 {
+    var most = 64 << 20;
+    var raw = fl_alloc(most);
+    var n = file_read_all(path, raw, most);
+    if (n <= 0) { println("can't read it"); return 0; }
+    var bad = 0;
+    var it = chitra_image_decode(raw, n, &bad);
+    if (it == 0) { println("can't decode it"); return 0; }
+    im.px = chitra_image_pixels(it);
+    im.w = chitra_image_width(it);
+    im.h = chitra_image_height(it);
+    fl_free(raw);
+    return 1;
+}
+
+# BC7 of one block with fewer candidates. 1: mode 6 alone. 2: mode 6, polished. 3: modes 6, 5 and 4 and the two best
+# partitions of mode 1, not polished. 4: as 3, polished.
+fn fewer(block, variant, out) {
+    _bc7_best = 1 << 62;
+    _bc7_cand(block, 6, 0, 0, 0, 0xFFFF, out);
+    if (variant >= 3 && _bc7_best > 0) {
+        var parts[32];
+        var errs[512];
+        _bc7_cand(block, 5, 0, 0, 0, 0xFFFF, out);
+        _bc7_cand(block, 4, 0, 0, 0, 0xFFFF, out);
+        _bc7_part_errs(block, 2, 3, 0xFFFF, &errs);
+        _bc7_top_parts(&errs, 64, 2, &parts);
+        _bc7_cand(block, 1, load64(&parts), 0, 0, 0xFFFF, out);
+        _bc7_cand(block, 1, load64(&parts + 8), 0, 0, 0xFFFF, out);
+    }
+    if ((variant == 2 || variant == 4) && _bc7_best > 0) {
+        var c = _bc7_best_cfg;
+        _bc7_polishing = 1;
+        _bc7_cand(block, c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, (c >> 24) & 0xFF, 0xFFFF, out);
+        _bc7_polishing = 0;
+    }
+    return 0;
+}
+
+# Compresses the rows from..to of a w wide image into out, whole blocks only.
+fn bc7(px, w, from, to, variant, out) {
+    var rows = to - from;
+    if (variant == 0) { return mabda_bc7_encode(px + from * w * 4, rows * w * 4, w, rows, w * 4, out, rows * w); }
+    _bc7_init();
+    var block: i64[64];
+    for (var y = from; y < to; y = y + 4) {
+        for (var x = 0; x < w; x = x + 4) {
+            for (var t = 0; t < 16; t = t + 1) {
+                var texel = px + ((y + t / 4) * w + x + t % 4) * 4;
+                for (var c = 0; c < 4; c = c + 1) { block[4 * t + c] = load8(texel + c); }
+            }
+            fewer(&block, variant, out + (y - from) * w + x * 4);
+        }
+    }
+    return 0;
+}
+
+# Prints x with two places behind the point.
+fn say_f(x: f64) {
+    var n = f64_to(x * 100.0 + 0.5);
+    fmt_int(n / 100);
+    print(".", 1);
+    fmt_int(n / 10 % 10);
+    fmt_int(n % 10);
+    return 0;
+}
+
+# How near b is to a, in dB, over red, green and blue.
+fn quality(a, b, n): f64 {
+    var sum = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        if ((i & 3) == 3) { continue; }
+        var d = load8(a + i) - load8(b + i);
+        sum = sum + d * d;
+    }
+    if (sum == 0) { return 99.0; }
+    var mean: f64 = f64_from(sum) / f64_from(n / 4 * 3);
+    var r: f64 = 10.0 * ganita_f64_log10_cr(65025.0 / mean);
+    return r;
+}
+
+# The next mipmap of a w by h image at px into out, half as wide and high. kind 1 averages colors in linear light, 0 the
+# bytes themselves.
+fn half(px, w, h, kind, out) {
+    var nw = w / 2;
+    var nh = h / 2;
+    if (nw < 1) { nw = 1; }
+    if (nh < 1) { nh = 1; }
+    for (var y = 0; y < nh; y = y + 1) {
+        for (var x = 0; x < nw; x = x + 1) {
+            for (var c = 0; c < 4; c = c + 1) {
+                var sum: f64 = 0.0;
+                for (var k = 0; k < 4; k = k + 1) {
+                    var sx = 2 * x + (k & 1);
+                    var sy = 2 * y + (k >> 1);
+                    if (sx >= w) { sx = w - 1; }
+                    if (sy >= h) { sy = h - 1; }
+                    var v = load8(px + (sy * w + sx) * 4 + c);
+                    if (kind == 1 && c < 3) { sum = sum + linear[v]; } else { sum = sum + f64_from(v); }
+                }
+                var to = 0;
+                if (kind == 1 && c < 3) { to = to_srgb(sum / 4.0); } else { to = f64_to(sum / 4.0 + 0.5); }
+                store8(out + (y * nw + x) * 4 + c, to);
+            }
+        }
+    }
+    return 0;
+}
+
+# The KTX2 file of an image with all its mipmaps ("KTX File Format Specification", version 2.0, Khronos Group).
+fn write_ktx2(im: *Image, path: cstring, format: cstring, srgb): i64 {
+    var model = 134;                                 # KHR_DF_MODEL_BC7
+    var vk = 145 + srgb;
+    var id = MABDA_TEXFMT_BC7;
+    var block = 16;
+    var samples = 1;
+    if (streq(format, "bc1") == 1) { model = 128; vk = 131 + srgb; id = MABDA_TEXFMT_BC1; block = 8; }
+    if (streq(format, "bc5") == 1) { model = 132; vk = 141; id = MABDA_TEXFMT_BC5; samples = 2; srgb = 0; }
+    var levels = 1;
+    while ((im.w >> levels) > 0 || (im.h >> levels) > 0) { levels = levels + 1; }
+    var dfd = 80 + 24 * levels;
+    var dfd_size = 4 + 24 + 16 * samples;
+    var kvd = dfd + dfd_size;
+    var writer = "KTXwriter";
+    var value = "hada probe";
+    var pair = strlen(writer) + 1 + strlen(value) + 1;
+    var kvd_size = 4 + ((pair + 3) & ~3);
+    var file = fl_alloc(im.w * im.h * 2 + 4096);
+    memset(file, 0, im.w * im.h * 2 + 4096);
+    store32(file, 0x58544BAB);                       # «KTX 20»\r\n\x1A\n
+    store32(file + 4, 0xBB303220);
+    store32(file + 8, 0x0A1A0A0D);
+    store32(file + 12, vk);
+    store32(file + 16, 1);
+    store32(file + 20, im.w);
+    store32(file + 24, im.h);
+    store32(file + 36, 1);                           # one face
+    store32(file + 40, levels);
+    store32(file + 48, dfd);
+    store32(file + 52, dfd_size);
+    store32(file + 56, kvd);
+    store32(file + 60, kvd_size);
+    store32(file + dfd, dfd_size);                   # the data format descriptor
+    store16(file + dfd + 8, 2);
+    store16(file + dfd + 10, 24 + 16 * samples);
+    store8(file + dfd + 12, model);
+    store8(file + dfd + 13, 1);                      # BT.709 primaries
+    store8(file + dfd + 14, 1 + srgb);               # linear, or sRGB
+    store8(file + dfd + 16, 3);                      # blocks of 4 by 4
+    store8(file + dfd + 17, 3);
+    store8(file + dfd + 20, block);
+    for (var s = 0; s < samples; s = s + 1) {
+        var at = file + dfd + 28 + 16 * s;
+        store16(at, 64 * s);
+        store8(at + 2, block * 8 / samples - 1);
+        store8(at + 3, s);
+        store32(at + 12, 0xFFFFFFFF);
+    }
+    store32(file + kvd, pair);
+    memcpy(file + kvd + 4, writer, strlen(writer) + 1);
+    memcpy(file + kvd + 4 + strlen(writer) + 1, value, strlen(value) + 1);
+    # Every mipmap, made from the one before; the file has the smallest first, each at a multiple of the block's size.
+    var made: i64[40];
+    var sizes: i64[40];
+    var px = im.px;
+    var w = im.w;
+    var h = im.h;
+    for (var k = 0; k < levels; k = k + 1) {
+        var bytes = ((w + 3) / 4) * ((h + 3) / 4) * block;
+        made[k] = fl_alloc(bytes);
+        sizes[k] = bytes;
+        if (mabda_bc_encode(id, px, w * h * 4, w, h, w * 4, made[k], bytes) != bytes) {
+            println("can't compress it");
+            return 1;
+        }
+        if (k + 1 < levels) {
+            var next = fl_alloc(w * h * 4 + 16);
+            half(px, w, h, srgb, next);
+            px = next;
+            if (w > 1) { w = w / 2; }
+            if (h > 1) { h = h / 2; }
+        }
+    }
+    var end = kvd + kvd_size;
+    for (var k = levels - 1; k >= 0; k = k - 1) {
+        end = (end + block - 1) / block * block;
+        memcpy(file + end, made[k], sizes[k]);
+        store64(file + 80 + 24 * k, end);
+        store64(file + 88 + 24 * k, sizes[k]);
+        store64(file + 96 + 24 * k, sizes[k]);
+        end = end + sizes[k];
+    }
+    if (file_write_atomic(path, file, end) != 0) { println("can't write it"); return 1; }
+    fmt_int(levels);
+    print(" levels, ", 9);
+    fmt_int(end);
+    println(" bytes");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    args_init();
+    tables();
+    var im: Image;
+    if (argc() == 5 && streq(argv(1), "gen") == 1) {
+        var n = atoi(argv(3));
+        var px = fl_alloc(n * n * 4);
+        compute(argv(2), n, px);
+        var len = 0;
+        var bad, png = selah_encode_rgba(px, n, n, SL_FMT_PNG, 75, &len);
+        if (bad != 0) { println("can't encode it"); return 1; }
+        return file_write_atomic(argv(4), png, len) != 0;
+    }
+    if (argc() < 3) { println("tex gen|bc7|half|ktx2 ..."); return 2; }
+    if (read_image(argv(2), &im) == 0) { return 1; }
+    if (streq(argv(1), "ktx2") == 1 && argc() == 6) {
+        return write_ktx2(&im, argv(3), argv(4), streq(argv(5), "srgb"));
+    }
+    if (streq(argv(1), "half") == 1) {
+        var out = fl_alloc(im.w * im.h * 4);
+        half(im.px, im.w, im.h, 1, out);
+        var right = load8(out);
+        half(im.px, im.w, im.h, 0, out);
+        print("in linear light ", 16); fmt_int(right);
+        print(", in sRGB bytes ", 16); fmt_int(load8(out));
+        var err = 0;
+        var bv = rg_bv_new(im.w * im.h * 4);
+        for (var i = 0; i < im.w * im.h * 4; i = i + 1) { rg_bv_push(bv, load8(im.px + i)); }
+        var buf = pixel_buffer_new(bv, im.w, im.h, PF_RGBA8, &err);
+        var small = resize(buf, im.w / 2, im.h / 2, SF_BILINEAR, &err);
+        print(", ranga bilinear ", 17); fmt_int(load8(pixel_buffer_data(small)));
+        small = resize(buf, im.w / 2, im.h / 2, SF_BICUBIC, &err);
+        print(", bicubic ", 10); fmt_int(load8(pixel_buffer_data(small)));
+        println("");
+        return 0;
+    }
+    if (streq(argv(1), "bc7") == 1 && argc() >= 4) {
+        var variant = atoi(argv(3));
+        var w = im.w & ~3;
+        var h = im.h & ~3;
+        if (w != im.w) { println("its width is no multiple of 4"); return 1; }
+        var from = 0;
+        var to = h;
+        if (argc() == 7) {
+            from = h / 4 * atoi(argv(4)) / atoi(argv(5)) * 4;
+            to = h / 4 * (atoi(argv(4)) + 1) / atoi(argv(5)) * 4;
+        }
+        var out = fl_alloc(w * h);
+        var t = clock_now_ns();
+        bc7(im.px, w, from, to, variant, out);
+        var ms = (clock_now_ns() - t) / 1000000;
+        if (argc() == 7) { return file_write_atomic(argv(6), out, (to - from) * w) != 0; }
+        var back = fl_alloc(w * h * 4);
+        mabda_bc7_decode(out, w * h, w, h, back, w * h * 4, w * 4);
+        print("variant ", 8); fmt_int(variant); print(": ", 2); fmt_int(ms);
+        print(" ms, ", 5);
+        say_f(quality(im.px, back, w * h * 4));
+        println(" dB");
+        return 0;
+    }
+    println("tex gen|bc7|half|ktx2 ...");
+    return 2;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,24 @@
+# 0002 — A computed texture is a program with parameters
+
+**Status**: Accepted
+**Date**: 2026-12-27
+
+## Context
+
+Wood, stone and metal can be computed instead of painted. Such a texture has numbers to turn, repeats without a seam, and gives its color, bumps and roughness
+together. Other tools describe it as a graph of nodes, edited in a window.
+
+## Decision
+
+It is a Cyrius program that includes the library and gets its commands from it, as a model of katachi does: `params` and `build`.
+
+## Consequences
+
+- **Positive** — One way of working for shapes and surfaces. Text can be compared, reviewed and changed by one number.
+- **Negative** — No preview while turning a number, until the frontend has one.
+- **Neutral** — A graph of nodes can come later as a second way in, and write such a program.
+
+## Alternatives considered
+
+- **A graph of nodes from the start.** It needs a window first.
+- **Fixed textures with settings.** Quick to begin, and never the one that is needed.
