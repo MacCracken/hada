@@ -8,13 +8,13 @@ The kiran port keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-27 |
-| **0.1.0** | From an image to a texture | M1 to M3 | all phases done 2026-12-28, not released |
-| **0.2.0** | A whole folder | M4 | |
+| **0.1.0** | From an image to a texture | M1 to M3 | released 2026-12-28 |
+| **0.2.0** | A whole folder | M4 | next |
 | **0.3.0** | In the engine | M5 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
-## 0.1.0 — From an image to a texture
+## 0.1.0 — From an image to a texture ✅
 
 *Done when* katachi's stool is made of oak that hada computed, and `katachi-view` shows it.
 
@@ -31,7 +31,7 @@ The kiran port keeps priority over all of this.
 - [x] **3.1 Patterns** (2026-12-28) that repeat without a seam: noise, grain, rings, bricks.
 - [x] **3.2 Textures as programs** (2026-12-28), with parameters and all maps of a material at once. Oak is the first.
 - [x] **3.3 The stool in oak** (2026-12-28), together with phase 5.3 of katachi. `katachi-view` shows it.
-- [ ] **Release 0.1.0**
+- [x] **Release 0.1.0** (2026-12-28)
 
 ## 0.2.0 — A whole folder
 

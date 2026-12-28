@@ -3,9 +3,9 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
+> **Status: 0.1.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
 > from heights. Images are checked, and textures computed. A whole folder at once comes next
-> ([roadmap](docs/development/roadmap.md)).
+> ([roadmap](docs/development/roadmap.md)). Names may still change before 1.0.
 
 ## The command
 
@@ -71,6 +71,15 @@ build/oak build out/ --set rings=20               # oak-color.ktx2, oak-normal.k
 the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is the first thing made of this oak.
 
 ## As a library
+
+In the `cyrius.cyml` of your project:
+
+```toml
+[deps.hada]
+git = "https://github.com/MacCracken/hada.git"
+tag = "0.1.0"
+modules = ["dist/hada.cyr"]
+```
 
 ```cyrius
 var im: HadaImage;

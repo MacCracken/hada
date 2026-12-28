@@ -7,7 +7,7 @@
 
 ## Version
 
-`VERSION` says **0.1.0**, which is not released. All its phases are done ([roadmap](roadmap.md)).
+**0.1.0**, released on 2026-12-28.
 
 ## Where it stands
 
@@ -19,8 +19,8 @@
 - **Phase 3.1 is done**: noise, grain, rings and bricks that repeat without a seam ([guide](../guides/patterns.md)).
 - **Phase 3.2 is done**: a texture is a program that gives all maps of a surface at once ([guide](../guides/writing-a-texture.md)). `examples/oak.cyr` is the
   first.
-- **M3 is done** with phase 3.3: katachi's stool is made of this oak, and `katachi-view` shows it. **0.1.0 can be released.**
-- After it comes 0.2.0, a whole folder at once.
+- **M3 is done** with phase 3.3: katachi's stool is made of this oak, and `katachi-view` shows it.
+- **Next: 0.2.0, a whole folder at once** ([roadmap](roadmap.md)).
 
 ## Toolchain
 

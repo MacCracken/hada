@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-28
 
 ### Added
 - **image** — PNG, JPEG, BMP and GIF from a file or from memory, within limits on the file, the sides and the memory. A small file that claims to be a huge
