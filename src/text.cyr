@@ -1,0 +1,23 @@
+# text.cyr — numbers from a command line.
+
+# 1 when the text at `s` is one decimal number and nothing else: a sign, digits, a point, an exponent.
+#must_use
+fn hada_is_number(s: cstring): i64 {
+    var i = 0;
+    var digits = 0;
+    if (load8(s) == 43 || load8(s) == 45) { i = 1; }
+    while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+    if (load8(s + i) == 46) {
+        i = i + 1;
+        while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+    }
+    if (digits == 0) { return 0; }
+    if ((load8(s + i) | 32) == 101) {
+        i = i + 1;
+        if (load8(s + i) == 43 || load8(s + i) == 45) { i = i + 1; }
+        digits = 0;
+        while (load8(s + i) >= 48 && load8(s + i) <= 57) { i = i + 1; digits = digits + 1; }
+        if (digits == 0) { return 0; }
+    }
+    return load8(s + i) == 0;
+}

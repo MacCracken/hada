@@ -15,18 +15,22 @@ dce = true
 [lib]
 modules = [
     "src/error.cyr",
+    "src/text.cyr",
     "src/image.cyr",
     "src/light.cyr",
     "src/mipmap.cyr",
+    "src/normal.cyr",
     "src/bc7.cyr",
     "src/blocks.cyr",
     "src/share.cyr",
     "src/ktx2.cyr",
+    "src/pack.cyr",
 ]
 
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged",
-    "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process"]
+    "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process", "random",
+    "heap"]
 
 # chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
 [deps.chitra]
@@ -39,6 +43,12 @@ modules = ["dist/chitra.cyr"]
 git = "https://github.com/MacCracken/mabda.git"
 tag = "4.5.4"
 modules = ["dist/mabda.cyr"]
+
+# selah 1.1.0: writing PNG.
+[deps.selah]
+git = "https://github.com/MacCracken/selah.git"
+tag = "1.1.0"
+modules = ["dist/selah-core.cyr"]
 
 [test]
 stdlib = ["assert", "bench"]

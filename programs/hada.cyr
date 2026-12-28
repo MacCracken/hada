@@ -1,10 +1,20 @@
 # hada.cyr — the command.
 #
-#   hada convert IN OUT.ktx2 --kind color|normal|orm|height|mask [--effort draft|normal|best]
-#                [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
+#   hada convert IN OUT --kind color|normal|orm|height|mask [--from height [--depth D] [--once]] [HOW]
+#   hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]
 #
-# IN is a PNG, JPEG, BMP or GIF. --kind says what the image is, and is never guessed (ADR 0008): colors; the directions
-# of a normal map; occlusion, roughness and metalness in red, green and blue; a height, or any other number, in red.
+#   HOW: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
+#
+# IN is a PNG, JPEG, BMP or GIF. OUT is a .ktx2 file for the graphics card, or a .png for glTF, which takes no HOW.
+#
+# --kind says what the image is, and is never guessed (ADR 0008): colors; the directions of a normal map; occlusion,
+# roughness and metalness in red, green and blue; a height, or any other number, in red. `--kind normal --from height`
+# makes the normal map of a height map. White lies D above black, as a part of the image's width, 0.02 unless told
+# otherwise. The image is taken to repeat; --once says that it doesn't.
+#
+# pack makes an image of kind orm out of several. X is an image, whose red is taken, or a number from 0 to 1.
+# Without them occlusion is 1 and metalness 0: nothing is hidden, and nothing is metal.
+#
 # --effort is normal unless told otherwise. --format takes another format than the one that suits the kind and the
 # effort. --jobs is how many processes share the work: as many as there are processors, up to 8, unless told otherwise.
 #
@@ -27,8 +37,11 @@ fn warn(s: cstring): i64 { return eprint(s, strlen(s)); }
 
 # Tells how the command is used: the exit code for a wrong command line.
 fn usage(): i64 {
-    warn("usage: hada convert IN OUT.ktx2 --kind color|normal|orm|height|mask\n");
-    warn("                    [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
+    warn("usage: hada convert IN OUT --kind color|normal|orm|height|mask\n");
+    warn("                    [--from height [--depth D] [--once]] [HOW]\n");
+    warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
+    warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
+    warn("HOW, for .ktx2: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
     return 2;
 }
 
@@ -89,11 +102,22 @@ fn processors(): i64 {
     return sum;
 }
 
-# What the command line asks for. `format` is 0 when it is left to the kind.
-struct Order { from; to; kind; effort; format; jobs; }
+# What the command line asks for. `format` and `jobs` are 0 when they are not given, and so is `effort`. `slopes` is 1
+# for --from height, and `deep` when a depth is given. `maps` is where pack's three words are, 0 for one not given.
+struct Order { from; to; png; kind; effort; format; jobs; slopes; deep; depth: f64; once; maps; }
 
-# Reads the words after "convert" into `o`: 1, or 0 when they make no sense.
-fn understand(o: *Order): i64 {
+# The address `p` as a pointer to words.
+fn words(p): *i64 { return p; }
+
+# 1 when `s` ends with `end`, and with something before it.
+fn ends(s: cstring, end: cstring): i64 {
+    var n = strlen(s);
+    var k = strlen(end);
+    return n > k && streq(s + n - k, end) == 1;
+}
+
+# Takes the option `word` with its `value`: how many words it took, or 0 when it makes no sense.
+fn option(o: *Order, word: cstring, value: cstring, packs): i64 {
     var kinds: i64[5];
     var efforts: i64[3];
     var formats: i64[5];
@@ -110,36 +134,66 @@ fn understand(o: *Order): i64 {
     formats[2] = "bc4";
     formats[3] = "bc5";
     formats[4] = "bc7";
+    if (streq(word, "--once") == 1 && packs == 0) {
+        o.once = 1;
+        return 1;
+    }
+    if (value == 0) { return 0; }
+    if (load8(value) == 0) { return 0; }
+    var ok = 0;
+    if (streq(word, "--effort") == 1) { o.effort = which(value, &efforts, 3); ok = o.effort; }
+    if (streq(word, "--format") == 1) { o.format = which(value, &formats, 5); ok = o.format; }
+    if (streq(word, "--jobs") == 1) { o.jobs = number(value, HADA_MAX_PROCESSES); ok = o.jobs; }
+    if (packs == 1) {
+        var maps: *i64 = words(o.maps);
+        if (streq(word, "--occlusion") == 1) { maps[0] = value; ok = 1; }
+        if (streq(word, "--roughness") == 1) { maps[1] = value; ok = 1; }
+        if (streq(word, "--metalness") == 1) { maps[2] = value; ok = 1; }
+    } else {
+        if (streq(word, "--kind") == 1) { o.kind = which(value, &kinds, 5); ok = o.kind; }
+        if (streq(word, "--from") == 1) { o.slopes = streq(value, "height"); ok = o.slopes; }
+        if (streq(word, "--depth") == 1 && hada_is_number(value) == 1) {
+            o.depth = f64_parse(value);
+            o.deep = 1;
+            ok = 1;
+        }
+    }
+    return 2 * (ok != 0);
+}
+
+# Reads the words after the command into `o`: 1, or 0 when they make no sense.
+fn understand(o: *Order, maps: *i64, packs): i64 {
     memset(o, 0, sizeof(Order));
-    o.effort = HADA_NORMAL;
-    o.jobs = processors();
-    if (o.jobs > 8) { o.jobs = 8; }
+    memset(maps, 0, 24);
+    o.maps = maps;
+    o.depth = 0.02;
     var i = 2;
     while (i < argc()) {
         var word = argv(i);
         if (load8(word) != 45) {
-            if (o.from == 0) { o.from = word; }
+            if (packs == 0 && o.from == 0) { o.from = word; }
             elif (o.to == 0) { o.to = word; }
             else { return 0; }
             i = i + 1;
             continue;
         }
-        if (i + 1 >= argc()) { return 0; }
-        var value = argv(i + 1);
-        var ok = 0;
-        if (load8(value) != 0) {
-            if (streq(word, "--kind") == 1) { o.kind = which(value, &kinds, 5); ok = o.kind; }
-            if (streq(word, "--effort") == 1) { o.effort = which(value, &efforts, 3); ok = o.effort; }
-            if (streq(word, "--format") == 1) { o.format = which(value, &formats, 5); ok = o.format; }
-            if (streq(word, "--jobs") == 1) { o.jobs = number(value, HADA_MAX_PROCESSES); ok = o.jobs; }
-        }
-        if (ok == 0) { return 0; }
-        i = i + 2;
+        var value = 0;
+        if (i + 1 < argc()) { value = argv(i + 1); }
+        var took = option(o, word, value, packs);
+        if (took == 0) { return 0; }
+        i = i + took;
     }
-    var n = 0;
-    if (o.to != 0) { n = strlen(o.to); }
-    if (n < 6) { return 0; }
-    return streq(o.to + n - 5, ".ktx2") == 1 && o.kind != 0;
+    if (o.to == 0) { return 0; }
+    o.png = ends(o.to, ".png");
+    if (o.png == 0 && ends(o.to, ".ktx2") == 0) { return 0; }
+    if (o.png == 1 && (o.effort != 0 || o.format != 0 || o.jobs != 0)) { return 0; }
+    if (packs == 1) {
+        o.kind = HADA_ORM;
+        return maps[1] != 0;
+    }
+    if (o.slopes == 0 && (o.deep == 1 || o.once == 1)) { return 0; }
+    if (o.slopes == 1 && o.kind != HADA_NORMAL) { return 0; }
+    return o.kind != 0;
 }
 
 # The name of a format.
@@ -151,47 +205,138 @@ fn format_name(format): cstring {
     return "BC7";
 }
 
-# Does what `o` asks for: the exit code.
-fn convert(o: *Order): i64 {
-    var im: HadaImage;
-    var m: HadaMipmaps;
-    var out: HadaBytes;
-    hada_image_init(&im);
-    hada_mipmaps_init(&m);
-    hada_bytes_init(&out);
-    var at = o.from;
-    var bad = hada_read(&im, o.from, 0);
-    if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(&im, o.kind, &m); }
-    var how: HadaOptions;
-    if (bad == HADA_ERR_NONE) {
-        hada_options(&how, &m, o.effort);
-        if (o.format != 0) { how.format = o.format; }
-        how.processes = o.jobs;
-        bad = hada_ktx2(&m, &how, &out);
+# Says what was written: the file, the image's size and `what` it became, up to the number of its bytes.
+fn told(o: *Order, im: *HadaImage, levels, what: cstring, bytes): i64 {
+    say(o.to);
+    say(": ");
+    say_int(im.width);
+    say(" x ");
+    say_int(im.height);
+    if (levels > 0) {
+        say(", ");
+        say_int(levels);
+        say(" levels");
     }
+    say(", ");
+    say(what);
+    say(", ");
+    say_int(bytes);
+    println(" bytes");
+    return 0;
+}
+
+# Writes `im` as `o` says: the exit code.
+fn write(o: *Order, im: *HadaImage): i64 {
+    var out: HadaBytes;
+    var m: HadaMipmaps;
+    var how: HadaOptions;
+    hada_bytes_init(&out);
+    hada_mipmaps_init(&m);
+    var levels = 0;
+    var what = "PNG";
+    var bad = HADA_ERR_NONE;
+    if (o.png == 1) {
+        if (o.kind != HADA_COLOR) { hada_make_opaque(im); }
+        bad = hada_png(im, &out);
+    } else {
+        bad = hada_mipmaps(im, o.kind, &m);
+        if (bad == HADA_ERR_NONE) {
+            var effort = o.effort;
+            if (effort == 0) { effort = HADA_NORMAL; }
+            hada_options(&how, &m, effort);
+            if (o.format != 0) { how.format = o.format; }
+            how.processes = o.jobs;
+            if (o.jobs == 0) {
+                how.processes = processors();
+                if (how.processes > 8) { how.processes = 8; }
+            }
+            bad = hada_ktx2(&m, &how, &out);
+        }
+        levels = m.count;
+        what = format_name(how.format);
+    }
+    var at = o.from;
+    if (at == 0) { at = o.to; }
     if (bad == HADA_ERR_NONE) {
         at = o.to;
         bad = hada_save(&out, o.to);
     }
-    if (bad == HADA_ERR_NONE) {
-        say(o.to);
-        say(": ");
-        say_int(im.width);
-        say(" x ");
-        say_int(im.height);
-        say(", ");
-        say_int(m.count);
-        say(" levels, ");
-        say(format_name(how.format));
-        say(", ");
-        say_int(out.size);
-        println(" bytes");
-    }
+    if (bad == HADA_ERR_NONE) { told(o, im, levels, what, out.size); }
     hada_bytes_drop(&out);
     hada_mipmaps_drop(&m);
-    hada_image_drop(&im);
     if (bad != HADA_ERR_NONE) { return failed(at, bad); }
     return 0;
+}
+
+# hada convert: the exit code.
+fn convert(o: *Order): i64 {
+    var im: HadaImage;
+    hada_image_init(&im);
+    var bad = hada_read(&im, o.from, 0);
+    if (bad == HADA_ERR_NONE && o.slopes == 1) {
+        var made: HadaImage;
+        hada_image_init(&made);
+        bad = hada_normals(&im, o.depth, o.once, &made);
+        hada_image_drop(&im);
+        im = made;
+    }
+    if (bad != HADA_ERR_NONE) {
+        hada_image_drop(&im);
+        return failed(o.from, bad);
+    }
+    var r = write(o, &im);
+    hada_image_drop(&im);
+    return r;
+}
+
+# hada pack: the exit code.
+fn pack(o: *Order): i64 {
+    var maps: *i64 = words(o.maps);
+    var images: HadaImage[3];
+    var parts: i64[3];
+    var values: i64[3];
+    values[0] = 255;
+    values[1] = 0;
+    values[2] = 0;
+    var out: HadaImage;
+    hada_image_init(&out);
+    var bad = HADA_ERR_NONE;
+    var at = o.to;
+    for (var k = 0; k < 3; k = k + 1) {
+        parts[k] = 0;
+        var im: *HadaImage = &images + k * sizeof(HadaImage);
+        hada_image_init(im);
+        if (maps[k] == 0 || bad != HADA_ERR_NONE) { continue; }
+        if (hada_is_number(maps[k]) == 1) {
+            var x: f64 = f64_parse(maps[k]);
+            values[k] = f64_to(255.0 * x + 0.5);
+        } else {
+            bad = hada_read(im, maps[k], 0);
+            if (bad != HADA_ERR_NONE) { at = maps[k]; }
+            parts[k] = im;
+        }
+    }
+    if (bad == HADA_ERR_NONE) { bad = hada_pack(&parts, &values, &out); }
+    for (var k = 0; k < 3; k = k + 1) {
+        var im: *HadaImage = &images + k * sizeof(HadaImage);
+        hada_image_drop(im);
+    }
+    if (bad != HADA_ERR_NONE) { return failed(at, bad); }
+    var r = write(o, &out);
+    hada_image_drop(&out);
+    return r;
+}
+
+# 1 when each of pack's words is an image or a number from 0 to 1, and one of them an image.
+fn maps_ok(maps: *i64): i64 {
+    var images = 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        if (maps[k] == 0) { continue; }
+        if (hada_is_number(maps[k]) == 0) { images = images + 1; continue; }
+        var x: f64 = f64_parse(maps[k]);
+        if (!(x >= 0.0 && x <= 1.0)) { return 0; }
+    }
+    return images > 0;
 }
 
 # Runs the command: the exit code.
@@ -199,13 +344,21 @@ fn main(): i64 {
     alloc_init();
     args_init();
     var o: Order;
+    var maps: i64[3];
     if (argc() < 2) { return usage(); }
-    if (streq(argv(1), "convert") == 0) { return usage(); }
-    if (understand(&o) == 0) { return usage(); }
+    var packs = streq(argv(1), "pack");
+    if (packs == 0 && streq(argv(1), "convert") == 0) { return usage(); }
+    if (understand(&o, &maps, packs) == 0) { return usage(); }
+    if (packs == 1 && maps_ok(&maps) == 0) { return usage(); }
     if (o.format != 0 && hada_suits(o.kind, o.format) == 0) {
         failed("--format", HADA_ERR_SUITS);
         return 2;
     }
+    if (hada_depth_ok(o.depth) == 0) {
+        failed("--depth", HADA_ERR_DEPTH);
+        return 2;
+    }
+    if (packs == 1) { return pack(&o); }
     return convert(&o);
 }
 

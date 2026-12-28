@@ -1,0 +1,47 @@
+# pack.cyr — several maps in one image, a channel for each, and images as PNG files.
+
+# Makes every texel of `im` opaque.
+fn hada_make_opaque(im: *HadaImage): i64 {
+    for (var i = 0; i < im.width * im.height; i = i + 1) { store8(im.pixels + 4 * i + 3, 255); }
+    return 0;
+}
+
+# Makes `out`, which holds nothing yet, of three maps; to be freed with hada_image_drop. `parts` are three addresses of
+# a HadaImage, for red, green and blue, whose red channels are taken; for one that is 0 the byte in `values` is taken
+# everywhere. For HADA_ORM they are occlusion, roughness and metalness. All images have to be of one size. An error
+# code.
+fn hada_pack(parts: *i64, values: *i64, out: *HadaImage): i64 {
+    var first: *HadaImage = 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        if (parts[k] == 0) { continue; }
+        var im: *HadaImage = _hada_image_at(parts[k]);
+        if (im.pixels == 0) { return HADA_ERR_SIZE; }
+        if (first == 0) { first = im; }
+        if (im.width != first.width || im.height != first.height) { return HADA_ERR_SAME_SIZE; }
+    }
+    if (first == 0) { return HADA_ERR_SIZE; }
+    var bad = hada_image_new(out, first.width, first.height);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    var n = out.width * out.height;
+    for (var k = 0; k < 3; k = k + 1) {
+        if (parts[k] == 0) {
+            for (var i = 0; i < n; i = i + 1) { store8(out.pixels + 4 * i + k, values[k]); }
+        } else {
+            var im: *HadaImage = _hada_image_at(parts[k]);
+            for (var i = 0; i < n; i = i + 1) { store8(out.pixels + 4 * i + k, load8(im.pixels + 4 * i)); }
+        }
+    }
+    return hada_make_opaque(out);
+}
+
+# Writes `im` as a PNG file into `out`, which holds nothing yet; to be freed with hada_bytes_drop. For glTF, which takes
+# no KTX2 by itself (ADR 0003). An error code.
+fn hada_png(im: *HadaImage, out: *HadaBytes): i64 {
+    if (im.pixels == 0) { return HADA_ERR_SIZE; }
+    var len = 0;
+    var why, bytes = selah_encode_rgba(im.pixels, im.width, im.height, SL_FMT_PNG, 0, &len);
+    if (is_err_result(why) == 1) { return HADA_ERR_MEMORY; }
+    out.data = bytes;
+    out.size = len;
+    return HADA_ERR_NONE;
+}

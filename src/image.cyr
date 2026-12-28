@@ -25,6 +25,9 @@ fn hada_limits(l: *HadaLimits): i64 {
     return 0;
 }
 
+# The address `p` as a pointer to an image.
+fn _hada_image_at(p): *HadaImage { return p; }
+
 # Makes `im` an image without pixels. Call it on a new record before anything else.
 fn hada_image_init(im: *HadaImage): i64 {
     im.pixels = 0;

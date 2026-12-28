@@ -22,7 +22,7 @@ fi
 {
     echo "object;"
     for l in string fmt alloc vec str syscalls io args math ganita tagged result freelist float_text sakshi fnptr bayan \
-        mmap chrono hashmap thread_local process sankoch-zlib chitra mabda; do echo "include \"lib/$l.cyr\""; done
+        mmap chrono hashmap thread_local process random heap sankoch-zlib chitra mabda ranga selah-core; do echo "include \"lib/$l.cyr\""; done
     echo 'include "tests/gpu/load.cyr"'
 } > "$OUT/unit.cyr"
 cycc < "$OUT/unit.cyr" > "$OUT/load.o" 2> "$OUT/cycc.log" || { cat "$OUT/cycc.log" >&2; exit 1; }

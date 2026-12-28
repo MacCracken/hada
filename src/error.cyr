@@ -17,6 +17,8 @@ enum HadaErrorCode {
     HADA_ERR_WRITE = 10;             # the file can't be written
     HADA_ERR_SIDES = 11;             # a side of the image is no multiple of 4
     HADA_ERR_SUITS = 12;             # a format that can't hold this kind of image
+    HADA_ERR_SAME_SIZE = 13;         # maps of different sizes for one image
+    HADA_ERR_DEPTH = 14;             # a depth of 0, or beyond -1 or 1
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -35,5 +37,7 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_WRITE) { return "the file can't be written"; }
     if (code == HADA_ERR_SIDES) { return "the image's width and height have to be multiples of 4"; }
     if (code == HADA_ERR_SUITS) { return "the format doesn't suit this kind of image"; }
+    if (code == HADA_ERR_SAME_SIZE) { return "the maps are not of the same size"; }
+    if (code == HADA_ERR_DEPTH) { return "the depth has to be from -1 to 1, and not 0"; }
     return "unknown error";
 }

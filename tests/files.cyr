@@ -1,13 +1,32 @@
-# files.cyr — writes the files of tests/samples.cyr into build/gates/files, for scripts/gates.sh: they have to be the
-# same on every target, and Khronos's validator has to accept them.
+# files.cyr — writes the files of tests/samples.cyr and a PNG into build/gates/files, for scripts/gates.sh: they have to
+# be the same on every target, and Khronos's validator has to accept them.
 
 include "src/lib.cyr"
 include "tests/pictures.cyr"
 include "tests/samples.cyr"
 
+# Writes a normal map made from heights as a PNG: an error code.
+fn slopes(): i64 {
+    var im: HadaImage;
+    var made: HadaImage;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_image_init(&made);
+    hada_bytes_init(&out);
+    var bad = surface(&im, 48, 36, HADA_HEIGHT, 0);
+    if (bad == HADA_ERR_NONE) { bad = hada_normals(&im, 0.1, 1, &made); }
+    if (bad == HADA_ERR_NONE) { bad = hada_png(&made, &out); }
+    if (bad == HADA_ERR_NONE) { bad = hada_save(&out, "build/gates/files/slopes.png"); }
+    hada_bytes_drop(&out);
+    hada_image_drop(&made);
+    hada_image_drop(&im);
+    return bad;
+}
+
 # Writes them all: 0, or 1 when one failed.
 fn main(): i64 {
     alloc_init();
+    if (slopes() != HADA_ERR_NONE) { println("slopes.png failed"); return 1; }
     for (var i = 0; i < SAMPLES; i = i + 1) {
         var s: Sample;
         var im: HadaImage;

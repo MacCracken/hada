@@ -3,8 +3,8 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library. Making normal maps from
-> heights comes next ([roadmap](docs/development/roadmap.md)).
+> **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
+> from heights. Checking images comes next ([roadmap](docs/development/roadmap.md)).
 
 ## The command
 
@@ -12,7 +12,11 @@ computed images into the textures a game loads: with mipmaps, compressed for the
 cyrius build                                      # build/hada
 build/hada convert oak.png oak.ktx2 --kind color  # every mipmap, BC7, one file
 build/hada convert bumps.png bumps.ktx2 --kind normal
+build/hada convert stones.png stones.ktx2 --kind normal --from height --depth 0.03
+build/hada pack steel.ktx2 --roughness scratches.png --metalness 1
 ```
+
+A name that ends in `.png` gives a PNG file instead, for glTF.
 
 | `--kind` | The image holds | Becomes |
 |---|---|---|
@@ -25,7 +29,13 @@ build/hada convert bumps.png bumps.ktx2 --kind normal
 The kind is never guessed, and has to be given. It decides how the mipmaps are averaged: colors as light, normals as directions that are made unit length
 again, all others as plain numbers. Only colors keep an opacity.
 
-| Option | Does |
+**A normal map from heights**: `--from height`. White lies `--depth` above black, as a part of the image's width, 0.02 unless told otherwise. Below 0 it lies deeper.
+The image is taken to repeat; `--once` says that it doesn't.
+
+**Several maps in one**: `hada pack` makes an image of kind `orm`. `--roughness`, `--occlusion` and `--metalness` each take an image, whose red channel counts, or
+a number from 0 to 1. Without them nothing is hidden and nothing is metal; roughness has to be given.
+
+| Option, for `.ktx2` | Does |
 |---|---|
 | `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
 | `--format bc7` | another format than the one that suits the kind and the effort: `bc1`, `bc3`, `bc4`, `bc5` or `bc7`, if it can hold the kind |
@@ -37,7 +47,6 @@ file. The exit code is 0, 1 when the image or the file failed, and 2 when the co
 ## What it will do besides
 
 ```sh
-hada convert bumps.png bumps.ktx2 --kind normal --from height
 hada check textures/                              # wrong sizes, wrong kinds, seams
 ```
 

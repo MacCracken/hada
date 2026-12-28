@@ -4,10 +4,10 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh elf fuzz         # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, fuzz and load. It needs qemu-aarch64 and wine for the
-# other targets, Khronos's ktx, on the PATH or in $KTX, and for `load` what scripts/build-load.sh names, and a graphics
-# card or Mesa's software driver. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a
-# failure.
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, fuzz and load. It needs qemu-aarch64 and
+# wine for the other targets, Khronos's ktx, on the PATH or in $KTX, and for `load` what scripts/build-load.sh names, and
+# a graphics card or Mesa's software driver. At home what is missing is skipped by name; with $CI set, as on GitHub, that
+# is a failure.
 #
 # A change to the bytes of a mipmap or a file fails `bytes`. When it is meant, say so in the CHANGELOG and run
 #   bash scripts/gates.sh golden
@@ -36,8 +36,12 @@ part_hygiene() {
     cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/hada.cyr is not current"; }
 }
 
-# The warnings in a build's log. mabda's Linux graphics calls don't exist on Windows; nothing of hada reaches them.
-warnings() { grep 'warning:' "$1" | grep -v 'warning:lib/mabda.cyr:.* is not routed on CYRIUS_TARGET_WIN'; }
+# The warnings in a build's log. mabda's Linux graphics calls don't exist on Windows; nothing of hada reaches them. The
+# libraries' tables come to 134 KB, which cyrius advises against; when it is much more, look for the cause.
+warnings() {
+    grep 'warning:' "$1" | grep -v 'warning:lib/mabda.cyr:.* is not routed on CYRIUS_TARGET_WIN' \
+        | grep -v 'warning: large static data (13[0-9]\{4\} bytes)'
+}
 
 suites() { # suites <name> [flags...]
     local name=$1 log="$OUT/$1.log" n
@@ -80,7 +84,7 @@ digests() {
         # shellcheck disable=SC2086 # nothing, or a command
         $how "./$exe" >&2 || return 1
     done
-    (cd "$OUT" && sha256sum chain.bin files/*.ktx2)
+    (cd "$OUT" && sha256sum chain.bin files/*)
 }
 part_bytes() { # one target after the other: they write the same files
     local name
@@ -123,17 +127,35 @@ part_command() {
         set -- $i
         "$hada" convert tests/images/ramp.png "$d/$1.ktx2" --kind "$1" ${3:+$3 $4} | grep -q " $2, " || bad "the kind: $i"
     done
+    "$hada" convert tests/images/ramp.png "$d/slopes.png" --kind normal --from height --depth 0.1 > "$d/told" || bad "slopes"
+    grep -q ': 16 x 8, PNG, ' "$d/told" || { cat "$d/told"; bad "what it says of a PNG"; }
+    "$hada" convert "$d/slopes.png" "$d/a.ktx2" --kind normal > /dev/null || bad "reading its own PNG"
+    "$hada" convert tests/images/ramp.png "$d/b.ktx2" --kind normal --from height --depth 0.1 > /dev/null || bad "slopes, KTX2"
+    cmp "$d/a.ktx2" "$d/b.ktx2" || bad "slopes by way of a PNG"
+    "$hada" convert tests/images/ramp.png "$d/b.ktx2" --kind normal --from height --depth 0.1 --once > /dev/null || bad "--once"
+    ! cmp -s "$d/a.ktx2" "$d/b.ktx2" || bad "--once does nothing"
+    "$hada" pack "$d/orm.ktx2" --roughness tests/images/ramp.png --metalness 0.5 | grep -q ' BC7, ' || bad "pack"
+    "$hada" pack "$d/orm.png" --roughness 1 --occlusion tests/images/ramp.png | grep -q ' PNG, ' || bad "pack to a PNG"
+    "$hada" pack "$d/orm.ktx2" --roughness tests/images/ramp.png --occlusion tests/images/plain.jpg > /dev/null 2>&1
+    [ $? -eq 1 ] || bad "maps of different sizes"
     rm -f "$d/none.ktx2"
     for i in nothing.png tests/images/huge.png tests/images/make.py "tests/images/ramp.png --format bc1"; do
         # shellcheck disable=SC2086 # an image, and perhaps options
         "$hada" convert ${i%% *} "$d/none.ktx2" --kind color ${i#"${i%% *}"} > /dev/null 2>&1
         [ $? -eq 1 ] && [ ! -e "$d/none.ktx2" ] || bad "an image that can't be converted: $i"
     done
-    for i in "" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.png --kind color" \
+    for i in "" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.jpg --kind color" \
         "convert a.png b.ktx2 --kind colour" "convert a.png b.ktx2 --kind color --jobs 0" "convert a.png b.ktx2 --kind" \
         "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
         "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4" \
-        "convert a.png b.ktx2 --kind mask --format bc7" "convert a.png b.ktx2 --kind orm --format bc6"; do
+        "convert a.png b.ktx2 --kind mask --format bc7" "convert a.png b.ktx2 --kind orm --format bc6" \
+        "convert a.png b.png --kind color --effort best" "convert a.png b.png --kind color --jobs 2" \
+        "convert a.png b.ktx2 --kind color --from height" "convert a.png b.ktx2 --kind normal --from color" \
+        "convert a.png b.ktx2 --kind normal --depth 0.1" "convert a.png b.ktx2 --kind normal --once" \
+        "convert a.png b.ktx2 --kind normal --from height --depth 0" "convert a.png b.ktx2 --kind normal --from height --depth 1x" \
+        "convert a.png b.ktx2 --kind color --roughness 1" "pack a.ktx2" "pack a.ktx2 --roughness 1" \
+        "pack a.ktx2 --occlusion a.png" "pack a.ktx2 --roughness a.png --metalness 2" "pack a.ktx2 b.ktx2 --roughness a.png" \
+        "pack a.ktx2 --roughness a.png --kind orm" "pack a.ktx2 --roughness a.png --format bc4"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"

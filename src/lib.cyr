@@ -2,10 +2,13 @@
 # [lib] (only `cyrius distlib` does), so programs and tests in this repository include this file.
 
 include "src/error.cyr"
+include "src/text.cyr"
 include "src/image.cyr"
 include "src/light.cyr"
 include "src/mipmap.cyr"
+include "src/normal.cyr"
 include "src/bc7.cyr"
 include "src/blocks.cyr"
 include "src/share.cyr"
 include "src/ktx2.cyr"
+include "src/pack.cyr"

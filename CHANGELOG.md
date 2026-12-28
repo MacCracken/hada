@@ -14,11 +14,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   load it ([note 004](docs/architecture/004-sides-are-multiples-of-four.md)).
 - **kinds** — besides colors: `normal` (averaged as directions, BC5), `orm` (occlusion, roughness and metalness as glTF packs them, BC7), `height` and `mask`
   (one number, BC4). A format that can't hold the kind is refused ([ADR 0008](docs/adr/0008-the-kind-decides.md)).
+- **normal** — a normal map from heights, `--from height`: white lies `--depth` above black, as a part of the image's width
+  ([ADR 0010](docs/adr/0010-depth-is-a-part-of-the-width.md)).
+- **pack**, **hada pack** — occlusion, roughness and metalness from images of their own, or from a number, into one image.
+- PNG files, for glTF: when the name to write ends in `.png`. Written by selah 1.1.0.
 - **hada convert** — from an image to a KTX2 file, in three efforts: `draft` in BC1 or BC3, `normal` with the few modes of BC7 that matter most, five to seven
   times faster than `best` for 0.4 to 0.8 dB ([ADR 0004](docs/adr/0004-bc-formats-and-three-efforts.md)). Several processes share the work, and the bytes
   don't show how many.
 - `scripts/gates.sh`: suites and bytes on three targets, Khronos's validator, limits in dB, the command, the files on a graphics card, and a fuzzer.
 - The repository, from `cyrius init`, on cyrius 6.7.24.
-- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, nine [decisions](docs/adr/README.md) and four
+- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, ten [decisions](docs/adr/README.md) and four
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the program that answered the four questions of M0. It is no part of the library.

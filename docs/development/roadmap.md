@@ -25,7 +25,7 @@ The kiran port keeps priority over all of this.
       card as it went in.
 - [x] **1.3 `hada convert`** (2026-12-28), the three efforts, several processes, and limits in dB in the gate.
 - [x] **2.1 Kinds** (2026-12-28). Color, normal, occlusion with roughness and metalness, height, one channel; BC4 and BC5.
-- [ ] **2.2 Normal maps from heights**, and several maps packed into one.
+- [x] **2.2 Normal maps from heights** (2026-12-28), and several maps packed into one. PNG files for glTF came with it.
 - [ ] **2.3 `hada check`**: wrong sizes, images that look like another kind, seams where a texture should repeat.
 - [ ] **3.1 Patterns** that repeat without a seam: noise, grain, rings, bricks.
 - [ ] **3.2 Textures as programs**, with parameters and all maps of a material at once. Oak is the first.

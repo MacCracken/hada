@@ -1,0 +1,254 @@
+# normal.tcyr — normal maps from heights: planes and waves whose slopes are known, and a second calculation that looks
+# at single heights. Then several maps in one image, and PNG files.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+
+# The texel (x, y) of `im`, without its opacity.
+fn at(im: *HadaImage, x, y): i64 { return load32(im.pixels + 4 * (y * im.width + x)) & 0xFFFFFF; }
+
+# How many texels of the normal map of w by h heights a * x + b * y are not `color`. The outer ones count only with
+# `once`.
+fn plane(w, h, a, b, depth: f64, once, color): i64 {
+    var im: HadaImage;
+    var out: HadaImage;
+    hada_image_init(&im);
+    hada_image_init(&out);
+    hada_image_new(&im, w, h);
+    for (var i = 0; i < w * h; i = i + 1) { store8(im.pixels + 4 * i, a * (i % w) + b * (i / w)); }
+    if (hada_normals(&im, depth, once, &out) != HADA_ERR_NONE) { return -1; }
+    var n = 0;
+    for (var y = 1 - once; y < h - 1 + once; y = y + 1) {
+        for (var x = 1 - once; x < w - 1 + once; x = x + 1) { if (at(&out, x, y) != color) { n = n + 1; } }
+    }
+    hada_image_drop(&out);
+    hada_image_drop(&im);
+    return n;
+}
+
+# The height in red at (x, y), also outside the image: where that is on an image that repeats, or, shown once, on the
+# line through the two at the edge.
+fn height(im: *HadaImage, x, y, once): f64 {
+    var w = im.width;
+    var h = im.height;
+    if (once == 0) { return f64_from(load8(im.pixels + 4 * ((y + h) % h * w + (x + w) % w))); }
+    if (x < 0 || x >= w) {
+        if (w == 1) { return height(im, 0, y, 1); }
+        if (x < 0) { return 2.0 * height(im, 0, y, 1) - height(im, 1, y, 1); }
+        return 2.0 * height(im, w - 1, y, 1) - height(im, w - 2, y, 1);
+    }
+    if (y < 0 || y >= h) {
+        if (h == 1) { return height(im, x, 0, 1); }
+        if (y < 0) { return 2.0 * height(im, x, 0, 1) - height(im, x, 1, 1); }
+        return 2.0 * height(im, x, h - 1, 1) - height(im, x, h - 2, 1);
+    }
+    return f64_from(load8(im.pixels + 4 * (y * w + x)));
+}
+
+# 1 when `got` is the byte for the part x of a direction. Both will do where x lies on the edge between two.
+fn is_part(got, x: f64): i64 {
+    var v: f64 = 127.5 * (x + 1.0);
+    return got == f64_to(v + 0.499999999) || got == f64_to(v + 0.500000001);
+}
+
+# How many parts of the normal map of `im` differ from a calculation texel by texel.
+fn differences(im: *HadaImage, out: *HadaImage, depth: f64, once): i64 {
+    var weight: f64[3];
+    weight[0] = 3.0 / 32.0;
+    weight[1] = 10.0 / 32.0;
+    weight[2] = 3.0 / 32.0;
+    var bad = 0;
+    for (var y = 0; y < im.height; y = y + 1) {
+        for (var x = 0; x < im.width; x = x + 1) {
+            var sx: f64 = 0.0;
+            var sy: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                sx = sx + weight[k] * (height(im, x + 1, y + k - 1, once) - height(im, x - 1, y + k - 1, once));
+                sy = sy + weight[k] * (height(im, x + k - 1, y + 1, once) - height(im, x + k - 1, y - 1, once));
+            }
+            sx = sx * depth * f64_from(im.width) / 255.0;
+            sy = sy * depth * f64_from(im.width) / 255.0;
+            var long: f64 = f64_sqrt(sx * sx + sy * sy + 1.0);
+            var c = at(out, x, y);
+            if (is_part(c & 255, 0.0 - sx / long) == 0) { bad = bad + 1; }
+            if (is_part((c >> 8) & 255, sy / long) == 0) { bad = bad + 1; }
+            if (is_part(c >> 16, 1.0 / long) == 0) { bad = bad + 1; }
+        }
+    }
+    return bad;
+}
+
+# Fills a new image of w by h texels with chance.
+fn chance(im: *HadaImage, w, h) {
+    hada_image_new(im, w, h);
+    for (var i = 0; i < w * h; i = i + 1) { store32(im.pixels + 4 * i, next_word()); }
+    return 0;
+}
+
+# Heights: planes, waves, chance, and what is refused.
+fn slopes() {
+    test_group("planes, whose slope is known");
+    # 2 of 255 a texel, 64 texels wide: this depth makes it 5 up on 12 along, so the direction is (-5, 0, 12) / 13.
+    var depth: f64 = 1275.0 / 1536.0;
+    assert_eq(plane(64, 40, 2, 0, depth, 1, 0xF5804E), 0, "rising to the right, it looks left: 78, 128, 245");
+    assert_eq(plane(64, 40, 0, 2, depth, 1, 0xF5B180), 0, "rising downwards, it looks up: 128, 177, 245");
+    assert_eq(plane(64, 40, 2, 0, depth, 0, 0xF5804E), 0, "the same when it repeats, but for the edge");
+    assert_eq(plane(64, 40, 2, 0, 0.0 - depth, 1, 0xF580B1), 0, "a depth below 0: white lies deeper");
+    assert_eq(plane(64, 40, 0, 0, 1.0, 0, 0xFF8080), 0, "no slope at all: straight up");
+
+    test_group("a wave, whose slope is its derivative");
+    var field = fl_alloc(8 * 128 * 128);
+    var number: *f64 = _hada_numbers(field);
+    var turn: f64 = 6.283185307179586 / 128.0;
+    for (var i = 0; i < 128 * 128; i = i + 1) {
+        number[i] = f64_sin(turn * f64_from(i % 128)) * f64_cos(turn * f64_from(i / 128));
+    }
+    var waves: HadaImage;
+    hada_image_init(&waves);
+    assert_eq(_hada_normals_of(0, number, 128, 128, 16.0, 0, &waves), HADA_ERR_NONE, "heights as numbers");
+    var most = 0;
+    for (var i = 0; i < 128 * 128; i = i + 1) {
+        var a: f64 = turn * f64_from(i % 128);
+        var b: f64 = turn * f64_from(i / 128);
+        var sx: f64 = 16.0 * turn * f64_cos(a) * f64_cos(b);
+        var sy: f64 = 0.0 - 16.0 * turn * f64_sin(a) * f64_sin(b);
+        var long: f64 = f64_sqrt(sx * sx + sy * sy + 1.0);
+        var c = at(&waves, i % 128, i / 128);
+        var d = (c & 255) - f64_to(127.5 * (1.0 - sx / long) + 0.5);
+        var e = ((c >> 8) & 255) - f64_to(127.5 * (1.0 + sy / long) + 0.5);
+        if (d * d > most) { most = d * d; }
+        if (e * e > most) { most = e * e; }
+    }
+    assert(most <= 1, "every texel within one step of the derivative, over the edge too");
+    hada_image_drop(&waves);
+    fl_free(field);
+
+    test_group("against the calculation texel by texel");
+    var bad = 0;
+    var rounds = 0;
+    for (var h = 1; h <= 9; h = h + 1) {
+        for (var w = 1; w <= 9; w = w + 1) {
+            for (var once = 0; once < 2; once = once + 1) {
+                var im: HadaImage;
+                var out: HadaImage;
+                hada_image_init(&im);
+                hada_image_init(&out);
+                chance(&im, w, h);
+                hada_normals(&im, 0.3, once, &out);
+                bad = bad + differences(&im, &out, 0.3, once);
+                rounds = rounds + 1;
+                hada_image_drop(&out);
+                hada_image_drop(&im);
+            }
+        }
+    }
+    assert_eq(rounds, 162, "every size from 1 by 1 to 9 by 9, repeating and not");
+    assert_eq(bad, 0, "all three parts agree");
+
+    test_group("what is refused");
+    var im: HadaImage;
+    var out: HadaImage;
+    hada_image_init(&im);
+    hada_image_init(&out);
+    assert_eq(hada_normals(&im, 0.1, 0, &out), HADA_ERR_SIZE, "no pixels");
+    chance(&im, 5, 4);
+    assert_eq(hada_normals(&im, 0.0, 0, &out), HADA_ERR_DEPTH, "no depth");
+    assert_eq(hada_normals(&im, 1.01, 0, &out), HADA_ERR_DEPTH, "deeper than wide");
+    assert_eq(hada_normals(&im, 0.0 / 0.0, 0, &out), HADA_ERR_DEPTH, "no number");
+    var live = fl_live_count();
+    var clean = 1;
+    for (var k = 0; k < 2; k = k + 1) {
+        fl_fail_after(k);
+        if (hada_normals(&im, 0.1, 0, &out) != HADA_ERR_MEMORY || fl_live_count() != live) { clean = 0; }
+        fl_fail_after(-1);
+    }
+    assert(clean == 1 && out.pixels == 0, "no memory, at either step");
+    hada_image_drop(&im);
+    return 0;
+}
+
+# Several maps in one image, and PNG files.
+fn packing() {
+    test_group("three maps in one");
+    var images: HadaImage[3];
+    var parts: i64[3];
+    var values: i64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        var im: *HadaImage = _hada_image_at(&images + k * sizeof(HadaImage));
+        hada_image_init(im);
+        chance(im, 12, 7);
+        parts[k] = im;
+        values[k] = 11 * (k + 1);
+    }
+    var out: HadaImage;
+    hada_image_init(&out);
+    for (var given = 0; given < 8; given = given + 1) {          # every choice of the three
+        var some: i64[3];
+        for (var k = 0; k < 3; k = k + 1) { some[k] = parts[k] * ((given >> k) & 1); }
+        var code = hada_pack(&some, &values, &out);
+        if (given == 0) {
+            assert(code == HADA_ERR_SIZE && out.pixels == 0, "none at all: there is no size");
+            continue;
+        }
+        var bad = 0;
+        for (var i = 0; i < 12 * 7; i = i + 1) {
+            for (var k = 0; k < 3; k = k + 1) {
+                var want = values[k];
+                if (some[k] != 0) {
+                    var im: *HadaImage = _hada_image_at(some[k]);
+                    want = load8(im.pixels + 4 * i);
+                }
+                if (load8(out.pixels + 4 * i + k) != want) { bad = bad + 1; }
+            }
+            if (load8(out.pixels + 4 * i + 3) != 255) { bad = bad + 1; }
+        }
+        assert(code == HADA_ERR_NONE && bad == 0, "the red of those given, a value for the others, opaque");
+        hada_image_drop(&out);
+    }
+    var last: *HadaImage = _hada_image_at(parts[2]);
+    hada_image_drop(last);
+    assert_eq(hada_pack(&parts, &values, &out), HADA_ERR_SIZE, "one without pixels");
+    chance(last, 7, 12);
+    assert_eq(hada_pack(&parts, &values, &out), HADA_ERR_SAME_SIZE, "one of another width and height");
+    hada_image_drop(last);
+    chance(last, 12, 8);
+    assert_eq(hada_pack(&parts, &values, &out), HADA_ERR_SAME_SIZE, "one that is only higher");
+    hada_image_drop(last);
+
+    test_group("PNG files");
+    var first: *HadaImage = _hada_image_at(parts[0]);
+    var file: HadaBytes;
+    hada_bytes_init(&file);
+    assert_eq(hada_png(first, &file), HADA_ERR_NONE, "an image with opacity");
+    assert_eq(hada_decode(&out, file.data, file.size, 0), HADA_ERR_NONE, "...which chitra reads");
+    assert(out.width == 12 && out.height == 7, "...in its size");
+    assert_eq(memeq(out.pixels, first.pixels, 4 * 12 * 7), 1, "...with every texel");
+    hada_image_drop(&out);
+    hada_bytes_drop(&file);
+    assert_eq(hada_png(last, &file), HADA_ERR_SIZE, "no pixels");
+    fl_fail_after(0);
+    var code = hada_png(first, &file);
+    fl_fail_after(-1);
+    assert(code == HADA_ERR_MEMORY && file.data == 0, "no memory");
+    for (var k = 0; k < 2; k = k + 1) { hada_image_drop(_hada_image_at(parts[k])); }
+
+    test_group("numbers from a command line");
+    assert(hada_is_number("0.5") == 1 && hada_is_number("-1") == 1 && hada_is_number("+2.5e-3") == 1, "these are");
+    assert(hada_is_number(".5") == 1 && hada_is_number("5.") == 1, "...and so are these");
+    assert(hada_is_number("") == 0 && hada_is_number("-") == 0 && hada_is_number(".") == 0, "these are not");
+    assert(hada_is_number("1x") == 0 && hada_is_number("1e") == 0 && hada_is_number("nan") == 0, "...nor these");
+    assert(hada_is_number("./0.5") == 0 && hada_is_number("1 ") == 0, "...nor a file's name");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    slopes();
+    packing();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

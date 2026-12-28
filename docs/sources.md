@@ -9,4 +9,5 @@ The methods that hada's code will follow. A function names its source in its com
 | File format | Khronos Group, *KTX File Format Specification*, version 2.0 | 1.2 |
 | What a texel's bytes mean | Khronos Group, *Khronos Data Format Specification*, version 1.3 | 1.2 |
 | BC1 to BC7 | mabda's own sources; Microsoft, *Direct3D 11 Functional Specification*, chapter 19 | 1.2 |
+| Slopes from heights | Scharr (2000), *Optimale Operatoren in der Digitalen Bildverarbeitung*, dissertation, Heidelberg | 2.2 |
 | Maps as glTF has them | Khronos Group, *glTF 2.0 Specification* | 2.1 |
