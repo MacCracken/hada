@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- sigil 3.16.2 → 3.14.9, the version that cyrius 6.7.24 ships. The checksums are the same, so nothing is made again. What this and other workarounds leave open is in the [plan](docs/development/plan.md#worked-around-to-be-repaired-later).
 - The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0. The engine moves from 0.3.0 to 0.6.0, as it waits for kiran's port.
 
 ### Fixed

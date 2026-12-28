@@ -3,7 +3,7 @@ commit	52aabcc2bba210e60900ee3171597b879080fdf2	mabda	https://github.com/MacCrac
 commit	0c80543ab058a2eb0b9d0085fbce57f32dfb411a	ranga	https://github.com/MacCracken/ranga.git	2.5.0
 commit	c1ae704964d491628447ac37af65649a827a1726	sankoch	https://github.com/MacCracken/sankoch.git	2.10.2
 commit	0d123edb28523071164a716c12e7b44ffa1d4738	selah	https://github.com/MacCracken/selah.git	1.1.0
-commit	54d3ee6660308c1edb533422a97d59c74587f417	sigil	https://github.com/MacCracken/sigil.git	3.16.2
+commit	0088b1f997233ebd2dbff3dae2796a714c0b5c20	sigil	https://github.com/MacCracken/sigil.git	3.14.9
 fa27785c5bd852b58a8194d8270d66595668fb48ef31ed9e5bdca903f6e3e474  lib/alloc.cyr
 f952980af337ed029e5845c133be16e808c8f9c1bdd30314eda097ddc6044649  lib/alloc_agnos.cyr
 4e0c65176fa134a0dcb2d0b84f9047a57f77ec8dd93add6580690550708690c6  lib/alloc_cx.cyr
@@ -46,7 +46,7 @@ e66e0d3c1886cfc2b56551f8a7530a7a88647e3d0bc787c56974420259d903af  lib/result.cyr
 55e87116852324fb2d01db9d3b557f6576225959b3762a8d19f1a6e20c108ca5  lib/sakshi.cyr
 aa4cbf17424eb93299ef74ddbb6a136ef513f2252ff4832c20e3ef84f030fd0a  lib/sankoch-zlib.cyr
 0b413ef35816c5bef4ba9c8a8c00556fe0cc4f7355af12195a84e9cd8fe4c398  lib/selah-core.cyr
-7e262b673163aecae5264921ff134418993391bf62d34ba0394ab4e83346cacf  lib/sigil-sha.cyr
+a99fff95e805a1753c2987c697a667d4c3d3cff8ffdf4f091654e5b7b6c4ffbc  lib/sigil-sha.cyr
 e544c6dbc67c9a23b2bb1848a7faaa4fc63c90154e3f10b9982f7431357da522  lib/slice.cyr
 34bfaa647ae6cc47313c5e6e7939ea3cb16c164dbcf373bec822fa6b9dd7be79  lib/sort.cyr
 7880134d88fee3b04f697dfda6adf239cf954cfd09bcec15bbe6bff9db71c51d  lib/str.cyr

@@ -64,7 +64,7 @@ nearly all of it for the normal map, as BC5 knows no efforts.
 - chitra 1.4.2 — reading PNG, JPEG, BMP and GIF
 - mabda 4.5.4 — compressing. The gate also loads the files through it
 - selah 1.1.0 — writing PNG. It brings ranga 2.5.0 with it
-- sigil 3.16.2 — SHA-256, in its bundle `sigil-sha`
+- sigil 3.14.9 — SHA-256, in its bundle `sigil-sha`
 
 ## Users
 

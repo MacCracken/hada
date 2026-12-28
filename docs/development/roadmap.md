@@ -111,7 +111,7 @@ It waits for kiran's port, and for nothing before it but 7.3. When the port is d
       from before.
 - [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It
       goes when mabda has an effort for BC7 (T1) and the maintainer has moved the pin.
-- [ ] **9.3 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
+- [ ] **9.3 The hardening pass** (P(-1)): what is [worked around](plan.md#worked-around-to-be-repaired-later) is gone or still has its reason; cleanliness, tests, benchmarks before and after, dead code.
 - [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.toml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
       their own, as images have one.
 - [ ] **9.5 Documents**: every public function, and the guides read against the code.

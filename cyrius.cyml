@@ -62,10 +62,10 @@ git = "https://github.com/MacCracken/selah.git"
 tag = "1.1.0"
 modules = ["dist/selah-core.cyr"]
 
-# sigil 3.16.2: SHA-256, to tell whether an image has changed.
+# sigil 3.14.9: SHA-256, to tell whether an image has changed. It is the version that cyrius 6.7.24 ships.
 [deps.sigil]
 git = "https://github.com/MacCracken/sigil.git"
-tag = "3.16.2"
+tag = "3.14.9"
 modules = ["dist/sigil-sha.cyr"]
 
 [test]
