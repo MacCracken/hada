@@ -1,0 +1,36 @@
+# common.cyr — what the suites share. Include it after src/lib.cyr.
+
+# Begins a suite. The freelist runs in its poison mode: new blocks are filled with rubbish, freed ones are watched, and
+# fl_live_count() counts. Without that mode it is always 0, and a check for leaks would check nothing.
+fn begin() {
+    alloc_init();
+    fl_poison_enable();
+    var p = fl_alloc(8);
+    assert_eq(fl_live_count(), 1, "blocks in use are counted");
+    fl_free(p);
+    return 0;
+}
+
+# Ends a suite: the exit code for its summary.
+fn done(): i64 {
+    assert_eq(fl_live_count(), 0, "nothing is still allocated");
+    assert_eq(fl_poison_violations(), 0, "no write outside a block or after its end");
+    if (assert_summary() > 0) { return 1; }
+    return 0;
+}
+
+# Channel c of texel (x, y) of an image w wide.
+fn texel(pixels, w, x, y, c): i64 { return load8(pixels + 4 * (y * w + x) + c); }
+
+var seed = 88172645463325252;
+
+# The next pseudo-random word (Marsaglia's xorshift64).
+fn next_word(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# One from 0 to n - 1.
+fn below(n): i64 { return (next_word() >> 1) % n; }

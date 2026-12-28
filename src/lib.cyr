@@ -1,0 +1,7 @@
+# lib.cyr — the library's modules, in the order of [lib] in cyrius.cyml. `cyrius build` and `cyrius test` never read
+# [lib] (only `cyrius distlib` does), so programs and tests in this repository include this file.
+
+include "src/error.cyr"
+include "src/image.cyr"
+include "src/light.cyr"
+include "src/mipmap.cyr"

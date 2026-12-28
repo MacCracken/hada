@@ -1,0 +1,124 @@
+# image.cyr — an image in memory, and reading one from a file within limits.
+#
+# An image is rows of RGBA texels from the top, 8 bits a channel, without padding. Alpha is not multiplied into the
+# colors. Files may come from strangers: a small one can claim to be a huge picture. So the size it claims is looked at
+# before anything is unpacked, and a refused image leaves no memory behind.
+#
+# Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
+
+# pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
+struct HadaImage { pixels; width; height; decoded; }
+
+# The largest file in bytes, the largest side in texels, and the most memory in bytes that the pixels may take. While a
+# file is unpacked it can take about four times that.
+struct HadaLimits { file; side; memory; }
+
+const _HADA_FILE = 268435456;                        # 256 MB
+const _HADA_SIDE = 16384;                            # what graphics cards take
+const _HADA_MEMORY = 268435456;                      # 8192 by 8192 texels
+
+# Fills `l` with the limits that hold when none are given.
+fn hada_limits(l: *HadaLimits): i64 {
+    l.file = _HADA_FILE;
+    l.side = _HADA_SIDE;
+    l.memory = _HADA_MEMORY;
+    return 0;
+}
+
+# Makes `im` an image without pixels. Call it on a new record before anything else.
+fn hada_image_init(im: *HadaImage): i64 {
+    im.pixels = 0;
+    im.width = 0;
+    im.height = 0;
+    im.decoded = 0;
+    return 0;
+}
+
+# Frees what `im` holds and leaves it without pixels.
+fn hada_image_drop(im: *HadaImage): i64 {
+    if (im.decoded != 0) { chitra_image_free(im.decoded); }
+    elif (im.pixels != 0) { fl_free(im.pixels); }
+    return hada_image_init(im);
+}
+
+# 1 when an image of width by height texels keeps to the limits `l`.
+#must_use
+fn _hada_fits(width, height, l: *HadaLimits): i64 {
+    if (width > l.side || height > l.side) { return 0; }
+    return height <= l.memory / 4 / width;
+}
+
+# Makes `im`, which holds nothing yet, an image of width by height texels, all of them transparent black. An error code.
+fn hada_image_new(im: *HadaImage, width, height): i64 {
+    if (width < 1 || height < 1) { return HADA_ERR_SIZE; }
+    var l: HadaLimits;
+    hada_limits(&l);
+    l.memory = 4 * _HADA_SIDE * _HADA_SIDE;
+    if (_hada_fits(width, height, &l) == 0) { return HADA_ERR_TOO_BIG; }
+    var p = fl_alloc(4 * width * height);
+    if (p == 0) { return HADA_ERR_MEMORY; }
+    memset(p, 0, 4 * width * height);
+    im.pixels = p;
+    im.width = width;
+    im.height = height;
+    im.decoded = 0;
+    return HADA_ERR_NONE;
+}
+
+# What chitra's reason means here.
+fn _hada_reason(code): i64 {
+    if (code == CHITRA_ERR_BUDGET || code == CHITRA_ERR_DIMENSIONS) { return HADA_ERR_TOO_BIG; }
+    if (code == CHITRA_ERR_OOM) { return HADA_ERR_MEMORY; }
+    var other = code == CHITRA_ERR_SIGNATURE || code == CHITRA_ERR_UNSUPPORTED || code == CHITRA_ERR_JPEG_ARITHMETIC;
+    if (other == 1 || code == CHITRA_ERR_JPEG_PRECISION || code == CHITRA_ERR_JPEG_MODE
+      || code == CHITRA_ERR_JPEG_COMPONENTS || code == CHITRA_ERR_BMP_COMPRESSION) { return HADA_ERR_FORMAT; }
+    return HADA_ERR_DAMAGED;
+}
+
+# Unpacks the PNG, JPEG, BMP or GIF in the `len` bytes at `bytes` into `im`, which holds nothing yet. Of a GIF it takes
+# the first picture. `l` are the limits, or 0 for those of hada_limits. An error code.
+fn hada_decode(im: *HadaImage, bytes, len, l: *HadaLimits): i64 {
+    var own: HadaLimits;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    if (bytes == 0 || len < 1) { return HADA_ERR_FORMAT; }
+    if (len > l.file) { return HADA_ERR_TOO_BIG; }
+    var why = 0;
+    var it = chitra_image_decode_budget_via(fl_allocator(), bytes, len, l.memory, &why);
+    if (it == 0) { return _hada_reason(chitra_err_code(why)); }
+    var width = chitra_image_width(it);
+    var height = chitra_image_height(it);
+    var bad = HADA_ERR_NONE;
+    if (width < 1 || height < 1 || chitra_image_pixels(it) == 0) { bad = HADA_ERR_SIZE; }
+    elif (_hada_fits(width, height, l) == 0) { bad = HADA_ERR_TOO_BIG; }
+    if (bad != HADA_ERR_NONE) {
+        chitra_image_free(it);
+        return bad;
+    }
+    im.pixels = chitra_image_pixels(it);
+    im.width = width;
+    im.height = height;
+    im.decoded = it;
+    return HADA_ERR_NONE;
+}
+
+# The same with the file `path`.
+fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
+    var own: HadaLimits;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, l.file, &len);
+    if (bytes == 0) {
+        if (len == -27) { return HADA_ERR_TOO_BIG; }             # EFBIG
+        if (len == -12) { return HADA_ERR_MEMORY; }              # ENOMEM
+        return HADA_ERR_FILE;
+    }
+    var bad = hada_decode(im, bytes, len, l);
+    fl_free(bytes);
+    return bad;
+}

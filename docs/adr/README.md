@@ -29,3 +29,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0006](0006-new-pixel-code-starts-here.md) | New pixel code starts here and moves to ranga when a second project needs it | D8 |
 | [0007](0007-katachi-first.md) | katachi is the first user | D2 |
 | [0008](0008-the-kind-decides.md) | The kind of an image decides how it is treated | — |
+| [0009](0009-a-mipmap-is-an-exact-average.md) | A mipmap is the exact average of the one before it | — |

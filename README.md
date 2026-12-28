@@ -3,7 +3,8 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: nothing to use yet.** The decisions are made and the questions of M0 are answered with measurements. The first code comes with M1.
+> **Status: just begun.** As a library it reads images and makes their mipmaps (phase 1.1). KTX2 files come next, then the command
+> ([roadmap](docs/development/roadmap.md)).
 
 ## What it will do
 
@@ -18,6 +19,22 @@ never treated as a color.
 
 Textures can also be computed, by small programs with parameters. They sit beside the models of [katachi](https://github.com/MacCracken/katachi) (形,
 form), whose stool is to be the first thing made of oak.
+
+## What works today
+
+```cyrius
+var im: HadaImage;
+var m: HadaMipmaps;
+hada_image_init(&im);
+hada_mipmaps_init(&m);
+if (hada_read(&im, "oak.png", 0) == HADA_ERR_NONE) {           # 0: the usual limits on size and memory
+    if (hada_mipmaps(&im, HADA_COLOR, &m) == HADA_ERR_NONE) {
+        var second: *HadaLevel = hada_level(&m, 1);             # half as wide and high; .pixels, .width, .height
+    }
+}
+hada_mipmaps_drop(&m);
+hada_image_drop(&im);
+```
 
 ## Who does what
 
@@ -39,8 +56,8 @@ form), whose stool is to be the first thing made of oak.
 
 ```sh
 cyrius deps
-cyrius build programs/smoke.cyr build/hada-smoke
-cyrius test
+cyrius test                 # the suites
+bash scripts/gates.sh       # everything CI runs, on three targets
 ```
 
 ## License

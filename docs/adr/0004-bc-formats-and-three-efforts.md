@@ -8,7 +8,7 @@
 mabda compresses to BC1, BC3, BC4, BC5 and BC7 on the CPU. Its BC7 tries every mode and takes 10 to 12 seconds for 512 × 512 texels, minutes for a large
 texture. Measured at 256 × 256 on one core of a busy Ryzen 7 5800H:
 
-| BC7 | Time | Oak | Photo | Noise |
+| BC7 | Time | Computed oak | Screenshot of a game | Noise |
 |---|---|---|---|---|
 | every mode | 4.0 to 4.8 s | 53.5 dB | 46.0 dB | 18.1 dB |
 | modes 6, 5, 4 and the two best partitions of mode 1 | 1.0 to 1.3 s | 52.8 dB | 45.4 dB | 16.7 dB |
@@ -21,7 +21,7 @@ all of them. Normal is the default. A large image is shared out over several pro
 
 ## Consequences
 
-- **Positive** — Four times faster than every mode, for half a decibel on a photo. Eight processes bring another factor of four to five.
+- **Positive** — Four times faster than every mode, for half a decibel on the screenshot. Eight processes bring another factor of four to five.
 - **Negative** — The few modes are not in mabda's public calls. Until they are ([request T1](../development/plan.md#5-requests-to-other-projects)),
   hada would have to use internal ones or stay with every mode.
 - **Neutral** — A texture made as a draft and one made as best are different files. The file says which.

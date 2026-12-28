@@ -1,0 +1,40 @@
+# light.tcyr — sRGB bytes and light, against the formulas of IEC 61966-2-1 and known points.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+# Runs the suite.
+fn main() {
+    begin();
+    test_group("light of a byte");
+    assert(hada_light(0) == 0.0 && hada_light(255) == 1.0, "black is no light and white is all");
+    var ten: f64 = 10.0 / 255.0 / 12.92;
+    assert(hada_light(10) == ten, "10 lies on the straight piece: c / 12.92");
+    var off: f64 = f64_abs(hada_light(128) - 0.21586050011389926);
+    assert(off < 0.0000000000000001, "128 is a fifth of white: 0.2158605...");
+    var up = 1;
+    for (var i = 1; i < 256; i = i + 1) { if (!(hada_light(i) > hada_light(i - 1))) { up = 0; } }
+    assert_eq(up, 1, "more is always lighter");
+
+    test_group("byte for light");
+    var bad = 0;
+    for (var i = 0; i < 256; i = i + 1) { if (hada_byte(hada_light(i)) != i) { bad = bad + 1; } }
+    assert_eq(bad, 0, "every byte comes back");
+    assert_eq(hada_byte(0.5), 188, "half of the light is 188");
+    assert_eq(hada_byte(-0.5) + hada_byte(1.5), 255, "below 0 is 0, above 1 is 255");
+    var zero: f64 = 0.0;
+    assert_eq(hada_byte(zero / zero), 0, "what is no number is 0");
+    # Between two bytes the edge lies where the curve is half-way: 255 f(x) = i + 1/2, f being the inverse curve.
+    var wrong = 0;
+    for (var k = 1; k < 20000; k = k + 1) {
+        var x: f64 = f64_from(k) / 20000.0;
+        var c: f64 = x * 12.92;
+        if (x > 0.0031308) { c = 1.055 * ganita_f64_pow_cr(x, 1.0 / 2.4) - 0.055; }
+        if (hada_byte(x) != f64_to(255.0 * c + 0.5)) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "19,999 amounts of light, each to the byte that the inverse formula gives");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -58,7 +58,7 @@ card. One 512 × 512 image with noise, one core of a Ryzen 7 5800H that had othe
 | BC7 | **11.5 s** | colors in the finished game |
 
 BC7 at that speed takes minutes for a texture of 2048 × 2048. Three things help: fewer of its modes, which is four times faster for half a decibel on a
-photo ([ADR 0004](../adr/0004-bc-formats-and-three-efforts.md)); several processes, four to five times faster with eight; and not compressing again what
+screenshot ([ADR 0004](../adr/0004-bc-formats-and-three-efforts.md)); several processes, four to five times faster with eight; and not compressing again what
 has not changed.
 
 ---
@@ -114,7 +114,7 @@ Run on 2026-12-27 with cyrius 6.7.24, chitra 1.4.2, ranga 2.5.0, selah 1.1.0 and
 
 | # | Question | Answer |
 |---|---|---|
-| P1 | How much faster is BC7 on eight cores, and with fewer of its modes? How much worse does that look? | **4.6 times with eight processes**, the same bytes. **About 4 times with the few best modes**, 0.6 dB worse on a photo and 0.8 on oak, 1.4 on noise. Mode 6 alone is about 15 to 20 times faster and nearly as good on oak, but 5.6 dB worse on the photo ([ADR 0004](../adr/0004-bc-formats-and-three-efforts.md)) |
+| P1 | How much faster is BC7 on eight cores, and with fewer of its modes? How much worse does that look? | **4.6 times with eight processes**, the same bytes. **About 4 times with the few best modes**, 0.6 dB worse on a screenshot and 0.8 on oak, 1.4 on noise. Mode 6 alone is about 15 to 20 times faster and nearly as good on oak, but 5.6 dB worse on the screenshot. No photo was tried ([ADR 0004](../adr/0004-bc-formats-and-three-efforts.md)) |
 | P2 | Does ranga's resizing average well enough for mipmaps? | **No.** It drops three of four pixels when it halves ([note 001](../architecture/001-resizing-is-no-average.md)). The average is written here |
 | P3 | What does `ktx validate` insist on for a mipmapped BC7 file in sRGB? | A data format descriptor that agrees with the format, and mipmaps packed smallest first without a gap ([note 003](../architecture/003-what-ktx2-insists-on.md)). The probe's files pass for BC1, BC5 and BC7 |
 | P4 | How large does a tool become that uses all four libraries, and how long does it compile? | **390 KB**, with unused code left out. **2.6 to 2.9 s** |

@@ -1,16 +1,81 @@
-# hada fuzz harness
+# hada.fcyr — damaged and invented images. Whatever the bytes are, reading answers with a code, keeps to the limits and
+# leaves no memory behind; and whatever image comes out, its mipmaps go down to one texel.
 
-# Fuzz target: checks the `len` bytes at `data`; returns 0 when they are handled.
-fn fuzz_main(data, len) {
-    if (len == 0) { return 0; }
-    return 0;
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+var files: i64[4];
+var sizes: i64[4];
+
+# Reads file number `i`: 1, or 0.
+fn load(i, path: cstring) {
+    files[i] = file_read_whole_a(fl_allocator(), path, 1 << 20, &sizes + 8 * i);
+    return files[i] != 0;
 }
 
-# Runs fuzz_main once on a fixed input and reports it.
+# A copy of one of the files with some bytes changed, cut out or put in twice: its length, the bytes at `to`.
+fn damage(to): i64 {
+    var i = below(4);
+    var n = sizes[i];
+    memcpy(to, files[i], n);
+    for (var k = below(6); k > 0; k = k - 1) {
+        var at = below(n);
+        var way = below(4);
+        if (way == 0) { store8(to + at, next_word() & 255); }
+        if (way == 1) { store8(to + at, load8(to + at) ^ (1 << below(8))); }
+        if (way == 2 && n > 16) {
+            var cut = 1 + below(8);
+            if (at + cut < n) { memmove(to + at, to + at + cut, n - at - cut); n = n - cut; }
+        }
+        if (way == 3 && at + 4 < n) { store32(to + at, below(3) * 0x7FFFFFFF); }
+    }
+    return n;
+}
+
+# 20,000 rounds: 0, or 1 at the first broken promise.
 fn main() {
     alloc_init();
-    fuzz_main("test", 4);
-    println("fuzz: ok");
+    var ok = load(0, "tests/images/ramp.png") + load(1, "tests/images/plain.jpg") + load(2, "tests/images/ramp.bmp")
+    + load(3, "tests/images/two.gif");
+    if (ok != 4) { println("fuzz: the images are missing"); return 1; }
+    var bytes = fl_alloc(4096);
+    var l: HadaLimits;
+    hada_limits(&l);
+    l.memory = 1 << 16;
+    var held = 0;
+    var read = 0;
+    var refused = 0;
+    for (var round = 0; round < 20000; round = round + 1) {
+        if (round == 200) { held = fl_live_count(); }            # what the decoders keep for good is made by now
+        var im: HadaImage;
+        var m: HadaMipmaps;
+        hada_image_init(&im);
+        hada_mipmaps_init(&m);
+        var code = HADA_ERR_NONE;
+        if (below(8) == 0) {
+            code = hada_image_new(&im, 1 + below(70), 1 + below(70));
+            var n = im.width * im.height;
+            for (var i = 0; i < n; i = i + 1) { store32(im.pixels + 4 * i, next_word()); }
+        } else { code = hada_decode(&im, bytes, damage(bytes), &l); }
+        if (code != HADA_ERR_NONE) {
+            refused = refused + 1;
+            if (im.pixels != 0) { println("fuzz: a refused image has pixels"); return 1; }
+            continue;
+        }
+        read = read + 1;
+        if (4 * im.width * im.height > l.memory) { println("fuzz: beyond the limit"); return 1; }
+        if (hada_mipmaps(&im, HADA_COLOR, &m) != HADA_ERR_NONE) { println("fuzz: no mipmaps"); return 1; }
+        var last: *HadaLevel = hada_level(&m, m.count - 1);
+        if (last.width != 1 || last.height != 1) { println("fuzz: the last level is not one texel"); return 1; }
+        hada_mipmaps_drop(&m);
+        hada_image_drop(&im);
+    }
+    if (fl_live_count() != held) { println("fuzz: memory left behind"); return 1; }
+    print("fuzz: ", 6);
+    fmt_int(read);
+    print(" images, ", 9);
+    fmt_int(refused);
+    println(" refused");
     return 0;
 }
 

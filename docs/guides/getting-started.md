@@ -1,28 +1,27 @@
 # Getting started with hada
 
-## Build
-
 ```sh
-cyrius deps                                            # resolve sibling deps
-cyrius build programs/smoke.cyr build/hada-smoke       # compile-link smoke
-cyrius distlib                                         # produce dist/hada.cyr
-cyrius test                                            # run tests/*.tcyr
+cyrius deps                          # resolve the dependencies
+cyrius test                          # the suites on this machine
+bash scripts/gates.sh                # everything, on three targets
+bash scripts/gates.sh elf fuzz       # some parts of it
+cyrius bench tests                   # how long things take
 ```
+
+The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine). At home a missing target is skipped by name; in CI it is a failure.
 
 ## Layout
 
-- `scripts/probes/` — the program that answered M0's questions. It has a manifest of its own and is no part of the library.
-- `src/main.cyr` — library module (header). Add domain modules in sibling `src/` files; `programs/smoke.cyr` proves the include chain compiles.
-- `programs/smoke.cyr` — minimal end-to-end smoke. CI builds this on every push.
-- `tests/hada.tcyr` — test cases. Use `assert_eq` / `assert` and exit with `assert_summary()`.
-- `dist/hada.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.hada] modules = ["dist/hada.cyr"]`.
+- `src/` — the library. `src/lib.cyr` includes its modules in the order of `[lib]` in `cyrius.cyml`
+- `tests/*.tcyr` — the suites, `tests/common.cyr` what they share. Begin a suite with `begin()` and end it with `done()`
+- `tests/images/` — the images they read, and the script that wrote them
+- `tests/chain.cyr` — writes mipmaps whose bytes have to be the same on every target; `tests/golden/` has their digest
+- `scripts/probes/` — the program that answered M0's questions. It has a manifest of its own and is no part of the library
+- `dist/hada.cyr` — the library in one file, made by `cyrius distlib`
 
-## Adding a feature
+## A change
 
-1. Edit `src/main.cyr` (or add a new module and `include` it).
-2. Add a test case to `tests/hada.tcyr`.
-3. Run `cyrius test`.
-4. `cyrius distlib` to regenerate the bundle.
-5. Bump `VERSION` and add a CHANGELOG entry before tagging.
-
-See [`../adr/template.md`](../adr/template.md) when a non-trivial design choice deserves an ADR.
+1. Write the test first. Its expected value comes from a formula, a source or another reader, never from a run of hada.
+2. Change `src/`, then run `cyrius distlib`.
+3. When bytes were meant to change, run `bash scripts/gates.sh golden` and say so in the CHANGELOG.
+4. Run `bash scripts/gates.sh`.

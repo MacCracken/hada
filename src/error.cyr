@@ -1,0 +1,29 @@
+# error.cyr — what can go wrong, as codes and as text.
+#
+# Every function that can fail returns one of these codes, and changes nothing when it isn't HADA_ERR_NONE.
+
+# Codes are append-only and never renumbered.
+enum HadaErrorCode {
+    HADA_ERR_NONE = 0;
+    HADA_ERR_MEMORY = 1;             # an allocation was refused
+    HADA_ERR_FILE = 2;               # the file can't be read
+    HADA_ERR_FORMAT = 3;             # not a PNG, JPEG, BMP or GIF, or of a sort that is not supported
+    HADA_ERR_DAMAGED = 4;            # one of them, but cut off or damaged
+    HADA_ERR_TOO_BIG = 5;            # beyond the limits that were set
+    HADA_ERR_SIZE = 6;               # a side below 1, or an image without pixels
+    HADA_ERR_KIND = 7;               # no such kind of image
+}
+
+# The text for a code, in lower case and without a full stop.
+#must_use
+fn hada_error_text(code): cstring {
+    if (code == HADA_ERR_NONE) { return "no error"; }
+    if (code == HADA_ERR_MEMORY) { return "out of memory"; }
+    if (code == HADA_ERR_FILE) { return "the file can't be read"; }
+    if (code == HADA_ERR_FORMAT) { return "this is not a PNG, JPEG, BMP or GIF, or a sort that is not supported"; }
+    if (code == HADA_ERR_DAMAGED) { return "the image is cut off or damaged"; }
+    if (code == HADA_ERR_TOO_BIG) { return "the image is larger than allowed"; }
+    if (code == HADA_ERR_SIZE) { return "the image has no pixels"; }
+    if (code == HADA_ERR_KIND) { return "there is no such kind of image"; }
+    return "unknown error";
+}

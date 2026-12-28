@@ -19,9 +19,10 @@ The kiran port keeps priority over all of this.
 *Done when* katachi's stool is made of oak that hada computed, and `katachi-view` shows it.
 
 - [x] **M0 Preparation** — repository, decisions, probes
-- [ ] **1.1 Images and mipmaps.** Reading through chitra, within a limit on size and memory. Every mipmap, averaged in linear light.
+- [x] **1.1 Images and mipmaps** (2026-12-27). Reading through chitra, within a limit on size and memory. Every mipmap, averaged in linear light. The
+      gate on three targets came with it.
 - [ ] **1.2 KTX2.** The writer, with BC1 and BC7 through mabda. Each file accepted by `ktx validate` and loaded by mabda.
-- [ ] **1.3 `hada convert`**, the three efforts, several processes. The gate: three targets, the same bytes, quality limits in dB, a fuzzer.
+- [ ] **1.3 `hada convert`**, the three efforts, several processes. Quality limits in dB join the gate.
 - [ ] **2.1 Kinds.** Color, normal, roughness with metalness, height, one channel; BC4 and BC5.
 - [ ] **2.2 Normal maps from heights**, and several maps packed into one.
 - [ ] **2.3 `hada check`**: wrong sizes, images that look like another kind, seams where a texture should repeat.

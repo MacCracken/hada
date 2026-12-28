@@ -1,23 +1,38 @@
-# hada benchmarks
-# Stdlib auto-included via cyrius.cyml
-#
-# Pattern: bench_new -> bench_batch_start -> tight loop -> bench_batch_stop -> bench_report.
-# For sub-1us ops use batch_size >= 1000 to amortize clock_gettime overhead
-# (~240 ns per start/stop pair on x86_64 Linux). See lib/bench.cyr header for
-# the full overhead-vs-batching guidance.
+# hada.bcyr — how long mipmaps take, and turning light into bytes. `cyrius bench` runs it.
 
-# The measured operation: a no-op baseline to replace with real work.
-fn bench_noop(): i64 { return 0; }
+include "src/lib.cyr"
 
-# Times 1,000,000 calls of bench_noop in one batch and reports the per-call cost.
+# Mipmaps of an image of w by h texels, opaque or not.
+fn chain(name: cstring, w, h, alpha, rounds) {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_image_new(&im, w, h);
+    var v = 1;
+    for (var i = 0; i < w * h; i = i + 1) {
+        v = (v * 1103515245 + 12345) & 0x7FFFFFFF;
+        store32(im.pixels + 4 * i, v | (alpha << 24));
+    }
+    var b = bench_new(name);
+    for (var i = 0; i < rounds; i = i + 1) {
+        bench_start(b);
+        hada_mipmaps(&im, HADA_COLOR, &m);
+        bench_stop(b);
+        hada_mipmaps_drop(&m);
+    }
+    bench_report(b);
+    return hada_image_drop(&im);
+}
+
+# Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
-    var b = bench_new("noop");
-    bench_batch_start(b);
-    var i = 0;
-    while (i < 1000000) { bench_noop(); i = i + 1; }
-    bench_batch_stop(b, 1000000);
-    bench_report(b);
+    chain("mipmaps_256", 256, 256, 255, 50);
+    chain("mipmaps_1024", 1024, 1024, 255, 5);
+    chain("mipmaps_1024_alpha", 1024, 1024, 0, 5);
+    chain("mipmaps_1023", 1023, 1023, 255, 5);
+    chain("mipmaps_4096", 4096, 4096, 255, 2);
     return 0;
 }
 

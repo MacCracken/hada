@@ -1,0 +1,274 @@
+# mipmap.cyr — the smaller copies of an image, each half as wide and high as the one before, down to a single texel.
+#
+# A texel of a copy is the average of the area it covers in the copy before it. When a side is odd, that area covers two
+# texels and a part of a third, and each counts by the part that is covered. Nothing is dropped and nothing shifts.
+#
+# Colors are averaged as light, and each texel counts by its opacity: what can't be seen has no say in the color. Where
+# nothing can be seen at all, all colors count alike.
+#
+# Each copy is made from the exact numbers of the one before and not from its rounded bytes. The image goes through row
+# by row, and each copy keeps only two rows of its own, so that this takes little memory even for large images.
+
+# What an image is, which decides how it is averaged. ADR 0008.
+enum HadaKind {
+    HADA_COLOR = 1;
+}
+
+# One image of a chain: rows of RGBA texels, as in HadaImage.
+struct HadaLevel { pixels; width; height; }
+
+# The chain: `list` has `count` levels, the first being the image itself, whose pixels stay with it. `data` holds the
+# pixels of the others.
+struct HadaMipmaps { list; count; data; }
+
+# Level `k`, from 0.
+#must_use
+fn hada_level(m: *HadaMipmaps, k): *HadaLevel { return m.list + k * sizeof(HadaLevel); }
+
+# Makes `m` an empty chain. Call it on a new record before anything else.
+fn hada_mipmaps_init(m: *HadaMipmaps): i64 {
+    m.list = 0;
+    m.count = 0;
+    m.data = 0;
+    return 0;
+}
+
+# Frees what `m` holds and leaves it empty. The image stays.
+fn hada_mipmaps_drop(m: *HadaMipmaps): i64 {
+    if (m.list != 0) { fl_free(m.list); }
+    if (m.data != 0) { fl_free(m.data); }
+    return hada_mipmaps_init(m);
+}
+
+# Half of `side`, rounded down, but never below 1.
+fn _hada_half(side): i64 {
+    if (side < 2) { return 1; }
+    return side >> 1;
+}
+
+# How many levels an image of width by height texels has, down to a single texel.
+#must_use
+fn hada_level_count(width, height): i64 {
+    var n = 1;
+    while (width > 1 || height > 1) {
+        width = _hada_half(width);
+        height = _hada_half(height);
+        n = n + 1;
+    }
+    return n;
+}
+
+# The work on one copy: it takes `h` rows of `w` texels and gives `nh` rows of `nw`. `across` is the newest row, made
+# narrower. `now` and `next` add up the row that is being made and the one after it. `taken` and `given`
+# count rows. `out` are the copy's bytes. A sum divided by `whole` is an average: a true division, so that an average
+# that is exact stays exact.
+struct HadaStage { w; h; nw; nh; across; now; next; taken; given; out; whole: f64; }
+
+# The address `p` as a pointer to numbers, and stage `k` of those at `stages`.
+fn _hada_numbers(p): *f64 { return p; }
+fn _hada_stage_at(stages, k): *HadaStage { return stages + k * sizeof(HadaStage); }
+
+# In 1/n of a texel: how much of texel x (of w) lies in texel i of the copy (of
+# n).
+fn _hada_part(x, i, w, n): i64 {
+    var from = x * n;
+    var to = from + n;
+    if (i * w > from) { from = i * w; }
+    if ((i + 1) * w < to) { to = (i + 1) * w; }
+    return to - from;
+}
+
+# Makes the row `row` of `s.w` texels of `c` numbers narrower, into s.across.
+fn _hada_narrow(s: *HadaStage, row: *f64, c): i64 {
+    var out: *f64 = _hada_numbers(s.across);
+    if (s.w == 2 * s.nw) {
+        for (var i = 0; i < s.nw; i = i + 1) {
+            var a = 2 * i * c;
+            var b = a + c;
+            var to = i * c;
+            for (var k = 0; k < c; k = k + 1) { out[to + k] = row[a + k] + row[b + k]; }
+        }
+        return 0;
+    }
+    if (s.w == 1) {
+        memcpy(out, row, 8 * c);
+        return 0;
+    }
+    for (var i = 0; i < s.nw; i = i + 1) {
+        for (var k = 0; k < c; k = k + 1) { out[i * c + k] = 0.0; }
+        var last = ((i + 1) * s.w - 1) / s.nw;
+        for (var x = i * s.w / s.nw; x <= last; x = x + 1) {
+            var part: f64 = f64_from(_hada_part(x, i, s.w, s.nw));
+            for (var k = 0; k < c; k = k + 1) { out[i * c + k] = out[i * c + k] + part * row[x * c + k]; }
+        }
+    }
+    return 0;
+}
+
+# Adds s.across to `sum`, `part` times.
+fn _hada_add(s: *HadaStage, sum: *f64, part: f64, c): i64 {
+    var from: *f64 = _hada_numbers(s.across);
+    for (var i = 0; i < s.nw * c; i = i + 1) { sum[i] = sum[i] + part * from[i]; }
+    return 0;
+}
+
+# Turns the finished sums of `s` into averages, and writes them as bytes into the copy. With 3 numbers a texel is
+# opaque: red, green, blue. With 7 they are red, green and blue times alpha, alpha, and red, green, blue alone.
+fn _hada_finish(s: *HadaStage, sum: *f64, c): i64 {
+    var out = s.out + 4 * s.given * s.nw;
+    for (var i = 0; i < s.nw * c; i = i + 1) { sum[i] = sum[i] / s.whole; }
+    if (c == 3) {
+        for (var i = 0; i < s.nw; i = i + 1) {
+            store8(out + 4 * i, _hada_to_byte(sum[3 * i]));
+            store8(out + 4 * i + 1, _hada_to_byte(sum[3 * i + 1]));
+            store8(out + 4 * i + 2, _hada_to_byte(sum[3 * i + 2]));
+            store8(out + 4 * i + 3, 255);
+        }
+        return 0;
+    }
+    for (var i = 0; i < s.nw; i = i + 1) {
+        var at = 7 * i;
+        var alpha: f64 = sum[at + 3];
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = sum[at + 4 + k];
+            if (alpha > 0.0) { x = sum[at + k] / alpha; }
+            store8(out + 4 * i + k, _hada_to_byte(x));
+        }
+        store8(out + 4 * i + 3, f64_to(alpha + 0.5));
+    }
+    return 0;
+}
+
+# Hands a row to stage `k` of the `n` at `stages`, and what it finishes to the next one.
+fn _hada_feed(stages, k, n, row: *f64, c): i64 {
+    var s: *HadaStage = _hada_stage_at(stages, k);
+    _hada_narrow(s, row, c);
+    var y = s.taken;
+    s.taken = y + 1;
+    if (s.h == 1 || s.h == 2 * s.nh) { _hada_add(s, s.now, 1.0, c); }
+    else {
+        _hada_add(s, s.now, f64_from(_hada_part(y, s.given, s.h, s.nh)), c);
+        var after = _hada_part(y, s.given + 1, s.h, s.nh);
+        if (after > 0) { _hada_add(s, s.next, f64_from(after), c); }
+    }
+    if (s.taken * s.nh < (s.given + 1) * s.h) { return 0; }
+    var done = s.now;
+    _hada_finish(s, done, c);
+    if (k + 1 < n) { _hada_feed(stages, k + 1, n, done, c); }
+    memset(done, 0, 8 * c * s.nw);
+    s.now = s.next;
+    s.next = done;
+    s.given = s.given + 1;
+    return 0;
+}
+
+# 1 when every texel of the image is opaque.
+fn _hada_opaque(im: *HadaImage): i64 {
+    var n = im.width * im.height;
+    for (var i = 0; i < n; i = i + 1) { if (load8(im.pixels + 4 * i + 3) != 255) { return 0; } }
+    return 1;
+}
+
+# The numbers of row y of the image, `c` for each texel.
+fn _hada_row(im: *HadaImage, y, row: *f64, c): i64 {
+    var from = im.pixels + 4 * y * im.width;
+    for (var x = 0; x < im.width; x = x + 1) {
+        var red: f64 = _hada_light[load8(from + 4 * x)];
+        var green: f64 = _hada_light[load8(from + 4 * x + 1)];
+        var blue: f64 = _hada_light[load8(from + 4 * x + 2)];
+        if (c == 3) {
+            row[3 * x] = red;
+            row[3 * x + 1] = green;
+            row[3 * x + 2] = blue;
+        } else {
+            var alpha: f64 = f64_from(load8(from + 4 * x + 3));
+            row[7 * x] = red * alpha;
+            row[7 * x + 1] = green * alpha;
+            row[7 * x + 2] = blue * alpha;
+            row[7 * x + 3] = alpha;
+            row[7 * x + 4] = red;
+            row[7 * x + 5] = green;
+            row[7 * x + 6] = blue;
+        }
+    }
+    return 0;
+}
+
+# Sets up the stage `s` that makes level `to` out of level `from`, its rows at `room`: how many numbers they take.
+fn _hada_stage(s: *HadaStage, from: *HadaLevel, to: *HadaLevel, room, c): i64 {
+    s.w = from.width;
+    s.h = from.height;
+    s.nw = to.width;
+    s.nh = to.height;
+    s.across = room;
+    s.now = room + 8 * c * s.nw;
+    s.next = room + 16 * c * s.nw;
+    s.taken = 0;
+    s.given = 0;
+    s.out = to.pixels;
+    var wide = s.w;                                  # what the parts of a row and of a column add up to
+    var high = s.h;
+    if (s.w == 2 * s.nw) { wide = 2; }
+    if (s.h == 2 * s.nh) { high = 2; }
+    s.whole = f64_from(wide * high);
+    return 3 * c * s.nw;
+}
+
+# Makes every mipmap of the image `im` into `m`, which holds nothing yet; to be freed with hada_mipmaps_drop. `kind`
+# says what the image is. The pixels of `im` have to stay as long as `m` is used. An error code.
+fn hada_mipmaps(im: *HadaImage, kind, m: *HadaMipmaps): i64 {
+    if (kind != HADA_COLOR) { return HADA_ERR_KIND; }
+    if (im.pixels == 0 || im.width < 1 || im.height < 1) { return HADA_ERR_SIZE; }
+    _hada_light_tables();
+    var n = hada_level_count(im.width, im.height);
+    var c = 7;
+    if (_hada_opaque(im) == 1) { c = 3; }
+    var made: HadaMipmaps;
+    hada_mipmaps_init(&made);
+    made.count = n;
+    made.list = fl_alloc(n * sizeof(HadaLevel));
+    if (made.list == 0) { return HADA_ERR_MEMORY; }
+    var bytes = 0;
+    var numbers = c * im.width;
+    var first: *HadaLevel = hada_level(&made, 0);
+    first.pixels = im.pixels;
+    first.width = im.width;
+    first.height = im.height;
+    for (var k = 1; k < n; k = k + 1) {
+        var before: *HadaLevel = hada_level(&made, k - 1);
+        var l: *HadaLevel = hada_level(&made, k);
+        l.pixels = bytes;                            # its place in the block, until there is one
+        l.width = _hada_half(before.width);
+        l.height = _hada_half(before.height);
+        bytes = bytes + 4 * l.width * l.height;
+        numbers = numbers + 3 * c * l.width;
+    }
+    if (n > 1) {
+        made.data = fl_alloc(bytes);
+        var stages = fl_alloc(n * sizeof(HadaStage));
+        var room = fl_alloc(8 * numbers);
+        if (made.data == 0 || stages == 0 || room == 0) {
+            if (stages != 0) { fl_free(stages); }
+            if (room != 0) { fl_free(room); }
+            hada_mipmaps_drop(&made);
+            return HADA_ERR_MEMORY;
+        }
+        memset(room, 0, 8 * numbers);
+        var at = c * im.width;
+        for (var k = 1; k < n; k = k + 1) {
+            var l: *HadaLevel = hada_level(&made, k);
+            l.pixels = made.data + l.pixels;
+            at = at + _hada_stage(_hada_stage_at(stages, k - 1), hada_level(&made, k - 1), l, room + 8 * at, c);
+        }
+        for (var y = 0; y < im.height; y = y + 1) {
+            _hada_row(im, y, room, c);
+            _hada_feed(stages, 0, n - 1, room, c);
+        }
+        fl_free(stages);
+        fl_free(room);
+    }
+    m.list = made.list;
+    m.count = made.count;
+    m.data = made.data;
+    return HADA_ERR_NONE;
+}

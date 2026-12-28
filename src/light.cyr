@@ -1,0 +1,58 @@
+# light.cyr — between the bytes of an image and the light they stand for (IEC 61966-2-1, sRGB).
+#
+# A byte is no amount of light: 128 is about a fifth of white, not half of it. So colors are only added and averaged as
+# light, and turned back into bytes once, at the end. Both ways are exact: a byte's light is the nearest f64, and light
+# becomes the byte whose value is nearest on the sRGB curve.
+
+var _hada_light: f64[256];                           # the light of each byte
+var _hada_edge: f64[256];                            # from this light on, the next byte is nearer; above 1 for 255
+var _hada_guess: u8[4097];                           # the byte for i/4096 of white, where the search begins
+var _hada_light_ready = 0;
+
+# The light of the sRGB value c, from 0 to 1.
+fn _hada_curve(c: f64): f64 {
+    if (c <= 0.04045) { return c / 12.92; }
+    var r: f64 = ganita_f64_pow_cr((c + 0.055) / 1.055, 2.4);
+    return r;
+}
+
+# Fills the three tables, once.
+fn _hada_light_tables(): i64 {
+    if (_hada_light_ready == 1) { return 0; }
+    for (var i = 0; i < 256; i = i + 1) {
+        _hada_light[i] = _hada_curve(f64_from(i) / 255.0);
+        _hada_edge[i] = _hada_curve((f64_from(i) + 0.5) / 255.0);
+    }
+    _hada_edge[255] = 2.0;
+    var b = 0;
+    for (var i = 0; i <= 4096; i = i + 1) {
+        while (f64_from(i) / 4096.0 >= _hada_edge[b]) { b = b + 1; }
+        _hada_guess[i] = b;
+    }
+    _hada_light_ready = 1;
+    return 0;
+}
+
+# The light of byte `b`, 0 to 1.
+#must_use
+fn hada_light(b): f64 {
+    _hada_light_tables();
+    return _hada_light[b & 255];
+}
+
+# The byte for the light x. Below 0 it is 0, and above 1 it is 255.
+fn _hada_to_byte(x: f64): i64 {
+    if (!(x > 0.0)) { return 0; }
+    if (x >= 1.0) { return 255; }
+    var i = f64_to(x * 4096.0);
+    var b = _hada_guess[i];
+    while (x >= _hada_edge[b]) { b = b + 1; }
+    return b;
+}
+
+# The same for callers outside, who may be the first to need the tables.
+#must_use
+fn hada_byte(x: f64): i64 {
+    _hada_light_tables();
+    return _hada_to_byte(x);
+}

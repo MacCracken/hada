@@ -1,0 +1,149 @@
+# image.tcyr — reading images: every format, the limits, and files that are damaged or no images. The files come from
+# tests/images/make.py, which says what is in them.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+# How many channels of the 16 by 8 ramp differ from its formula; alpha is 255 when `alpha` is 0.
+fn ramp_errors(im: *HadaImage, alpha): i64 {
+    if (im.width != 16 || im.height != 8) { return -1; }
+    var bad = 0;
+    for (var y = 0; y < 8; y = y + 1) {
+        for (var x = 0; x < 16; x = x + 1) {
+            var a = 255;
+            if (alpha == 1) { a = 255 - 8 * x - y; }
+            if (texel(im.pixels, 16, x, y, 0) != 16 * x) { bad = bad + 1; }
+            if (texel(im.pixels, 16, x, y, 1) != 32 * y) { bad = bad + 1; }
+            if (texel(im.pixels, 16, x, y, 2) != 255 - 16 * x) { bad = bad + 1; }
+            if (texel(im.pixels, 16, x, y, 3) != a) { bad = bad + 1; }
+        }
+    }
+    return bad;
+}
+
+# A refused image: the code, and nothing left in `im` or in memory.
+fn refused(im: *HadaImage, got, want, what: cstring) {
+    assert_eq(got, want, what);
+    assert(im.pixels == 0 && im.width == 0 && im.height == 0 && im.decoded == 0, "...and it stays empty");
+    assert_eq(fl_live_count(), 0, "...with nothing left allocated");
+    return hada_image_drop(im);
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var im: HadaImage;
+    var l: HadaLimits;
+    hada_image_init(&im);
+
+    test_group("formats");
+    assert_eq(hada_read(&im, "tests/images/ramp.png", 0), HADA_ERR_NONE, "a PNG with alpha");
+    assert_eq(ramp_errors(&im, 1), 0, "...every texel by its formula");
+    hada_image_drop(&im);
+    assert_eq(hada_read(&im, "tests/images/ramp.bmp", 0), HADA_ERR_NONE, "a BMP");
+    assert_eq(ramp_errors(&im, 0), 0, "...every texel by its formula, opaque");
+    hada_image_drop(&im);
+    assert_eq(hada_read(&im, "tests/images/two.gif", 0), HADA_ERR_NONE, "a GIF");
+    assert(im.width == 4 && im.height == 2, "...4 by 2");
+    assert(load32(im.pixels + 4) == 0xFF0000FF && load32(im.pixels + 8) == 0xFFFF0000, "...left red, right blue");
+    hada_image_drop(&im);
+    assert_eq(hada_read(&im, "tests/images/plain.jpg", 0), HADA_ERR_NONE, "a JPEG");
+    var far = 0;
+    for (var i = 0; i < 256; i = i + 1) {
+        var r = load8(im.pixels + 4 * i) - 200;
+        var g = load8(im.pixels + 4 * i + 1) - 100;
+        var b = load8(im.pixels + 4 * i + 2) - 50;
+        if (r * r > 4 || g * g > 4 || b * b > 4 || load8(im.pixels + 4 * i + 3) != 255) { far = far + 1; }
+    }
+    assert_eq(far, 0, "...its color within 2 of 255");
+    hada_image_drop(&im);
+
+    test_group("an image of one's own");
+    assert_eq(hada_image_new(&im, 5, 3), HADA_ERR_NONE, "5 by 3");
+    var sum = 0;
+    for (var i = 0; i < 60; i = i + 1) { sum = sum + load8(im.pixels + i); }
+    assert(im.width == 5 && im.height == 3 && sum == 0, "...all transparent black");
+    hada_image_drop(&im);
+    refused(&im, hada_image_new(&im, 0, 3), HADA_ERR_SIZE, "no width");
+    refused(&im, hada_image_new(&im, 3, -1), HADA_ERR_SIZE, "a negative height");
+    refused(&im, hada_image_new(&im, 16385, 1), HADA_ERR_TOO_BIG, "a side above 16384");
+    refused(&im, hada_image_new(&im, 1, 16385), HADA_ERR_TOO_BIG, "...in either direction");
+    refused(&im, hada_image_new(&im, 0x4000000000000000, 4), HADA_ERR_TOO_BIG, "a side whose bytes overflow");
+
+    test_group("limits");
+    refused(&im, hada_read(&im, "tests/images/huge.png", 0), HADA_ERR_TOO_BIG, "a small file that says 60000 by 60000");
+    hada_limits(&l);
+    l.memory = 16 * 8 * 4;
+    assert_eq(hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_NONE, "512 bytes are enough for 16 by 8 texels");
+    hada_image_drop(&im);
+    l.memory = 16 * 8 * 4 - 1;
+    refused(&im, hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_TOO_BIG, "511 are not");
+    hada_limits(&l);
+    l.side = 16;
+    assert_eq(hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_NONE, "a side of 16 keeps to 16");
+    hada_image_drop(&im);
+    l.side = 15;
+    refused(&im, hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_TOO_BIG, "and not to 15");
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), "tests/images/ramp.png", 100000, &len);
+    hada_limits(&l);
+    l.file = len;
+    assert_eq(hada_decode(&im, bytes, len, &l), HADA_ERR_NONE, "bytes as many as a file may have");
+    hada_image_drop(&im);
+    l.file = len - 1;
+    var code = hada_decode(&im, bytes, len, &l);
+    fl_free(bytes);
+    refused(&im, code, HADA_ERR_TOO_BIG, "one byte more");
+    l.file = len;
+    assert_eq(hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_NONE, "a file as long as allowed");
+    hada_image_drop(&im);
+    l.file = len - 1;
+    refused(&im, hada_read(&im, "tests/images/ramp.png", &l), HADA_ERR_TOO_BIG, "one byte longer");
+
+    test_group("no images");
+    refused(&im, hada_read(&im, "tests/images/nothing.png", 0), HADA_ERR_FILE, "a file that isn't there");
+    refused(&im, hada_read(&im, "tests/images/make.py", 0), HADA_ERR_FORMAT, "a file of another sort");
+    refused(&im, hada_decode(&im, 0, 0, 0), HADA_ERR_FORMAT, "no bytes at all");
+    bytes = file_read_whole_a(fl_allocator(), "tests/images/ramp.png", 100000, &len);
+    var worst = 0;
+    var through = 0;
+    for (var n = 8; n < len - 12; n = n + 1) {       # the last 12 bytes are the end mark, which nothing needs
+        var code = hada_decode(&im, bytes, n, 0);
+        if (code == HADA_ERR_NONE) { through = through + 1; hada_image_drop(&im); }
+        elif (code != HADA_ERR_DAMAGED) { worst = code; }
+    }
+    assert_eq(through, 0, "cut off anywhere, it is refused");
+    assert_eq(worst, 0, "...as damaged");
+    store8(bytes + 60, load8(bytes + 60) ^ 1);
+    assert_eq(hada_decode(&im, bytes, len, 0), HADA_ERR_DAMAGED, "one bit changed in the data");
+    fl_free(bytes);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 100) {
+        fl_fail_after(steps);
+        var code = hada_read(&im, "tests/images/ramp.png", 0);
+        fl_fail_after(-1);
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY || im.pixels != 0 || fl_live_count() != 0) { clean = 0; }
+        steps = steps + 1;
+    }
+    hada_image_drop(&im);
+    assert(steps > 2 && steps < 100, "it was refused at some steps and then went through");
+    assert_eq(clean, 1, "each time with that error, nothing kept and nothing left allocated");
+
+    test_group("texts");
+    var same = 0;
+    for (var a = 0; a <= HADA_ERR_KIND; a = a + 1) {
+        if (streq(hada_error_text(a), "unknown error") == 1) { same = same + 1; }
+        for (var b = 0; b < a; b = b + 1) {
+            if (streq(hada_error_text(a), hada_error_text(b)) == 1) { same = same + 1; }
+        }
+    }
+    assert_eq(same, 0, "every code has a text of its own");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);
