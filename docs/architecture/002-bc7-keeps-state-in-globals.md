@@ -7,3 +7,6 @@ each other's blocks without an error.
 
 Blocks don't depend on each other, so an image can be cut into strips whose height is a multiple of 4, each compressed in a **process** of its own. Tried on
 2026-12-27 with 512 × 512 texels on a busy machine with 16 threads: 10.1 s in one process, 2.2 s in eight, and the strips put together are the same bytes.
+
+`src/share.cyr` does this with rows of blocks: each child takes every n-th row and writes it into shared memory. Rows of a child that was stopped are made again
+by the parent. On Windows there is no such child, and one process does all of it.

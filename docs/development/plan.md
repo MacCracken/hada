@@ -129,7 +129,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4 and the two best partitions of mode 1). Measured in P1 | M1, the default effort |
+| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version |
 | T1b | mabda | **BC7 without state in globals**, so that threads can share the work | nothing yet, processes do |
 | T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB | M1, worked around |
 | T3 | soorat | **More maps on a static mesh.** It takes a color map only; skinned meshes a normal map as well (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | normals and roughness of the oak in a picture |

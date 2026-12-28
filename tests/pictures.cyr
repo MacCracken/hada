@@ -35,3 +35,71 @@ fn apart(a, b, n, channels): i64 {
     }
     return sum;
 }
+
+# A number from 0 to 255 for (x, y) that looks like chance.
+fn hash(x, y): i64 {
+    var h = (x * 374761393 + y * 668265263) & 0xFFFFFFFF;
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF;
+    return (h ^ (h >> 16)) & 255;
+}
+
+# Smooth noise that repeats every n cells: 0 to 1 at (x, y) in 1/256 cell.
+fn smooth(x, y, n): f64 {
+    var cx = (x >> 8) % n;
+    var cy = (y >> 8) % n;
+    var fx: f64 = f64_from(x & 255) / 256.0;
+    var fy: f64 = f64_from(y & 255) / 256.0;
+    fx = fx * fx * (3.0 - 2.0 * fx);
+    fy = fy * fy * (3.0 - 2.0 * fy);
+    var a: f64 = f64_from(hash(cx, cy));
+    var b: f64 = f64_from(hash((cx + 1) % n, cy));
+    var c: f64 = f64_from(hash(cx, (cy + 1) % n));
+    var d: f64 = f64_from(hash((cx + 1) % n, (cy + 1) % n));
+    return ((a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy) / 255.0;
+}
+
+# Fills a new image of n by n texels with computed oak: rings and grain, as a real texture has. `clear` 1 lets a knot
+# hole in it, with a soft rim.
+fn oak(im: *HadaImage, n, clear): i64 {
+    var bad = hada_image_new(im, n, n);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    for (var y = 0; y < n; y = y + 1) {
+        for (var x = 0; x < n; x = x + 1) {
+            var u = x * 2048 / n;
+            var v = y * 2048 / n;
+            var ring: f64 = f64_from(u) / 160.0 + 3.0 * smooth(u, v / 4, 8);
+            ring = ring - f64_floor(ring);
+            var tone: f64 = 0.62 + 0.24 * ring * ring - 0.16 * smooth(u * 16, v, 128);
+            var a = 255;
+            if (clear == 1) {
+                var d = (u - 1024) * (u - 1024) + (v - 1024) * (v - 1024) - 90000;
+                a = d / 600;
+                if (a < 0) { a = 0; }
+                if (a > 255) { a = 255; }
+            }
+            var c = f64_to(230.0 * tone) | (f64_to(168.0 * tone) << 8) | (f64_to(104.0 * tone) << 16) | (a << 24);
+            store32(im.pixels + 4 * (y * n + x), c);
+        }
+    }
+    return HADA_ERR_NONE;
+}
+
+# Fills a new image of n by n texels with slanted stripes, each with a change of color of its own: red to yellow across
+# one, blue to white across the other. One pair of colors for a block can't show that, two can. `clear` 1 lets the
+# second stripe fade out.
+fn stripes(im: *HadaImage, n, clear): i64 {
+    var bad = hada_image_new(im, n, n);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    for (var y = 0; y < n; y = y + 1) {
+        for (var x = 0; x < n; x = x + 1) {
+            var at = (3 * x + 2 * y) % 42;
+            var c = 220 | ((40 + 8 * at) << 8) | (30 << 16) | (255 << 24);
+            if (at >= 21) {
+                var t = 8 * (at - 21);
+                c = (40 + t) | ((60 + t) << 8) | (230 << 16) | ((255 - clear * t) << 24);
+            }
+            store32(im.pixels + 4 * (y * n + x), c);
+        }
+    }
+    return HADA_ERR_NONE;
+}

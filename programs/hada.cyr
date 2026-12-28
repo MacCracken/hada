@@ -1,0 +1,203 @@
+# hada.cyr — the command.
+#
+#   hada convert IN OUT.ktx2 --kind color [--effort draft|normal|best] [--format bc1|bc3|bc7] [--jobs N]
+#
+# IN is a PNG, JPEG, BMP or GIF. --kind says what the image is, and is never guessed (ADR 0008). --effort is normal
+# unless told otherwise. --format takes another format than the one that suits the kind and the effort. --jobs is how
+# many processes share the work: as many as there are processors, up to 8, unless told otherwise.
+#
+# The exit code is 0, 1 when the image or the file failed, and 2 when the command line is wrong.
+
+include "src/lib.cyr"
+
+# Prints a text.
+fn say(s: cstring): i64 { return print(s, strlen(s)); }
+
+# Prints a number.
+fn say_int(n): i64 {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    return say(&t);
+}
+
+# Prints a text to the error output.
+fn warn(s: cstring): i64 { return eprint(s, strlen(s)); }
+
+# Tells how the command is used: the exit code for a wrong command line.
+fn usage(): i64 {
+    warn("usage: hada convert IN OUT.ktx2 --kind color [--effort draft|normal|best]\n");
+    warn("                    [--format bc1|bc3|bc7] [--jobs N]\n");
+    return 2;
+}
+
+# What went wrong with `path`: the exit code.
+fn failed(path: cstring, code): i64 {
+    warn("hada: ");
+    warn(path);
+    warn(": ");
+    warn(hada_error_text(code));
+    warn("\n");
+    return 1;
+}
+
+# The number of `word` among the texts at `names` (`n` of them, from 1), or 0.
+fn which(word: cstring, names: *i64, n): i64 {
+    for (var i = 0; i < n; i = i + 1) { if (streq(word, names[i]) == 1) { return i + 1; } }
+    return 0;
+}
+
+# The whole number that `s` is, from 1 to `most`, or 0.
+fn number(s, most): i64 {
+    var n = 0;
+    if (load8(s) == 0) { return 0; }
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c < 48 || c > 57) { return 0; }
+        n = 10 * n + c - 48;
+        if (n > most) { return 0; }
+    }
+    return n;
+}
+
+# How many processors Linux has at work, from its list such as "0-15" or "0-3,8-11"; 1 where that can't be read.
+fn processors(): i64 {
+    var t: u8[256];
+    var n = file_read_all("/sys/devices/system/cpu/online", &t, 255);
+    if (n <= 0) { return 1; }
+    var sum = 0;
+    var from = -1;
+    var here = -1;
+    for (var i = 0; i <= n; i = i + 1) {
+        var c = 0;
+        if (i < n) { c = load8(&t + i); }
+        if (c >= 48 && c <= 57) {
+            if (here < 0) { here = 0; }
+            here = 10 * here + c - 48;
+        } elif (c == 45) {                           # -
+            from = here;
+            here = -1;
+        } elif (here >= 0) {
+            if (from < 0) { from = here; }
+            sum = sum + here - from + 1;
+            from = -1;
+            here = -1;
+        }
+    }
+    if (sum < 1) { return 1; }
+    return sum;
+}
+
+# What the command line asks for. `format` is 0 when it is left to the kind.
+struct Order { from; to; kind; effort; format; jobs; }
+
+# Reads the words after "convert" into `o`: 1, or 0 when they make no sense.
+fn understand(o: *Order): i64 {
+    var kinds: i64[1];
+    var efforts: i64[3];
+    var formats: i64[5];
+    kinds[0] = "color";
+    efforts[0] = "draft";
+    efforts[1] = "normal";
+    efforts[2] = "best";
+    formats[0] = "bc1";
+    formats[1] = "bc3";
+    formats[2] = "";                                 # bc4 and bc5 hold no colors
+    formats[3] = "";
+    formats[4] = "bc7";
+    memset(o, 0, sizeof(Order));
+    o.effort = HADA_NORMAL;
+    o.jobs = processors();
+    if (o.jobs > 8) { o.jobs = 8; }
+    var i = 2;
+    while (i < argc()) {
+        var word = argv(i);
+        if (load8(word) != 45) {
+            if (o.from == 0) { o.from = word; }
+            elif (o.to == 0) { o.to = word; }
+            else { return 0; }
+            i = i + 1;
+            continue;
+        }
+        if (i + 1 >= argc()) { return 0; }
+        var value = argv(i + 1);
+        var ok = 0;
+        if (load8(value) != 0) {
+            if (streq(word, "--kind") == 1) { o.kind = which(value, &kinds, 1); ok = o.kind; }
+            if (streq(word, "--effort") == 1) { o.effort = which(value, &efforts, 3); ok = o.effort; }
+            if (streq(word, "--format") == 1) { o.format = which(value, &formats, 5); ok = o.format; }
+            if (streq(word, "--jobs") == 1) { o.jobs = number(value, HADA_MAX_PROCESSES); ok = o.jobs; }
+        }
+        if (ok == 0) { return 0; }
+        i = i + 2;
+    }
+    var n = 0;
+    if (o.to != 0) { n = strlen(o.to); }
+    if (n < 6) { return 0; }
+    return streq(o.to + n - 5, ".ktx2") == 1 && o.kind != 0;
+}
+
+# The name of a format.
+fn format_name(format): cstring {
+    if (format == HADA_BC1) { return "BC1"; }
+    if (format == HADA_BC3) { return "BC3"; }
+    if (format == HADA_BC4) { return "BC4"; }
+    if (format == HADA_BC5) { return "BC5"; }
+    return "BC7";
+}
+
+# Does what `o` asks for: the exit code.
+fn convert(o: *Order): i64 {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_bytes_init(&out);
+    var at = o.from;
+    var bad = hada_read(&im, o.from, 0);
+    if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(&im, o.kind, &m); }
+    var how: HadaOptions;
+    if (bad == HADA_ERR_NONE) {
+        hada_options(&how, &m, o.effort);
+        if (o.format != 0) { how.format = o.format; }
+        how.processes = o.jobs;
+        bad = hada_ktx2(&m, &how, &out);
+    }
+    if (bad == HADA_ERR_NONE) {
+        at = o.to;
+        bad = hada_save(&out, o.to);
+    }
+    if (bad == HADA_ERR_NONE) {
+        say(o.to);
+        say(": ");
+        say_int(im.width);
+        say(" x ");
+        say_int(im.height);
+        say(", ");
+        say_int(m.count);
+        say(" levels, ");
+        say(format_name(how.format));
+        say(", ");
+        say_int(out.size);
+        println(" bytes");
+    }
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    if (bad != HADA_ERR_NONE) { return failed(at, bad); }
+    return 0;
+}
+
+# Runs the command: the exit code.
+fn main(): i64 {
+    alloc_init();
+    args_init();
+    var o: Order;
+    if (argc() < 2) { return usage(); }
+    if (streq(argv(1), "convert") == 0) { return usage(); }
+    if (understand(&o) == 0) { return usage(); }
+    return convert(&o);
+}
+
+var r = main();
+sys_exit_group(r);

@@ -8,14 +8,17 @@ bash scripts/gates.sh elf fuzz       # some parts of it
 cyrius bench tests                   # how long things take
 ```
 
-The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine). At home a missing target is skipped by name; in CI it is a failure.
+The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), checks the files with Khronos's `ktx` ($KTX or on the PATH), and draws them
+with a checkout of mabda beside this repository. At home a missing target is skipped by name; in CI it is a failure.
 
 ## Layout
 
+- `programs/hada.cyr` — the command
 - `src/` — the library. `src/lib.cyr` includes its modules in the order of `[lib]` in `cyrius.cyml`
 - `tests/*.tcyr` — the suites, `tests/common.cyr` what they share. Begin a suite with `begin()` and end it with `done()`
 - `tests/images/` — the images they read, and the script that wrote them
-- `tests/chain.cyr` — writes mipmaps whose bytes have to be the same on every target; `tests/golden/` has their digest
+- `tests/chain.cyr`, `tests/files.cyr` — write mipmaps and files whose bytes have to be the same on every target; `tests/golden/` has their digests
+- `tests/gpu/load.cyr` — draws the files on a graphics card; `scripts/build-load.sh` builds it
 - `scripts/probes/` — the program that answered M0's questions. It has a manifest of its own and is no part of the library
 - `dist/hada.cyr` — the library in one file, made by `cyrius distlib`
 

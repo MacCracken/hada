@@ -4,7 +4,7 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh elf fuzz         # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, fuzz and load. It needs qemu-aarch64 and wine for the
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, fuzz and load. It needs qemu-aarch64 and wine for the
 # other targets, Khronos's ktx, on the PATH or in $KTX, and for `load` what scripts/build-load.sh names, and a graphics
 # card or Mesa's software driver. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a
 # failure.
@@ -103,7 +103,45 @@ part_bytes() { # one target after the other: they write the same files
     echo "Khronos's validator: no errors, no warnings"
 }
 
-# The same files on a graphics card, and once broken on purpose: it has to notice the five that are large enough.
+# The command: what it writes, on Linux and Windows, and what it says to a wrong command line.
+part_command() {
+    local hada=$OUT/hada d=$OUT/command i
+    rm -rf "$d"
+    mkdir -p "$d"
+    cyrius build programs/hada.cyr "$hada" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada"; }
+    "$hada" convert tests/images/ramp.png "$d/one.ktx2" --kind color --jobs 1 > "$d/told" || bad "converting an image"
+    # 13 blocks of 16 bytes behind 272 bytes: header 80, five levels 120, descriptor 44, key 28.
+    [ "$(cat "$d/told")" = "$d/one.ktx2: 16 x 8, 5 levels, BC7, 480 bytes" ] || { cat "$d/told"; bad "what it says"; }
+    for i in "--jobs 8" "--effort normal" "--format bc7"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$hada" convert tests/images/ramp.png "$d/other.ktx2" --kind color $i > /dev/null || bad "converting with $i"
+        cmp "$d/one.ktx2" "$d/other.ktx2" || bad "other bytes with $i"
+    done
+    "$hada" convert tests/images/plain.jpg "$d/draft.ktx2" --effort draft --kind color | grep -q ' BC1, ' || bad "a draft"
+    rm -f "$d/none.ktx2"
+    for i in nothing.png tests/images/huge.png tests/images/make.py "tests/images/ramp.png --format bc1"; do
+        # shellcheck disable=SC2086 # an image, and perhaps options
+        "$hada" convert ${i%% *} "$d/none.ktx2" --kind color ${i#"${i%% *}"} > /dev/null 2>&1
+        [ $? -eq 1 ] && [ ! -e "$d/none.ktx2" ] || bad "an image that can't be converted: $i"
+    done
+    for i in "" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.png --kind color" \
+        "convert a.png b.ktx2 --kind colour" "convert a.png b.ktx2 --kind color --jobs 0" "convert a.png b.ktx2 --kind" \
+        "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
+        "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$hada" $i > /dev/null 2>&1
+        [ $? -eq 2 ] || bad "a wrong command line: $i"
+    done
+    echo "the command converts, refuses and explains"
+    if ! have wine; then skip wine; return; fi
+    wine_ready command
+    cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }
+    wine "$hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
+    cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
+    echo "the same bytes from hada.exe"
+}
+
+# The same files on a graphics card, and once broken on purpose: it has to notice the seven that are large enough.
 part_load() {
     local r
     if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip "mabda with wgpu-native"; return; fi
@@ -113,8 +151,8 @@ part_load() {
     [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
     [ $r -eq 0 ] || { cat "$OUT/load.told"; tail -5 "$OUT/load.err"; bad "loading the files"; }
     ./build/hada-load broken > "$OUT/broken.told" 2> /dev/null
-    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 5 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
-    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 5 that lie about sRGB noticed"
+    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 7 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
+    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 7 that lie about sRGB noticed"
 }
 
 part_fuzz() {
@@ -129,7 +167,7 @@ if [ "${1:-}" = golden ]; then
 fi
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes fuzz load)
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command fuzz load)
 cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do

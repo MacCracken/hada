@@ -6,6 +6,7 @@
 # Requires (compile-verified; the leaves of dist/hada.deps):
 include "lib/freelist.cyr"
 include "lib/ganita.cyr"
+include "lib/process.cyr"
 
 # --- error.cyr ---
 
@@ -23,7 +24,7 @@ enum HadaErrorCode {
     HADA_ERR_TOO_BIG = 5;            # beyond the limits that were set
     HADA_ERR_SIZE = 6;               # a side below 1, or an image without pixels
     HADA_ERR_KIND = 7;               # no such kind of image
-    HADA_ERR_NO_FORMAT = 8;          # no such block format
+    HADA_ERR_NO_FORMAT = 8;          # no such block format, effort or number of processes
     HADA_ERR_ALPHA = 9;              # a transparent image in a format without transparency
     HADA_ERR_WRITE = 10;             # the file can't be written
     HADA_ERR_SIDES = 11;             # a side of the image is no multiple of 4
@@ -40,7 +41,7 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_TOO_BIG) { return "the image is larger than allowed"; }
     if (code == HADA_ERR_SIZE) { return "the image has no pixels"; }
     if (code == HADA_ERR_KIND) { return "there is no such kind of image"; }
-    if (code == HADA_ERR_NO_FORMAT) { return "there is no such format"; }
+    if (code == HADA_ERR_NO_FORMAT) { return "there is no such format, effort or number of processes"; }
     if (code == HADA_ERR_ALPHA) { return "the format has no transparency, and the image does"; }
     if (code == HADA_ERR_WRITE) { return "the file can't be written"; }
     if (code == HADA_ERR_SIDES) { return "the image's width and height have to be multiples of 4"; }
@@ -515,6 +516,66 @@ fn hada_mipmaps(im: *HadaImage, kind, m: *HadaMipmaps): i64 {
     return HADA_ERR_NONE;
 }
 
+# --- bc7.cyr ---
+
+# bc7.cyr — BC7 at less than full effort. mabda's own way tries every mode of a block, which takes seconds for a small
+# image. Most of the quality comes from few of them.
+#
+# This reaches into mabda 4.5.4 (_bc7_cand and its neighbours), as its public call has no effort to choose. ADR 0004 has
+# the measurements, and the plan the request to mabda (T1). The version is pinned, and tests/effort.tcyr would notice a
+# change.
+
+# A block that is this far off, as the sum of the squares over its texels, is worth another try: a mean square of 4.
+const _HADA_BC7_OFF = 192;
+
+# Compresses the 16 texels at `px` (4 words each: red, green, blue, alpha) into the 16 bytes at `out`. `valid` has a bit
+# for each texel that lies in the image. `draft` 1 takes mode 6 alone: one pair of colors for the whole block.
+fn _hada_bc7_block(px, valid, draft, out): i64 {
+    _bc7_best = 1 << 62;
+    _bc7_cand(px, 6, 0, 0, 0, valid, out);
+    if (draft == 1 || _bc7_best == 0) { return 0; }
+    # Modes 5 and 4 give one channel a scale of its own.
+    _bc7_cand(px, 5, 0, 0, 0, valid, out);
+    _bc7_cand(px, 4, 0, 0, 0, valid, out);
+    if (_bc7_best <= _HADA_BC7_OFF) { return 0; }
+    # Two pairs of colors, each for a part of the block: mode 1 for opaque blocks, mode 7 for others.
+    var channels = 3;
+    var mode = 1;
+    for (var t = 0; t < 16; t = t + 1) {
+        if (load64(px + (4 * t + 3) * 8) != 255) {
+            channels = 4;
+            mode = 7;
+        }
+    }
+    var errors: i64[64];
+    var parts: i64[2];
+    _bc7_part_errs(px, 2, channels, valid, &errors);
+    _bc7_top_parts(&errors, 64, 2, &parts);
+    _bc7_cand(px, mode, parts[0], 0, 0, valid, out);
+    _bc7_cand(px, mode, parts[1], 0, 0, valid, out);
+    return 0;
+}
+
+# Compresses one row of blocks: `h` rows of `w` texels at `from`, at most 4, into `out`. Texels outside the image repeat
+# its last ones, and have no say in what is chosen.
+fn _hada_bc7_row(from, w, h, draft, out): i64 {
+    var px: i64[64];
+    for (var x = 0; x < w; x = x + 4) {
+        var valid = 0;
+        for (var t = 0; t < 16; t = t + 1) {
+            var tx = x + (t & 3);
+            var ty = t >> 2;
+            if (tx < w && ty < h) { valid = valid | (1 << t); }
+            if (tx >= w) { tx = w - 1; }
+            if (ty >= h) { ty = h - 1; }
+            var p = from + 4 * (ty * w + tx);
+            for (var c = 0; c < 4; c = c + 1) { px[4 * t + c] = load8(p + c); }
+        }
+        _hada_bc7_block(&px, valid, draft, out + 4 * x);
+    }
+    return 0;
+}
+
 # --- blocks.cyr ---
 
 # blocks.cyr — the formats a graphics card reads directly: blocks of 4 by 4 texels in 8 or 16 bytes each.
@@ -587,15 +648,104 @@ fn _hada_part_holds(format, k, srgb): i64 {
     return 0;
 }
 
-# Compresses the level `l` into the hada_blocks_size bytes at `out`: an error code.
-fn hada_compress(l: *HadaLevel, format, out): i64 {
-    if (_hada_is_format(format) == 0) { return HADA_ERR_NO_FORMAT; }
-    var bytes = 4 * l.width * l.height;
-    var need = hada_blocks_size(format, l.width, l.height);
-    var made = mabda_bc_encode(_hada_mabda(format), l.pixels, bytes, l.width, l.height, 4 * l.width, out, need);
+# How much work to put in. HADA_DRAFT: seen at once, for trying out. HADA_NORMAL: nearly all of the quality. HADA_BEST:
+# every way there is, for the last build. Only BC7 knows the difference; a draft takes another format in its place.
+enum HadaEffort {
+    HADA_DRAFT = 1;
+    HADA_NORMAL = 2;
+    HADA_BEST = 3;
+}
+
+# How a chain is to be compressed: the format, the effort, and how many processes share the work, 1 being none but this.
+struct HadaOptions { format; effort; processes; }
+
+# Fills `o` with what suits the chain `m` at `effort`, in this process alone.
+fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
+    o.format = HADA_BC7;
+    if (effort == HADA_DRAFT) {
+        o.format = HADA_BC3;
+        if (m.opaque == 1) { o.format = HADA_BC1; }
+    }
+    o.effort = effort;
+    o.processes = 1;
+    return 0;
+}
+
+# Compresses row `row` of the blocks of level `l` into `out`: an error code. Blocks don't depend on each other, so the
+# rows can be made in any order, and anywhere.
+fn _hada_block_row(l: *HadaLevel, o: *HadaOptions, row, out): i64 {
+    var from = l.pixels + 16 * row * l.width;
+    var h = l.height - 4 * row;
+    if (h > 4) { h = 4; }
+    if (o.format == HADA_BC7 && o.effort != HADA_BEST) {
+        if (_bc7_init() != 0) { return HADA_ERR_MEMORY; }
+        _hada_bc7_row(from, l.width, h, o.effort == HADA_DRAFT, out);
+        return HADA_ERR_NONE;
+    }
+    var need = hada_blocks_size(o.format, l.width, h);
+    var made = mabda_bc_encode(_hada_mabda(o.format), from, 4 * l.width * h, l.width, h, 4 * l.width, out, need);
     if (made == need) { return HADA_ERR_NONE; }
     if (made == -GPU_ERR_OUT_OF_MEMORY) { return HADA_ERR_MEMORY; }
     return HADA_ERR_SIZE;
+}
+
+# Compresses every level of `m` into its place, the words at `places`, counted from `file`. With `of` above 1 only every
+# `of`-th row of blocks, beginning with number `mine`. An error code.
+fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of): i64 {
+    var turn = 0;
+    for (var k = 0; k < m.count; k = k + 1) {
+        var l: *HadaLevel = hada_level(m, k);
+        var bytes = hada_blocks_size(o.format, l.width, 1);
+        for (var row = 0; 4 * row < l.height; row = row + 1) {
+            if (turn % of == mine) {
+                var bad = _hada_block_row(l, o, row, file + places[k] + row * bytes);
+                if (bad != HADA_ERR_NONE) { return bad; }
+            }
+            turn = turn + 1;
+        }
+    }
+    return HADA_ERR_NONE;
+}
+
+# --- share.cyr ---
+
+# share.cyr — several processes that compress one image. mabda keeps its state in globals, so threads would spoil each
+# other's blocks (docs/architecture/002). Processes don't share those.
+#
+# Each child takes every n-th row of blocks and writes it into memory that it shares with this process. Which process
+# made a row can't be seen in the result. Where there are no such processes, as on Windows, this one does all of it.
+
+const HADA_MAX_PROCESSES = 64;
+
+# Compresses the chain into the `size` bytes at `file`, whose levels begin at `places`, with o.processes at work. An
+# error code.
+fn _hada_share(m: *HadaMipmaps, o: *HadaOptions, file, size, places: *i64): i64 {
+    var n = o.processes;
+    if (n < 2) { return _hada_block_rows(m, o, file, places, 0, 1); }
+    var common = cyr_mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (common <= 0) { return _hada_block_rows(m, o, file, places, 0, 1); }
+    var children: i64[HADA_MAX_PROCESSES];
+    for (var i = 1; i < n; i = i + 1) {
+        var pid = sys_fork();
+        if (pid == 0) {
+            sys_exit_group(_hada_block_rows(m, o, common, places, i, n));
+        }
+        children[i] = pid;                           # below 0 when there is no child
+    }
+    var bad = _hada_block_rows(m, o, common, places, 0, n);
+    for (var i = 1; i < n; i = i + 1) {
+        var code = -1;
+        if (children[i] > 0) {
+            var failed, status = wait_pid(children[i]);
+            if (failed == 0) { code = status; }
+        }
+        # Rows that a child didn't make, because there was none or it was stopped, are made here.
+        if (code != 0 && bad == HADA_ERR_NONE) { bad = _hada_block_rows(m, o, common, places, i, n); }
+    }
+    var start = places[m.count - 1];                 # the smallest level is the first in the file
+    if (bad == HADA_ERR_NONE) { memcpy(file + start, common + start, size - start); }
+    cyr_munmap(common, size);
+    return bad;
 }
 
 # --- ktx2.cyr ---
@@ -669,51 +819,54 @@ fn _hada_ktx2_head(at, m: *HadaMipmaps, format, srgb, dfd, dfd_size, keys, keys_
     return 0;
 }
 
-# Writes the chain `m` in `format` into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
+# Writes the chain `m` as `o` says into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
 # sides have to be multiples of 4: no program that draws through WebGPU, as mabda does, can load another. An error code.
-fn hada_ktx2(m: *HadaMipmaps, format, out: *HadaBytes): i64 {
+fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
+    var format = o.format;
     if (_hada_is_format(format) == 0) { return HADA_ERR_NO_FORMAT; }
+    if (o.effort < HADA_DRAFT || o.effort > HADA_BEST) { return HADA_ERR_NO_FORMAT; }
+    if (o.processes < 1 || o.processes > HADA_MAX_PROCESSES) { return HADA_ERR_NO_FORMAT; }
     if (m.count < 1) { return HADA_ERR_SIZE; }
     if (format == HADA_BC1 && m.opaque == 0) { return HADA_ERR_ALPHA; }
     var whole: *HadaLevel = hada_level(m, 0);
     if (((whole.width | whole.height) & 3) != 0) { return HADA_ERR_SIDES; }
     var srgb = m.kind == HADA_COLOR && format != HADA_BC4 && format != HADA_BC5;
-    var writer = "KTXwriter";
-    var name = "hada";
-    var pair = strlen(writer) + strlen(name) + 2;
+    # Who wrote it, and with how much effort: files of a draft are easily told from others.
+    var pair = "KTXwriter\0hada, normal\0";
+    if (o.effort == HADA_DRAFT) { pair = "KTXwriter\0hada, draft\0"; }
+    if (o.effort == HADA_BEST) { pair = "KTXwriter\0hada, best\0"; }
+    var pair_size = 10 + strlen(pair + 10) + 1;
     var dfd = _HADA_KTX2_LEVELS + 24 * m.count;
     var dfd_size = 28 + _HADA_KTX2_PART * _hada_parts(format);
     var keys = dfd + dfd_size;
-    var keys_size = 4 + ((pair + 3) & ~3);
-    # Each level begins at a multiple of the block's size, right behind the one before.
+    var keys_size = 4 + ((pair_size + 3) & ~3);
+    # Each level begins at a multiple of the block's size, right behind the one before; the smallest is the first.
     var block = hada_block_bytes(format);
     var start = (keys + keys_size + block - 1) / block * block;
+    var places: i64[32];
     var size = start;
-    for (var k = 0; k < m.count; k = k + 1) {
+    for (var k = m.count - 1; k >= 0; k = k - 1) {
         var l: *HadaLevel = hada_level(m, k);
+        places[k] = size;
         size = size + hada_blocks_size(format, l.width, l.height);
     }
     var file = fl_alloc(size);
     if (file == 0) { return HADA_ERR_MEMORY; }
     memset(file, 0, start);
     _hada_ktx2_head(file, m, format, srgb, dfd, dfd_size, keys, keys_size);
-    store32(file + keys, pair);
-    memcpy(file + keys + 4, writer, strlen(writer) + 1);
-    memcpy(file + keys + 5 + strlen(writer), name, strlen(name) + 1);
-    var at = start;
-    for (var k = m.count - 1; k >= 0; k = k - 1) {
+    store32(file + keys, pair_size);
+    memcpy(file + keys + 4, pair, pair_size);
+    for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(m, k);
-        var bytes = hada_blocks_size(format, l.width, l.height);
-        var bad = hada_compress(l, format, file + at);
-        if (bad != HADA_ERR_NONE) {
-            fl_free(file);
-            return bad;
-        }
         var place = file + _HADA_KTX2_LEVELS + 24 * k;
-        store64(place, at);
-        store64(place + 8, bytes);
-        store64(place + 16, bytes);
-        at = at + bytes;
+        store64(place, places[k]);
+        store64(place + 8, hada_blocks_size(format, l.width, l.height));
+        store64(place + 16, hada_blocks_size(format, l.width, l.height));
+    }
+    var bad = _hada_share(m, o, file, size, &places);
+    if (bad != HADA_ERR_NONE) {
+        fl_free(file);
+        return bad;
     }
     out.data = file;
     out.size = size;

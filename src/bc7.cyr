@@ -1,0 +1,57 @@
+# bc7.cyr — BC7 at less than full effort. mabda's own way tries every mode of a block, which takes seconds for a small
+# image. Most of the quality comes from few of them.
+#
+# This reaches into mabda 4.5.4 (_bc7_cand and its neighbours), as its public call has no effort to choose. ADR 0004 has
+# the measurements, and the plan the request to mabda (T1). The version is pinned, and tests/effort.tcyr would notice a
+# change.
+
+# A block that is this far off, as the sum of the squares over its texels, is worth another try: a mean square of 4.
+const _HADA_BC7_OFF = 192;
+
+# Compresses the 16 texels at `px` (4 words each: red, green, blue, alpha) into the 16 bytes at `out`. `valid` has a bit
+# for each texel that lies in the image. `draft` 1 takes mode 6 alone: one pair of colors for the whole block.
+fn _hada_bc7_block(px, valid, draft, out): i64 {
+    _bc7_best = 1 << 62;
+    _bc7_cand(px, 6, 0, 0, 0, valid, out);
+    if (draft == 1 || _bc7_best == 0) { return 0; }
+    # Modes 5 and 4 give one channel a scale of its own.
+    _bc7_cand(px, 5, 0, 0, 0, valid, out);
+    _bc7_cand(px, 4, 0, 0, 0, valid, out);
+    if (_bc7_best <= _HADA_BC7_OFF) { return 0; }
+    # Two pairs of colors, each for a part of the block: mode 1 for opaque blocks, mode 7 for others.
+    var channels = 3;
+    var mode = 1;
+    for (var t = 0; t < 16; t = t + 1) {
+        if (load64(px + (4 * t + 3) * 8) != 255) {
+            channels = 4;
+            mode = 7;
+        }
+    }
+    var errors: i64[64];
+    var parts: i64[2];
+    _bc7_part_errs(px, 2, channels, valid, &errors);
+    _bc7_top_parts(&errors, 64, 2, &parts);
+    _bc7_cand(px, mode, parts[0], 0, 0, valid, out);
+    _bc7_cand(px, mode, parts[1], 0, 0, valid, out);
+    return 0;
+}
+
+# Compresses one row of blocks: `h` rows of `w` texels at `from`, at most 4, into `out`. Texels outside the image repeat
+# its last ones, and have no say in what is chosen.
+fn _hada_bc7_row(from, w, h, draft, out): i64 {
+    var px: i64[64];
+    for (var x = 0; x < w; x = x + 4) {
+        var valid = 0;
+        for (var t = 0; t < 16; t = t + 1) {
+            var tx = x + (t & 3);
+            var ty = t >> 2;
+            if (tx < w && ty < h) { valid = valid | (1 << t); }
+            if (tx >= w) { tx = w - 1; }
+            if (ty >= h) { ty = h - 1; }
+            var p = from + 4 * (ty * w + tx);
+            for (var c = 0; c < 4; c = c + 1) { px[4 * t + c] = load8(p + c); }
+        }
+        _hada_bc7_block(&px, valid, draft, out + 4 * x);
+    }
+    return 0;
+}

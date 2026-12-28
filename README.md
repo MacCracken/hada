@@ -3,13 +3,29 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: just begun.** As a library it turns a color image into a KTX2 file with every mipmap (phases 1.1 and 1.2). The command comes next
+> **Status: just begun.** Color images work, from the command and as a library (M1). Normal maps and other kinds come next
 > ([roadmap](docs/development/roadmap.md)).
 
-## What it will do
+## The command
 
 ```sh
-hada convert oak.png oak.ktx2 --kind color        # mipmaps, BC7, one file
+cyrius build                                      # build/hada
+build/hada convert oak.png oak.ktx2 --kind color  # every mipmap, BC7, one file
+```
+
+| Option | Does |
+|---|---|
+| `--kind color` | says what the image is. It is never guessed. The other kinds are to come |
+| `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
+| `--format bc1`, `bc3` or `bc7` | another format than the one that suits the kind and the effort |
+| `--jobs 4` | how many processes share the work: up to 8 by itself. The file is the same with any number |
+
+It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the
+file. The exit code is 0, 1 when the image or the file failed, and 2 when the command line is wrong.
+
+## What it will do besides
+
+```sh
 hada convert bumps.png bumps.ktx2 --kind normal --from height
 hada check textures/                              # wrong sizes, wrong kinds, seams
 ```
@@ -20,21 +36,25 @@ never treated as a color.
 Textures can also be computed, by small programs with parameters. They sit beside the models of [katachi](https://github.com/MacCracken/katachi) (形,
 form), whose stool is to be the first thing made of oak.
 
-## What works today
+## As a library
 
 ```cyrius
 var im: HadaImage;
 var m: HadaMipmaps;
+var file: HadaBytes;
 hada_image_init(&im);
 hada_mipmaps_init(&m);
-if (hada_read(&im, "oak.png", 0) == HADA_ERR_NONE) {           # 0: the usual limits on size and memory
-    if (hada_mipmaps(&im, HADA_COLOR, &m) == HADA_ERR_NONE) {
-        var file: HadaBytes;
-        hada_bytes_init(&file);
-        if (hada_ktx2(&m, HADA_BC7, &file) == HADA_ERR_NONE) { hada_save(&file, "oak.ktx2"); }
-        hada_bytes_drop(&file);
-    }
+hada_bytes_init(&file);
+var bad = hada_read(&im, "oak.png", 0);                         # 0: the usual limits on size and memory
+if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(&im, HADA_COLOR, &m); }
+if (bad == HADA_ERR_NONE) {
+    var o: HadaOptions;
+    hada_options(&o, &m, HADA_NORMAL);
+    bad = hada_ktx2(&m, &o, &file);
 }
+if (bad == HADA_ERR_NONE) { bad = hada_save(&file, "oak.ktx2"); }
+if (bad != HADA_ERR_NONE) { println(hada_error_text(bad)); }
+hada_bytes_drop(&file);
 hada_mipmaps_drop(&m);
 hada_image_drop(&im);
 ```

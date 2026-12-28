@@ -68,13 +68,61 @@ fn _hada_part_holds(format, k, srgb): i64 {
     return 0;
 }
 
-# Compresses the level `l` into the hada_blocks_size bytes at `out`: an error code.
-fn hada_compress(l: *HadaLevel, format, out): i64 {
-    if (_hada_is_format(format) == 0) { return HADA_ERR_NO_FORMAT; }
-    var bytes = 4 * l.width * l.height;
-    var need = hada_blocks_size(format, l.width, l.height);
-    var made = mabda_bc_encode(_hada_mabda(format), l.pixels, bytes, l.width, l.height, 4 * l.width, out, need);
+# How much work to put in. HADA_DRAFT: seen at once, for trying out. HADA_NORMAL: nearly all of the quality. HADA_BEST:
+# every way there is, for the last build. Only BC7 knows the difference; a draft takes another format in its place.
+enum HadaEffort {
+    HADA_DRAFT = 1;
+    HADA_NORMAL = 2;
+    HADA_BEST = 3;
+}
+
+# How a chain is to be compressed: the format, the effort, and how many processes share the work, 1 being none but this.
+struct HadaOptions { format; effort; processes; }
+
+# Fills `o` with what suits the chain `m` at `effort`, in this process alone.
+fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
+    o.format = HADA_BC7;
+    if (effort == HADA_DRAFT) {
+        o.format = HADA_BC3;
+        if (m.opaque == 1) { o.format = HADA_BC1; }
+    }
+    o.effort = effort;
+    o.processes = 1;
+    return 0;
+}
+
+# Compresses row `row` of the blocks of level `l` into `out`: an error code. Blocks don't depend on each other, so the
+# rows can be made in any order, and anywhere.
+fn _hada_block_row(l: *HadaLevel, o: *HadaOptions, row, out): i64 {
+    var from = l.pixels + 16 * row * l.width;
+    var h = l.height - 4 * row;
+    if (h > 4) { h = 4; }
+    if (o.format == HADA_BC7 && o.effort != HADA_BEST) {
+        if (_bc7_init() != 0) { return HADA_ERR_MEMORY; }
+        _hada_bc7_row(from, l.width, h, o.effort == HADA_DRAFT, out);
+        return HADA_ERR_NONE;
+    }
+    var need = hada_blocks_size(o.format, l.width, h);
+    var made = mabda_bc_encode(_hada_mabda(o.format), from, 4 * l.width * h, l.width, h, 4 * l.width, out, need);
     if (made == need) { return HADA_ERR_NONE; }
     if (made == -GPU_ERR_OUT_OF_MEMORY) { return HADA_ERR_MEMORY; }
     return HADA_ERR_SIZE;
+}
+
+# Compresses every level of `m` into its place, the words at `places`, counted from `file`. With `of` above 1 only every
+# `of`-th row of blocks, beginning with number `mine`. An error code.
+fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of): i64 {
+    var turn = 0;
+    for (var k = 0; k < m.count; k = k + 1) {
+        var l: *HadaLevel = hada_level(m, k);
+        var bytes = hada_blocks_size(o.format, l.width, 1);
+        for (var row = 0; 4 * row < l.height; row = row + 1) {
+            if (turn % of == mine) {
+                var bad = _hada_block_row(l, o, row, file + places[k] + row * bytes);
+                if (bad != HADA_ERR_NONE) { return bad; }
+            }
+            turn = turn + 1;
+        }
+    }
+    return HADA_ERR_NONE;
 }

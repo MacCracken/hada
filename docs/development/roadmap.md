@@ -23,7 +23,7 @@ The kiran port keeps priority over all of this.
       gate on three targets came with it.
 - [x] **1.2 KTX2** (2026-12-28). The writer, with every BC format that mabda has. Each file accepted by `ktx validate`, and drawn by a graphics
       card as it went in.
-- [ ] **1.3 `hada convert`**, the three efforts, several processes. Quality limits in dB join the gate.
+- [x] **1.3 `hada convert`** (2026-12-28), the three efforts, several processes, and limits in dB in the gate.
 - [ ] **2.1 Kinds.** Color, normal, roughness with metalness, height, one channel; BC4 and BC5.
 - [ ] **2.2 Normal maps from heights**, and several maps packed into one.
 - [ ] **2.3 `hada check`**: wrong sizes, images that look like another kind, seams where a texture should repeat.

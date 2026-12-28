@@ -37,7 +37,7 @@ Project was scaffolded with `cyrius init` (greenfield) or `cyrius port` (Rust â†
 
 ```sh
 cyrius deps                          # resolve sibling deps
-cyrius build programs/smoke.cyr build/hada-smoke
+cyrius build programs/hada.cyr build/hada
 cyrius test                          # run [test] files + tests/*.tcyr
 ```
 

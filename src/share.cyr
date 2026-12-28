@@ -1,0 +1,38 @@
+# share.cyr — several processes that compress one image. mabda keeps its state in globals, so threads would spoil each
+# other's blocks (docs/architecture/002). Processes don't share those.
+#
+# Each child takes every n-th row of blocks and writes it into memory that it shares with this process. Which process
+# made a row can't be seen in the result. Where there are no such processes, as on Windows, this one does all of it.
+
+const HADA_MAX_PROCESSES = 64;
+
+# Compresses the chain into the `size` bytes at `file`, whose levels begin at `places`, with o.processes at work. An
+# error code.
+fn _hada_share(m: *HadaMipmaps, o: *HadaOptions, file, size, places: *i64): i64 {
+    var n = o.processes;
+    if (n < 2) { return _hada_block_rows(m, o, file, places, 0, 1); }
+    var common = cyr_mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (common <= 0) { return _hada_block_rows(m, o, file, places, 0, 1); }
+    var children: i64[HADA_MAX_PROCESSES];
+    for (var i = 1; i < n; i = i + 1) {
+        var pid = sys_fork();
+        if (pid == 0) {
+            sys_exit_group(_hada_block_rows(m, o, common, places, i, n));
+        }
+        children[i] = pid;                           # below 0 when there is no child
+    }
+    var bad = _hada_block_rows(m, o, common, places, 0, n);
+    for (var i = 1; i < n; i = i + 1) {
+        var code = -1;
+        if (children[i] > 0) {
+            var failed, status = wait_pid(children[i]);
+            if (failed == 0) { code = status; }
+        }
+        # Rows that a child didn't make, because there was none or it was stopped, are made here.
+        if (code != 0 && bad == HADA_ERR_NONE) { bad = _hada_block_rows(m, o, common, places, i, n); }
+    }
+    var start = places[m.count - 1];                 # the smallest level is the first in the file
+    if (bad == HADA_ERR_NONE) { memcpy(file + start, common + start, size - start); }
+    cyr_munmap(common, size);
+    return bad;
+}

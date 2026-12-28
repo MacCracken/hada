@@ -52,7 +52,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p build
-          cyrius build programs/smoke.cyr build/${{ github.event.repository.name }}-smoke
+          cyrius build programs/hada.cyr build/hada
 
       - name: Extract changelog
         # Pull the tagged section out of CHANGELOG.md for the release body.

@@ -8,8 +8,8 @@ language = "cyrius"
 cyrius = "6.7.24"
 
 [build]
-entry = "programs/smoke.cyr"
-output = "build/hada-smoke"
+entry = "programs/hada.cyr"
+output = "build/hada"
 dce = true
 
 [lib]
@@ -18,13 +18,15 @@ modules = [
     "src/image.cyr",
     "src/light.cyr",
     "src/mipmap.cyr",
+    "src/bc7.cyr",
     "src/blocks.cyr",
+    "src/share.cyr",
     "src/ktx2.cyr",
 ]
 
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged",
-    "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text"]
+    "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process"]
 
 # chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
 [deps.chitra]

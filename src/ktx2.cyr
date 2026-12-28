@@ -67,51 +67,54 @@ fn _hada_ktx2_head(at, m: *HadaMipmaps, format, srgb, dfd, dfd_size, keys, keys_
     return 0;
 }
 
-# Writes the chain `m` in `format` into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
+# Writes the chain `m` as `o` says into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
 # sides have to be multiples of 4: no program that draws through WebGPU, as mabda does, can load another. An error code.
-fn hada_ktx2(m: *HadaMipmaps, format, out: *HadaBytes): i64 {
+fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
+    var format = o.format;
     if (_hada_is_format(format) == 0) { return HADA_ERR_NO_FORMAT; }
+    if (o.effort < HADA_DRAFT || o.effort > HADA_BEST) { return HADA_ERR_NO_FORMAT; }
+    if (o.processes < 1 || o.processes > HADA_MAX_PROCESSES) { return HADA_ERR_NO_FORMAT; }
     if (m.count < 1) { return HADA_ERR_SIZE; }
     if (format == HADA_BC1 && m.opaque == 0) { return HADA_ERR_ALPHA; }
     var whole: *HadaLevel = hada_level(m, 0);
     if (((whole.width | whole.height) & 3) != 0) { return HADA_ERR_SIDES; }
     var srgb = m.kind == HADA_COLOR && format != HADA_BC4 && format != HADA_BC5;
-    var writer = "KTXwriter";
-    var name = "hada";
-    var pair = strlen(writer) + strlen(name) + 2;
+    # Who wrote it, and with how much effort: files of a draft are easily told from others.
+    var pair = "KTXwriter\0hada, normal\0";
+    if (o.effort == HADA_DRAFT) { pair = "KTXwriter\0hada, draft\0"; }
+    if (o.effort == HADA_BEST) { pair = "KTXwriter\0hada, best\0"; }
+    var pair_size = 10 + strlen(pair + 10) + 1;
     var dfd = _HADA_KTX2_LEVELS + 24 * m.count;
     var dfd_size = 28 + _HADA_KTX2_PART * _hada_parts(format);
     var keys = dfd + dfd_size;
-    var keys_size = 4 + ((pair + 3) & ~3);
-    # Each level begins at a multiple of the block's size, right behind the one before.
+    var keys_size = 4 + ((pair_size + 3) & ~3);
+    # Each level begins at a multiple of the block's size, right behind the one before; the smallest is the first.
     var block = hada_block_bytes(format);
     var start = (keys + keys_size + block - 1) / block * block;
+    var places: i64[32];
     var size = start;
-    for (var k = 0; k < m.count; k = k + 1) {
+    for (var k = m.count - 1; k >= 0; k = k - 1) {
         var l: *HadaLevel = hada_level(m, k);
+        places[k] = size;
         size = size + hada_blocks_size(format, l.width, l.height);
     }
     var file = fl_alloc(size);
     if (file == 0) { return HADA_ERR_MEMORY; }
     memset(file, 0, start);
     _hada_ktx2_head(file, m, format, srgb, dfd, dfd_size, keys, keys_size);
-    store32(file + keys, pair);
-    memcpy(file + keys + 4, writer, strlen(writer) + 1);
-    memcpy(file + keys + 5 + strlen(writer), name, strlen(name) + 1);
-    var at = start;
-    for (var k = m.count - 1; k >= 0; k = k - 1) {
+    store32(file + keys, pair_size);
+    memcpy(file + keys + 4, pair, pair_size);
+    for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(m, k);
-        var bytes = hada_blocks_size(format, l.width, l.height);
-        var bad = hada_compress(l, format, file + at);
-        if (bad != HADA_ERR_NONE) {
-            fl_free(file);
-            return bad;
-        }
         var place = file + _HADA_KTX2_LEVELS + 24 * k;
-        store64(place, at);
-        store64(place + 8, bytes);
-        store64(place + 16, bytes);
-        at = at + bytes;
+        store64(place, places[k]);
+        store64(place + 8, hada_blocks_size(format, l.width, l.height));
+        store64(place + 16, hada_blocks_size(format, l.width, l.height));
+    }
+    var bad = _hada_share(m, o, file, size, &places);
+    if (bad != HADA_ERR_NONE) {
+        fl_free(file);
+        return bad;
     }
     out.data = file;
     out.size = size;

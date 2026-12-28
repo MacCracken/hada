@@ -1,30 +1,39 @@
 # 0004 — BC formats, at three levels of effort
 
 **Status**: Accepted
-**Date**: 2026-12-27
+**Date**: 2026-12-27, the efforts settled on 2026-12-28
 
 ## Context
 
-mabda compresses to BC1, BC3, BC4, BC5 and BC7 on the CPU. Its BC7 tries every mode and takes 10 to 12 seconds for 512 × 512 texels, minutes for a large
-texture. Measured at 256 × 256 on one core of a busy Ryzen 7 5800H:
+mabda compresses to BC1, BC3, BC4, BC5 and BC7 on the CPU. Its BC7 tries every mode of each block, about 26,000 texels a second on one core: ten seconds for
+512 × 512, minutes for a large texture. Where does the quality come from? Measured with 256 × 256 texels of three photos of the Kodak image suite and a
+screenshot of a game, on one core of a Ryzen 7 5800H:
 
-| BC7 | Time | Computed oak | Screenshot of a game | Noise |
-|---|---|---|---|---|
-| every mode | 4.0 to 4.8 s | 53.5 dB | 46.0 dB | 18.1 dB |
-| modes 6, 5, 4 and the two best partitions of mode 1 | 1.0 to 1.3 s | 52.8 dB | 45.4 dB | 16.7 dB |
-| mode 6 alone | 0.2 to 0.3 s | 52.7 dB | 40.3 dB | 14.0 dB |
+| | Time | kodim05 | kodim13 | kodim23 | Screenshot |
+|---|---|---|---|---|---|
+| BC7, every mode | 2.3 to 2.6 s | 41.3 dB | 41.9 dB | 45.8 dB | 45.9 dB |
+| Modes 6, 5 and 4, and mode 1 with its two best partitions **where a block is still off by a mean square of 4** | 0.35 to 0.53 s | 40.6 dB | 41.5 dB | 45.0 dB | 45.1 dB |
+| The same for every block | 0.76 to 0.79 s | 40.7 dB | 41.5 dB | 45.3 dB | 45.3 dB |
+| Mode 6 alone | 0.17 s | 37.7 dB | 40.6 dB | 42.7 dB | 40.3 dB |
+| BC1 | below 0.01 s | 31.5 dB | 32.0 dB | 37.7 dB | 36.7 dB |
 
 ## Decision
 
-BC7 for colors, BC5 for normals, BC4 for one channel. Three efforts: **draft** takes BC1 for colors, **normal** the few modes of BC7 that matter most, **best**
-all of them. Normal is the default. A large image is shared out over several processes.
+BC7 for colors, BC5 for normals, BC4 for one channel. Three efforts:
+
+- **draft** takes BC1 for colors, or BC3 with transparency
+- **normal**, the default, takes the second row of the table. Blocks with transparency take mode 7 in place of mode 1
+- **best** takes every mode
+
+A large image is shared out over several processes, which doesn't change its bytes. The file says which effort made it.
 
 ## Consequences
 
-- **Positive** — Four times faster than every mode, for half a decibel on the screenshot. Eight processes bring another factor of four to five.
-- **Negative** — The few modes are not in mabda's public calls. Until they are ([request T1](../development/plan.md#5-requests-to-other-projects)),
-  hada would have to use internal ones or stay with every mode.
-- **Neutral** — A texture made as a draft and one made as best are different files. The file says which.
+- **Positive** — Normal is five to seven times faster than best, and 0.4 to 0.8 dB behind it.
+- **Positive** — Eight processes write a photo of 768 × 512 with all its mipmaps in 0.7 s, or in 4.9 s at best effort.
+- **Negative** — The few modes are not in mabda's public calls. `src/bc7.cyr` reaches into mabda 4.5.4 until they are
+  ([request T1](../development/plan.md#5-requests-to-other-projects)). The version is pinned, and a suite holds the quality.
+- **Neutral** — A texture made as a draft and one made as best are different files.
 
 ## Alternatives considered
 

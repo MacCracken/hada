@@ -1,0 +1,120 @@
+# effort.tcyr — how good each effort is, in dB, and that the number of processes can't be seen in a file.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+
+const SIDE = 128;
+
+# In 1/100 dB: oak, colors and stripes, each opaque and then with transparency.
+var draft_limits: i64[6] = { 4090, 4050, 4880, 4820, 2570, 2570 };
+var normal_limits: i64[6] = { 5130, 4660, 5210, 5080, 3880, 3520 };
+var best_limits: i64[6] = { 5200, 4720, 5530, 5250, 4190, 3540 };
+
+# Makes image `which`: oak, soft colors with edges, or stripes; opaque, or the same with transparency.
+fn image(im: *HadaImage, which, clear): i64 {
+    hada_image_init(im);
+    if (which == 0) { return oak(im, SIDE, clear); }
+    if (which == 1) { return picture(im, SIDE, SIDE, clear); }
+    return stripes(im, SIDE, clear);
+}
+
+# How near the first level of the file comes to the image, over all four channels, in 1/100 dB (10 log 255² / mean
+# square).
+fn quality(im: *HadaImage, o: *HadaOptions): i64 {
+    var m: HadaMipmaps;
+    var out: HadaBytes;
+    hada_mipmaps_init(&m);
+    hada_bytes_init(&out);
+    hada_mipmaps(im, HADA_COLOR, &m);
+    if (hada_ktx2(&m, o, &out) != HADA_ERR_NONE) { hada_mipmaps_drop(&m); return 0; }
+    var n = SIDE * SIDE;
+    var back = fl_alloc(4 * n);
+    var blocks = out.data + load64(out.data + 80);
+    var code = mabda_bc_decode(_hada_mabda(o.format), blocks, load64(out.data + 88), SIDE, SIDE, back, 4 * n, 4 * SIDE);
+    var sum = apart(im.pixels, back, n, 4);
+    fl_free(back);
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&m);
+    if (code != 0) { return 0; }
+    if (sum == 0) { return 9999; }
+    var db: f64 = 1000.0 * ganita_f64_log10_cr(65025.0 * f64_from(4 * n) / f64_from(sum));
+    return f64_to(db);
+}
+
+# Checks the six images at one effort against its limits, in 1/100 dB, and shows what it found.
+fn limits(effort, limit: *i64, what: cstring) {
+    test_group(what);
+    for (var i = 0; i < 6; i = i + 1) {
+        var im: HadaImage;
+        image(&im, i / 2, i % 2);
+        var m: HadaMipmaps;
+        var o: HadaOptions;
+        hada_mipmaps_init(&m);
+        m.opaque = 1 - i % 2;
+        hada_options(&o, &m, effort);
+        var db = quality(&im, &o);
+        print("    ", 4);
+        fmt_int(db);
+        println(" / 100 dB");
+        assert(db >= limit[i], "oak, colors, stripes; opaque and not");
+        hada_image_drop(&im);
+    }
+    return 0;
+}
+
+# 1 when `processes` write the same file as one does.
+fn same(processes, effort): i64 {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var o: HadaOptions;
+    var one: HadaBytes;
+    var many: HadaBytes;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_bytes_init(&one);
+    hada_bytes_init(&many);
+    picture(&im, 60, 44, 1);
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    hada_options(&o, &m, effort);
+    hada_ktx2(&m, &o, &one);
+    o.processes = processes;
+    hada_ktx2(&m, &o, &many);
+    var r = one.size > 0 && one.size == many.size;
+    if (r == 1) { r = memeq(one.data, many.data, one.size); }
+    hada_bytes_drop(&one);
+    hada_bytes_drop(&many);
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    return r;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    # Half a dB below what was measured on 2026-12-28, so that a loss is noticed.
+    limits(HADA_DRAFT, &draft_limits, "draft: BC1 and BC3");
+    limits(HADA_NORMAL, &normal_limits, "normal: BC7 with its best few modes");
+    limits(HADA_BEST, &best_limits, "best: BC7 with every mode");
+
+    test_group("several processes");
+    assert_eq(same(2, HADA_NORMAL), 1, "two write what one does");
+    assert_eq(same(7, HADA_BEST), 1, "seven, at best effort");
+    assert_eq(same(64, HADA_DRAFT), 1, "64, more than there are rows");
+
+    test_group("what suits a chain");
+    var m: HadaMipmaps;
+    var o: HadaOptions;
+    hada_mipmaps_init(&m);
+    hada_options(&o, &m, HADA_DRAFT);
+    assert_eq(o.format, HADA_BC3, "a draft with transparency is BC3");
+    m.opaque = 1;
+    hada_options(&o, &m, HADA_DRAFT);
+    assert_eq(o.format, HADA_BC1, "and without BC1");
+    hada_options(&o, &m, HADA_NORMAL);
+    assert(o.format == HADA_BC7 && o.processes == 1, "all else is BC7, in one process");
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);
