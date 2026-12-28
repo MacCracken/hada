@@ -3,14 +3,18 @@
 > The order of work up to 1.0.0. Each phase is one step: it ends with its tests, documents and a CHANGELOG entry, and the gate passes. The
 > [plan](plan.md) has the reasons and the measurements; [`state.md`](state.md) says where it stands.
 
-The kiran port keeps priority over all of this.
+**The goal**: every texture of a game, painted or computed, comes out right from one build, and the same library stands under kiran and under the frontend for
+modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The kiran port keeps priority over all of this.
 
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-27 |
 | **0.1.0** | From an image to a texture | M1 to M3 | released 2026-12-28 |
 | **0.2.0** | A whole folder | M4 | released 2026-12-28 |
-| **0.3.0** | In the engine | M5 | after kiran's port |
+| **0.3.0** | Everything in one build | M5 | next |
+| **0.4.0** | More surfaces | M6 | |
+| **0.5.0** | Ready for the frontend | M7, hada's half | |
+| **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -43,35 +47,109 @@ The kiran port keeps priority over all of this.
 - [x] **4.4 Pixels as a Cyrius source file** (2026-12-28), for games without a loader, as katachi's tables are for models.
 - [x] **Release 0.2.0** (2026-12-28)
 
-## 0.3.0 — In the engine
+## 0.3.0 — Everything in one build (M5)
 
-*Done when* a scene in kiran loads a KTX2 file made here.
+*Done when* one `hada.toml` names painted images, maps that are packed, and the oak; one `hada build` makes them all; and another number of rings makes only the
+oak again.
 
-- [ ] **5.1 kiran's steps** `CompressTexture` and `GenerateMipmaps` call hada.
-- [ ] **5.2 New files while the game runs**: a changed image is made again and loaded.
+- [ ] **5.1 Packed maps by rules.** `[[pack]]` puts `steel-rough.png` and `steel-metal.png` into one file, for every surface whose images are named like that. Today
+      it takes a call of `hada pack` for each.
+- [ ] **5.2 Computed textures by rules.** `[[texture]]` names a program and its parameters, and its maps are made again when either changes. Before it, a decision:
+      may a file of rules start programs? It may come from a stranger.
+- [ ] **5.3 Checks by rules.** `hada check hada.toml` looks at every image as the kind that its rule gives it, and at the edges of those that are said to repeat.
+- [ ] **5.4 Cut-outs keep their size.** A leaf gets thinner with every level today. With the opacity from which the game shows it, each level keeps as much of the
+      leaf as the first one has ([ADR 0009](../adr/0009-a-mipmap-is-an-exact-average.md)).
+- [ ] **5.5 Many small images at once.** 300 icons take 4.8 s, and more than half of that is waiting: each file is put safely on the disk before the next one
+      begins. Several at a time could halve it. If they don't, it stays as it is.
 - [ ] **Release 0.3.0**
+
+## 0.4.0 — More surfaces (M6)
+
+*Done when* stone, steel and cloth stand beside the oak, each with all its maps and without a seam, and a model of katachi wears one of them.
+
+- [ ] **6.1 More patterns**: cells for stone and leather, threads for cloth, scratches, planks and tiles. Each repeats without a seam and is compared with a second
+      calculation, as the first ones are.
+- [ ] **6.2 What needs its neighbours.** A texel knows only its own place ([ADR 0002](../adr/0002-computed-textures-are-programs.md)). A second pass over the finished
+      heights gives what it can't know: how open a place is to the light, worn edges, dirt in the corners.
+- [ ] **6.3 Stone, steel and cloth** as examples with parameters and pictures.
+- [ ] **6.4 Heights with 16 bits.** They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5).
+- [ ] **Release 0.4.0**
+
+## 0.5.0 — Ready for the frontend (M7, hada's half)
+
+The window is the first step of the frontend, in a repository of its own, and katachi has [its own half](https://github.com/MacCracken/katachi/blob/main/docs/development/roadmap.md)
+of the same release. This is what the frontend needs from hada.
+
+*Done when* the frontend shows a slider for each parameter of the oak, and the surface on the model follows while it is moved.
+
+- [ ] **7.1 A texture without a program of its own.** Another program asks for its parameters and gets its maps in memory, without a file and without a command line.
+      They go straight onto a material of katachi, which takes bytes already.
+- [ ] **7.2 Small first.** While a slider moves, the maps are made at 256 × 256, and at full size once it rests. A calculation that nobody waits for any more stops.
+      The oak takes 27 ms at 256 × 256 today, and 0.4 s at 1024 × 1024 (eight processes, 2026-12-28).
+- [ ] **7.3 The build as one call**, which says how far it is and can be stopped. The library plans and does single jobs; the loop around them is in the command, and
+      whoever builds a folder has to write it again.
+- [ ] **7.4 A decision**: is a texture from the window a program, a graph of nodes, or both? katachi has the same question about models (its phase 7.2), and there should
+      be one answer.
+- [ ] **Release 0.5.0**
+
+## 0.6.0 — In the engine (M8)
+
+It waits for kiran's port, and for nothing before it but 7.3. When the port is done earlier, this release comes earlier.
+
+*Done when* a scene in kiran shows a KTX2 file made here with its bumps, and an image that is changed while the game runs is seen in it.
+
+- [ ] **8.1 kiran's steps.** `CompressTexture` and `GenerateMipmaps` only write a line into a log, and the port keeps it so. Now they call hada. How kiran's quality from
+      0 to 100 becomes one of three efforts is decided here.
+- [ ] **8.2 On the screen.** soorat takes a KTX2 file for a material (T4), with normals, roughness and metalness (T3). It works out the third part of a normal, which
+      BC5 leaves out.
+- [ ] **8.3 New files while the game runs**: a changed image is made again, and kiran loads it.
+- [ ] **Release 0.6.0**
 
 ## 0.9.0 — Hardening
 
-- [ ] **9.1 Names and shapes of the calls are settled**
-- [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code
-- [ ] **9.3 Security audit** in `docs/audit/`: every reader of a file from outside
-- [ ] **9.4 Documents**: every public function, and the guides read against the code
+- [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.toml`, and of the reports. Whatever is to change changes here, with a guide for projects
+      from before.
+- [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It
+      goes when mabda has an effort for BC7 (T1).
+- [ ] **9.3 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code.
+- [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.toml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
+      their own, as images have one.
+- [ ] **9.5 Documents**: every public function, and the guides read against the code.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
 
-- [ ] Every public function documented and tested, 80 % coverage or more
-- [ ] The same bytes for every sample on three targets, in CI
-- [ ] Every file accepted by Khronos's validator, in CI
-- [ ] A limit in dB for every format and effort, held by the gate
-- [ ] Hostile images fuzzed
-- [ ] Benchmarks recorded
-- [ ] Two users: katachi, and kiran or the frontend
+What is marked with ° holds today and has to stay so.
+
+- [ ] Every public function documented and tested. The suites run 80 % of the functions or more, by `cyrius coverage --exec` ° (95 % on 2026-12-28)
+- [ ] The same bytes for every sample on three targets, in CI °
+- [ ] Every file accepted by Khronos's validator, in CI °
+- [ ] A limit in dB for every format and effort, held by the gate °
+- [ ] Every texture that is computed here repeats without a seam, held by the gate °
+- [ ] Hostile images °, rules and states fuzzed
+- [ ] Benchmarks recorded for every release
+- [ ] Two users: katachi °, and kiran or the frontend
+- [ ] The security audit has no open finding
+- [ ] From here on a call, a key in `hada.toml` or a command doesn't change its meaning without 2.0.0. The bytes of a texture may, as better compressors come, but
+      never without a line in the CHANGELOG
+
+## For every release
+
+- It begins with the versions of cyrius and the libraries, together with katachi and soorat, which use the same mabda. Today that is cyrius 6.7.24 and mabda 4.5.4,
+  while 6.8.5 and 4.5.6 are out.
+- It is tried from a fresh project through a tag in a clone before it is tagged, and from GitHub afterwards.
+
+## When somebody asks for it
+
+- **A palette in source files**, for a quarter of the size ([ADR 0015](../adr/0015-texels-as-a-table-of-words.md))
+- **Sizes that are no halves** of the image ([ADR 0012](../adr/0012-rules-one-over-the-other.md))
+- **Layers and cube maps** in one KTX2 file. mabda loads both, but without mipmaps so far
+- **A sharper filter** for mipmaps, as a choice ([ADR 0009](../adr/0009-a-mipmap-is-an-exact-average.md))
 
 ## Out of scope for 1.0
 
 - Painting textures: rasa, or the frontend
+- Making shapes, and laying textures on them: [katachi](https://github.com/MacCracken/katachi)
 - ASTC, ETC2, Basis Universal, and HDR in BC6H
 - Loading only the parts in view: soorat's roadmap
 - Video

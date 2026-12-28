@@ -31,5 +31,5 @@ An atlas comes from `hada atlas`, or from an `[[atlas]]` in the rules. An image 
 ## Alternatives considered
 
 - **All levels, and a wide border.** Down to one texel no border is wide enough.
-- **An array of textures**, a layer for each image. All have to be of one size, and mabda's loader takes no arrays.
+- **An array of textures**, a layer for each image. All have to be of one size, and mabda loads such a file only without mipmaps.
 - **A better packing**, such as MaxRects. A little denser, more code, and nobody has run out of room yet.

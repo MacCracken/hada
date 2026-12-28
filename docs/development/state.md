@@ -24,7 +24,7 @@
 - **Phase 4.2 is done**: a second build makes only what has changed, and reports as text or JSON.
 - **Phase 4.3 is done**: many small images in one, by `hada atlas` or by rules.
 - **M4 is done** with phase 4.4: an image as a source file, for programs that can't load one.
-- **Next: 0.3.0, in the engine**, once kiran's port is done ([roadmap](roadmap.md)).
+- **Next: 0.3.0, everything in one build**: packed maps, computed textures and checks by the same rules ([roadmap](roadmap.md)).
 
 ## Toolchain
 

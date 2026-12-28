@@ -2,6 +2,14 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0. The engine moves from 0.3.0 to 0.6.0, as it waits for kiran's port.
+
+### Fixed
+- [ADR 0014](docs/adr/0014-an-atlas-has-no-seams.md) said that mabda loads no array of textures. It does, without mipmaps.
+
 ## [0.2.0] - 2026-12-28
 
 A whole folder: one command makes all textures of a game, and a second run without changes does nothing.

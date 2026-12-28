@@ -96,7 +96,7 @@ to wait for katachi 0.2.0.
 ## 4. Milestones
 
 Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchmarks and the CHANGELOG. **M1 to M3 are the first release, 0.1.0.** The
-[roadmap](roadmap.md) cuts them into phases.
+[roadmap](roadmap.md) cuts them into phases. M5 to M8 were laid out on 2026-12-28; until then "in the engine" was M5, and everything would have waited for kiran's port.
 
 | | Work | Done when |
 |---|---|---|
@@ -105,7 +105,10 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M2 Kinds** ✅ | color, normal, packed roughness and metalness, height; normal maps from heights; BC4 and BC5; `check` | each kind has an image that is treated wrongly without its kind, and right with it |
 | **M3 Computed textures** ✅ | patterns that repeat without a seam, parameters, all maps of a material at once | katachi's stool is made of oak, and `katachi-view` shows it |
 | **M4 A whole folder** ✅ | rules by name or folder, only what has changed, several processes, a report as JSON; atlases; pixels as a Cyrius source file for games without a loader | a game builds its textures with one command |
-| **M5 In the engine** | kiran's `PreprocessPipeline` calls it, after the port | a scene in kiran loads a KTX2 file made here |
+| **M5 Everything in one build** | packed maps, computed textures and checks by the same rules; cut-outs that keep their size | one build makes painted, packed and computed textures, and only what has changed |
+| **M6 More surfaces** | more patterns; what a texel can't know alone; heights with 16 bits | stone, steel and cloth beside the oak, and a model of katachi wears one |
+| **M7 Ready for the frontend**, hada's half | a texture in memory, small previews, the build as one call | a slider changes the oak on the model while it is moved |
+| **M8 In the engine** | kiran's `PreprocessPipeline` calls it, soorat draws it; after kiran's port | a scene in kiran shows a KTX2 file made here with its bumps |
 
 ### Probes
 
@@ -129,11 +132,12 @@ Nothing has been filed. Each is checked against the target's issues first.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version |
+| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 9.2 |
 | T1b | mabda | **BC7 without state in globals**, so that threads can share the work | nothing yet, processes do |
 | T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB | M1, worked around |
-| T3 | soorat | **More maps on a static mesh.** It takes a color map only; skinned meshes a normal map as well (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | normals and roughness of the oak in a picture |
-| T4 | soorat | **KTX2 as a material's texture.** Its glTF loader takes PNG and JPEG, as glTF 2.0 itself does | M5 |
+| T3 | soorat | **More maps on a static mesh.** It takes a color map only; skinned meshes a normal map as well (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | normals and roughness of the oak in a picture, and M8 |
+| T4 | soorat | **KTX2 as a material's texture.** Its glTF loader takes PNG and JPEG, as glTF 2.0 itself does | M8 |
+| T5 | chitra | **PNG with 16 bits a channel kept**, as a choice. It gives 8 today | 6.4, heights without steps |
 
 ---
 
@@ -164,3 +168,4 @@ Nothing has been filed. Each is checked against the target's issues first.
 | It grows into an image editor | §7; it changes images only on the way to the graphics card |
 | Its first user can show only colors until soorat takes more maps | the stool's file has all maps; `katachi-view` draws the color and the average roughness. The bumps wait for T3 |
 | It takes time from the kiran port | the port has priority; nothing here blocks it |
+| kiran's port takes long, and 1.0 needs a second user | M5 to M7 don't wait for it, and the frontend counts as well |
