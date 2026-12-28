@@ -188,7 +188,8 @@ fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
             }
         } elif (streq(word, "--json") == 1 && shows == 1) { json = 1; }
         elif (streq(word, "--png") == 1 && writes == 1) { png = 1; }
-        elif (load8(word) == 45 && writes == 1 && last == 0 && streq(word, "--format") == 0) {
+        elif (load8(word) == 45 && writes == 1 && last == 0 && streq(word, "--format") == 0
+          && streq(word, "--size") == 0) {
             i = i + 1;
             if (_hada_how(&h, word, argv(i)) == 0) { return _hada_usage(title); }
         }

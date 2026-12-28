@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **rules**, **folder**, **hada build** — all images of a folder at once. A file, `hada.toml`, says by name or folder what kind each is, with how much effort it is
+  made and how large it may be ([guide](docs/guides/a-whole-folder.md), [ADR 0012](docs/adr/0012-rules-one-over-the-other.md)).
+- `--size N` for `convert` and `pack`: the image is halved until no side has more than N texels.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

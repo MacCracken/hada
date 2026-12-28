@@ -28,8 +28,11 @@ part_hygiene() {
     for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr scripts/probes/src/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
-    cyrius lint src/*.cyr programs/*.cyr examples/*.cyr tests/*.cyr > "$OUT/lint.log" 2>&1 || bad "lint"
-    grep -q '^0 warnings total' "$OUT/lint.log" || { grep warn "$OUT/lint.log"; bad "lint"; }
+    # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
+    for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr; do
+        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
+    done
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
@@ -154,7 +157,7 @@ part_command() {
         "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
         "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4" \
         "convert a.png b.ktx2 --kind mask --format bc7" "convert a.png b.ktx2 --kind orm --format bc6" \
-        "convert a.png b.png --kind color --effort best" "convert a.png b.png --kind color --jobs 2" \
+        "convert a.png b.png --kind color --size 3" "convert a.png b.png --kind color --effort best" "convert a.png b.png --kind color --jobs 2" \
         "convert a.png b.ktx2 --kind color --from height" "convert a.png b.ktx2 --kind normal --from color" \
         "convert a.png b.ktx2 --kind normal --depth 0.1" "convert a.png b.ktx2 --kind normal --once" \
         "convert a.png b.ktx2 --kind normal --from height --depth 0" "convert a.png b.ktx2 --kind normal --from height --depth 1x" \
@@ -174,6 +177,35 @@ part_command() {
         "tests/images/huge.png: unreadable tests/images/two.gif: odd-sides 5 images, 2 problems " ] \
         || { cat "$d/told"; bad "what check says of a folder"; }
     "$hada" check "$d/slopes.png" "$d/orm.png" --kind color | grep -q "slopes.png: looks-normal: " || bad "a normal map as colors"
+    # A folder by rules: images of four kinds, one left out, one as PNG, and into a folder that isn't there yet.
+    mkdir -p "$d/game/art/walls" "$d/game/art/old"
+    cp tests/images/ramp.png "$d/game/art/walls/a-orm.png"
+    cp tests/images/ramp.png "$d/game/art/walls/a-height.png"
+    cp tests/images/plain.jpg "$d/game/art/B.JPG"
+    cp tests/images/huge.png "$d/game/art/old/"
+    printf '%s\n' 'from = "art"' 'to = "made/new"' '[[rule]]' 'match = "*"' 'kind = "color"' '[[rule]]' 'match = "*-orm.png"' \
+        'kind = "orm"' '[[rule]]' 'match = "*-height.png"' 'kind = "normal"' 'from = "height"' 'depth = 0.1' '[[rule]]' \
+        'match = "walls/"' 'size = 8' '[[rule]]' 'match = "B.*"' 'as = "png"' '[[rule]]' 'match = "old/"' 'skip = true' \
+        > "$d/game/hada.toml"
+    (cd "$d/game" && ../../hada build) > "$d/told" || { cat "$d/told"; bad "build"; }
+    [ "$(sed 's/, [0-9]* bytes//' "$d/told" | tr '\n' '|')" = "made/new/B.png: 16 x 16, PNG|made/new/walls/a-height.ktx2: \
+8 x 4, 4 levels, BC5|made/new/walls/a-orm.ktx2: 8 x 4, 4 levels, BC7|3 files made|" ] || { cat "$d/told"; bad "what build says"; }
+    "$hada" convert "$d/game/art/walls/a-orm.png" "$d/orm8.ktx2" --kind orm --size 8 > /dev/null
+    cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build and convert make different files"
+    (cd "$d/game" && ../../hada build hada.toml --effort draft --jobs 2) | grep -q 'a-orm.ktx2: 8 x 4, 4 levels, BC1, ' || bad "a draft"
+    sed 's/kind = "orm"/kind = "omr"/' "$d/game/hada.toml" > "$d/game/wrong.toml"
+    "$hada" build "$d/game/wrong.toml" 2>&1 | grep -q 'game/wrong.toml: rule 2: kind: it has to be "color", ' || bad "a slip in the rules"
+    sed 's/kind = "color"/size = 16/; s/made/none/' "$d/game/hada.toml" > "$d/game/wrong.toml"
+    "$hada" build "$d/game/wrong.toml" > /dev/null 2> "$d/told"
+    [ $? -eq 1 ] && [ ! -e "$d/game/none" ] && grep -q '^hada: .*game/art/B.JPG: no rule says what kind' "$d/told" \
+        || { cat "$d/told"; bad "an image without a kind"; }
+    cp tests/images/huge.png "$d/game/art/"
+    "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "3 files made, 1 failed" || bad "one image that fails among others"
+    for i in "build a.toml b.toml" "build --size 8" "build --jobs" "build --effort high"; do
+        # shellcheck disable=SC2086 # the options are words
+        "$hada" $i > /dev/null 2>&1
+        [ $? -eq 2 ] || bad "a wrong command line: $i"
+    done
     "$hada" check nothing.png > /dev/null
     [ $? -eq 1 ] || bad "check, of a file that isn't there"
     for i in "check" "check --kind color" "check a.png --kind" "check a.png --kind wood" "check a.png --jobs 2"; do
@@ -181,7 +213,7 @@ part_command() {
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
-    echo "the command converts, packs, checks, refuses and explains"
+    echo "the command converts, packs, checks, builds, refuses and explains"
     cyrius build examples/patterns.cyr "$OUT/patterns" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building patterns"; }
     "$OUT/patterns" "$d/patterns.png" || bad "drawing the patterns"
     cmp "$d/patterns.png" docs/images/patterns.png || bad "docs/images/patterns.png is not what examples/patterns.cyr draws"
@@ -230,6 +262,9 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
     wine "$hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
     cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
     wine "$hada.exe" check tests/images --kind color | tr -d '\r' | tail -1 | grep -qx "5 images, 2 problems" || bad "check on Windows"
+    rm -r "$d/game/made" "$d/game/art/huge.png"
+    (cd "$d/game" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "3 files made" || bad "build on Windows"
+    cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build makes other bytes on Windows"
     echo "the same bytes from hada.exe"
 }
 

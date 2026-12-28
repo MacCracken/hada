@@ -4,7 +4,10 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/hada.deps):
+include "lib/fs.cyr"
+include "lib/sort.cyr"
 include "lib/args.cyr"
+include "lib/syscalls.cyr"
 
 # --- error.cyr ---
 
@@ -34,6 +37,11 @@ enum HadaErrorCode {
     HADA_ERR_PARAM_UNKNOWN = 17;     # no parameter of this name
     HADA_ERR_PARAM_VALUE = 18;       # not "name=number", or no whole number where one is needed
     HADA_ERR_PARAM_RANGE = 19;       # a value outside the parameter's range
+    HADA_ERR_RULES = 20;             # rules that make no sense; the HadaRules says why
+    HADA_ERR_NO_KIND = 21;           # an image that no rule gives a kind
+    HADA_ERR_SAME_NAME = 22;         # two images that would become one file
+    HADA_ERR_SLOPES = 23;            # heights for an image that is no normal map
+    HADA_ERR_FOLDER = 24;            # a folder that can't be read
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -59,6 +67,11 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_PARAM_UNKNOWN) { return "there is no parameter of this name"; }
     if (code == HADA_ERR_PARAM_VALUE) { return "this is not NAME=NUMBER, or the number has to be a whole one"; }
     if (code == HADA_ERR_PARAM_RANGE) { return "the value lies outside the parameter's range"; }
+    if (code == HADA_ERR_RULES) { return "the rules make no sense"; }
+    if (code == HADA_ERR_NO_KIND) { return "no rule says what kind of image this is"; }
+    if (code == HADA_ERR_SAME_NAME) { return "another image would become the same file"; }
+    if (code == HADA_ERR_SLOPES) { return "only a normal map can be made from heights, and this is another kind"; }
+    if (code == HADA_ERR_FOLDER) { return "the folder can't be read"; }
     return "unknown error";
 }
 
@@ -713,6 +726,20 @@ fn hada_normals(im: *HadaImage, depth: f64, once, out: *HadaImage): i64 {
     if (im.pixels == 0 || im.width < 1 || im.height < 1) { return HADA_ERR_SIZE; }
     if (hada_depth_ok(depth) == 0) { return HADA_ERR_DEPTH; }
     return _hada_normals_of(im, 0, im.width, im.height, depth * f64_from(im.width), once, out);
+}
+
+# Turns `im` itself from heights into directions. An error code; on an error it stays as it was.
+fn hada_to_normals(im: *HadaImage, depth: f64, once): i64 {
+    var made: HadaImage;
+    hada_image_init(&made);
+    var bad = hada_normals(im, depth, once, &made);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    hada_image_drop(im);
+    im.pixels = made.pixels;
+    im.width = made.width;
+    im.height = made.height;
+    im.decoded = made.decoded;
+    return HADA_ERR_NONE;
 }
 
 # --- bc7.cyr ---
@@ -1597,32 +1624,63 @@ fn hada_usual_processes(): i64 {
     return n;
 }
 
-# How a .ktx2 file is to be made, as the command line says; each is 0 when it says nothing.
-struct HadaHow { effort; format; jobs; }
+# The words for kinds, in the order of HadaKind, at `words`.
+fn _hada_kinds(words: *i64): i64 {
+    words[0] = "color";
+    words[1] = "normal";
+    words[2] = "orm";
+    words[3] = "height";
+    words[4] = "mask";
+    return 5;
+}
+
+# Those for efforts, in the order of HadaEffort.
+fn _hada_efforts(words: *i64): i64 {
+    words[0] = "draft";
+    words[1] = "normal";
+    words[2] = "best";
+    return 3;
+}
+
+# Those for formats, in the order of HadaFormat.
+fn _hada_formats(words: *i64): i64 {
+    words[0] = "bc1";
+    words[1] = "bc3";
+    words[2] = "bc4";
+    words[3] = "bc5";
+    words[4] = "bc7";
+    return 5;
+}
+
+# The kind called `word`, or 0.
+#must_use
+fn hada_kind_named(word: cstring): i64 {
+    var words: i64[5];
+    return _hada_which(word, &words, _hada_kinds(&words));
+}
+
+# How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
+# texels that a side may have: the image is halved until it keeps to that.
+struct HadaHow { effort; format; jobs; size; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
-    var efforts: i64[3];
-    var formats: i64[5];
-    efforts[0] = "draft";
-    efforts[1] = "normal";
-    efforts[2] = "best";
-    formats[0] = "bc1";                              # in the order of HadaFormat
-    formats[1] = "bc3";
-    formats[2] = "bc4";
-    formats[3] = "bc5";
-    formats[4] = "bc7";
+    var words: i64[5];
     if (streq(word, "--effort") == 1) {
-        h.effort = _hada_which(value, &efforts, 3);
+        h.effort = _hada_which(value, &words, _hada_efforts(&words));
         return h.effort != 0;
     }
     if (streq(word, "--format") == 1) {
-        h.format = _hada_which(value, &formats, 5);
+        h.format = _hada_which(value, &words, _hada_formats(&words));
         return h.format != 0;
     }
     if (streq(word, "--jobs") == 1) {
         h.jobs = _hada_whole(value, HADA_MAX_PROCESSES);
         return h.jobs != 0;
+    }
+    if (streq(word, "--size") == 1) {
+        h.size = _hada_whole(value, _HADA_SIDE);
+        return h.size >= 4;
     }
     return 0;
 }
@@ -1638,58 +1696,773 @@ fn hada_format_name(format): cstring {
     return "unknown";
 }
 
+# What a file holds: the width and height of its first level, how many levels, and its format; 0 for both in a PNG.
+struct HadaMade { width; height; levels; format; bytes; }
+
+# Makes a file of `im`, taken for `kind`, in `out`, which holds nothing yet; to be freed with hada_bytes_drop. `as` is a
+# HadaAs. What it holds is noted in `told`. An error code.
+fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *HadaMade): i64 {
+    var m: HadaMipmaps;
+    hada_mipmaps_init(&m);
+    memset(told, 0, sizeof(HadaMade));
+    var bad = hada_mipmaps(im, kind, &m);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    # The same chain without its first levels, as long as they are too large. It holds nothing of its own.
+    var small: HadaMipmaps;
+    memcpy(&small, &m, sizeof(HadaMipmaps));
+    var l: *HadaLevel = hada_level(&small, 0);
+    while (h.size > 0 && (l.width > h.size || l.height > h.size)) {
+        small.list = small.list + sizeof(HadaLevel);
+        small.count = small.count - 1;
+        l = hada_level(&small, 0);
+    }
+    told.width = l.width;
+    told.height = l.height;
+    if (as == HADA_AS_PNG) {
+        var one: HadaImage;
+        hada_image_init(&one);
+        one.pixels = l.pixels;
+        one.width = l.width;
+        one.height = l.height;
+        bad = hada_png(&one, out);
+    } else {
+        var o: HadaOptions;
+        var effort = h.effort;
+        if (effort == 0) { effort = HADA_NORMAL; }
+        hada_options(&o, &small, effort);
+        if (h.format != 0) { o.format = h.format; }
+        o.processes = h.jobs;
+        if (h.jobs == 0) { o.processes = hada_usual_processes(); }
+        bad = hada_ktx2(&small, &o, out);
+        told.levels = small.count;
+        told.format = o.format;
+    }
+    told.bytes = out.size;
+    hada_mipmaps_drop(&m);
+    return bad;
+}
+
+# Says what the file `path` holds.
+fn _hada_tell(path: cstring, told: *HadaMade): i64 {
+    _hada_say(path);
+    _hada_say(": ");
+    _hada_say_int(told.width);
+    _hada_say(" x ");
+    _hada_say_int(told.height);
+    if (told.levels > 0) {
+        _hada_say(", ");
+        _hada_say_int(told.levels);
+        _hada_say(" levels, ");
+        _hada_say(hada_format_name(told.format));
+    } else { _hada_say(", PNG"); }
+    _hada_say(", ");
+    _hada_say_int(told.bytes);
+    return println(" bytes");
+}
+
 # Writes `im`, taken for `kind`, to the file `to` and says so: a PNG when its name ends in .png, and else a KTX2 file
 # made as `h` says. `from` is what to name when the image itself is at fault. The exit code.
 fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring, h: *HadaHow): i64 {
     var out: HadaBytes;
-    var m: HadaMipmaps;
-    var o: HadaOptions;
+    var told: HadaMade;
     hada_bytes_init(&out);
-    hada_mipmaps_init(&m);
-    var what = "PNG";
-    var bad = HADA_ERR_NONE;
-    if (_hada_ends(to, ".png") == 1) {
-        if (kind != HADA_COLOR) { hada_make_opaque(im); }
-        bad = hada_png(im, &out);
-    } else {
-        bad = hada_mipmaps(im, kind, &m);
-        if (bad == HADA_ERR_NONE) {
-            var effort = h.effort;
-            if (effort == 0) { effort = HADA_NORMAL; }
-            hada_options(&o, &m, effort);
-            if (h.format != 0) { o.format = h.format; }
-            o.processes = h.jobs;
-            if (h.jobs == 0) { o.processes = hada_usual_processes(); }
-            bad = hada_ktx2(&m, &o, &out);
-        }
-        what = hada_format_name(o.format);
-    }
+    var as = HADA_AS_KTX2;
+    if (_hada_ends(to, ".png") == 1) { as = HADA_AS_PNG; }
     var at = from;
+    var bad = hada_make(im, kind, as, h, &out, &told);
     if (bad == HADA_ERR_NONE) {
         at = to;
         bad = hada_save(&out, to);
     }
-    if (bad == HADA_ERR_NONE) {
-        _hada_say(to);
-        _hada_say(": ");
-        _hada_say_int(im.width);
-        _hada_say(" x ");
-        _hada_say_int(im.height);
-        if (m.count > 0) {
-            _hada_say(", ");
-            _hada_say_int(m.count);
-            _hada_say(" levels");
-        }
-        _hada_say(", ");
-        _hada_say(what);
-        _hada_say(", ");
-        _hada_say_int(out.size);
-        println(" bytes");
-    }
     hada_bytes_drop(&out);
-    hada_mipmaps_drop(&m);
     if (bad != HADA_ERR_NONE) { return _hada_failed(title, at, bad); }
+    _hada_tell(to, &told);
     return 0;
+}
+
+# --- rules.cyr ---
+
+# rules.cyr — which image is to be treated how: a file in TOML with rules by name or folder.
+#
+#     from = "textures"          # where the images are, seen from this file
+#     to = "build/textures"      # where the files go
+#
+#     [[rule]]
+#     match = "*"
+#     kind = "color"
+#
+#     [[rule]]
+#     match = "*-bumps.png"
+#     kind = "normal"
+#     from = "height"
+#
+# Every rule that matches an image counts, from the first to the last, and a later one replaces only what it names. A
+# key that doesn't exist is an error, so that a slip of the pen can't go unnoticed.
+
+# What a file becomes.
+enum HadaAs {
+    HADA_AS_KTX2 = 1;
+    HADA_AS_PNG = 2;
+}
+
+# Which of its fields a rule names, as bits.
+enum HadaRuleField {
+    _HADA_SAYS_KIND = 1;
+    _HADA_SAYS_EFFORT = 2;
+    _HADA_SAYS_FORMAT = 4;
+    _HADA_SAYS_SIZE = 8;
+    _HADA_SAYS_AS = 16;
+    _HADA_SAYS_FROM = 32;
+    _HADA_SAYS_DEPTH = 64;
+    _HADA_SAYS_ONCE = 128;
+    _HADA_SAYS_SKIP = 256;
+}
+
+# One rule: which images it is for, and what it says of them. `size` is the most texels a side may have, or 0. `slopes`
+# is 1 when the image holds heights that a normal map is to be made from, `depth` and `once` as hada_normals takes them.
+struct HadaRule { pattern; says; kind; effort; format; size; as; slopes; depth: f64; once; skip; }
+
+# The rules, `count` at `list`, and the two folders as the file names them. When reading failed, `why` says why,
+# `word` which key it was, or 0, and `rule` in which rule, from 1, or 0; or else `line` is the line of the file, or 0.
+struct HadaRules { list; count; from; to; why; word; rule; line; }
+
+# The rule at `p`.
+fn _hada_rule_at(p): *HadaRule { return p; }
+
+# Rule `i`, from 0.
+#must_use
+fn hada_rule(r: *HadaRules, i): *HadaRule { return r.list + i * sizeof(HadaRule); }
+
+# Makes `r` an empty set of rules. Call it on a new record before anything else.
+fn hada_rules_init(r: *HadaRules): i64 {
+    memset(r, 0, sizeof(HadaRules));
+    return 0;
+}
+
+# Frees what `r` holds and leaves it empty.
+fn hada_rules_drop(r: *HadaRules): i64 {
+    for (var i = 0; i < r.count; i = i + 1) {
+        var a: *HadaRule = hada_rule(r, i);
+        if (a.pattern != 0) { fl_free(a.pattern); }
+    }
+    if (r.list != 0) { fl_free(r.list); }
+    if (r.from != 0) { fl_free(r.from); }
+    if (r.to != 0) { fl_free(r.to); }
+    if (r.word != 0) { fl_free(r.word); }
+    return hada_rules_init(r);
+}
+
+# ── patterns ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const _HADA_PATH = 4096;                             # the longest path and pattern, in bytes
+
+# 1 when the text `s` of `n` bytes fits `pattern` of `m` bytes. ? stands for one character but /, * for any number of
+# them, and ** for any number of characters whatever they are.
+fn _hada_glob(pattern, m, s, n): i64 {
+    if (m > _HADA_PATH || n > _HADA_PATH) { return 0; }
+    # fits[j] says whether the pattern so far fits the first j bytes. `last` is the same for one sign less.
+    var a: u8[_HADA_PATH + 8];
+    var b: u8[_HADA_PATH + 8];
+    var last = &a;
+    var fits = &b;
+    memset(last, 0, n + 1);
+    store8(last, 1);
+    var i = 0;
+    while (i < m) {
+        var c = load8(pattern + i);
+        i = i + 1;
+        var all = 0;
+        if (c == 42 && i < m) {
+            if (load8(pattern + i) == 42) {
+                all = 1;
+                i = i + 1;
+            }
+        }
+        memset(fits, 0, n + 1);
+        if (c == 42) {
+            store8(fits, load8(last));
+            for (var j = 1; j <= n; j = j + 1) {
+                var goes = load8(fits + j - 1) == 1 && (all == 1 || load8(s + j - 1) != 47);
+                if (goes == 1 || load8(last + j) == 1) { store8(fits + j, 1); }
+            }
+        } else {
+            var start = 0;                           # where the character that ends here begins (UTF-8)
+            for (var j = 1; j <= n; j = j + 1) {
+                var d = load8(s + j - 1);
+                if ((d & 0xC0) != 0x80) { start = j - 1; }
+                if (c != 63) {
+                    if (c == d) { store8(fits + j, load8(last + j - 1)); }
+                    continue;
+                }
+                var ends = j == n;
+                if (ends == 0) { ends = (load8(s + j) & 0xC0) != 0x80; }
+                if (ends == 1 && d != 47) { store8(fits + j, load8(last + start)); }
+            }
+        }
+        var t = last;
+        last = fits;
+        fits = t;
+    }
+    return load8(last + n);
+}
+
+# 1 when an image is one that `pattern` means. `path` is where it lies, seen from the folder of the images, with /
+# between folders. A pattern without / looks at the name alone, wherever the image lies; one with / at the whole path;
+# and one that ends in / means all that lies in that folder and below.
+#must_use
+fn hada_matches(pattern: cstring, path: cstring): i64 {
+    var m = strlen(pattern);
+    var n = strlen(path);
+    var slash = 0;
+    for (var i = 0; i < m; i = i + 1) { if (load8(pattern + i) == 47) { slash = 1; } }
+    if (slash == 0) {
+        var name = 0;
+        for (var i = 0; i < n; i = i + 1) { if (load8(path + i) == 47) { name = i + 1; } }
+        return _hada_glob(pattern, m, path + name, n - name);
+    }
+    if (load8(pattern + m - 1) != 47) { return _hada_glob(pattern, m, path, n); }
+    for (var i = 0; i < n; i = i + 1) {              # some folder on the way has to fit
+        if (load8(path + i) == 47) { if (_hada_glob(pattern, m, path, i + 1) == 1) { return 1; } }
+    }
+    return 0;
+}
+
+# ── reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A copy of `n` bytes as a text of its own, or 0.
+fn _hada_text(s, n): i64 {
+    var p = fl_alloc(n + 1);
+    if (p == 0) { return 0; }
+    memcpy(p, s, n);
+    store8(p + n, 0);
+    return p;
+}
+
+# Notes what is wrong with the rules, at key `word` (a Str, or 0): the error code for it.
+fn _hada_rules_fail(r: *HadaRules, why: cstring, word, rule): i64 {
+    r.why = why;
+    r.rule = rule;
+    if (word != 0) { r.word = _hada_text(str_data(word), str_len(word)); }
+    return HADA_ERR_RULES;
+}
+
+# 1 when the value `v` is a text that can be a path: not empty, and without a zero byte.
+fn _hada_rule_is_text(v): i64 {
+    if (bayan_json_v_is_str(v) == 0) { return 0; }
+    var s = bayan_json_v_str(v);
+    for (var i = 0; i < str_len(s); i = i + 1) { if (load8(str_data(s) + i) == 0) { return 0; } }
+    return str_len(s) > 0;
+}
+
+# The place of the text `v` among the `n` words at `words`, from 1, or 0.
+fn _hada_rule_word(v, words: *i64, n): i64 {
+    if (bayan_json_v_is_str(v) == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) { if (str_eq_cstr(bayan_json_v_str(v), words[i]) == 1) { return i + 1; } }
+    return 0;
+}
+
+# Takes key `key` with value `v` into the rule `a`: 0, or what is wrong. A pattern stays 0 when memory is refused.
+fn _hada_rule_take(a: *HadaRule, key, v): cstring {
+    var words: i64[5];
+    if (str_eq_cstr(key, "match") == 1) {
+        if (_hada_rule_is_text(v) == 0) { return "it has to be a text such as \"*-normal.png\" or \"walls/\""; }
+        a.pattern = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
+        return 0;
+    }
+    if (str_eq_cstr(key, "kind") == 1) {
+        a.says = a.says | _HADA_SAYS_KIND;
+        _hada_kinds(&words);
+        a.kind = _hada_rule_word(v, &words, 5);
+        if (a.kind == 0) { return "it has to be \"color\", \"normal\", \"orm\", \"height\" or \"mask\""; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "effort") == 1) {
+        a.says = a.says | _HADA_SAYS_EFFORT;
+        _hada_efforts(&words);
+        a.effort = _hada_rule_word(v, &words, 3);
+        if (a.effort == 0) { return "it has to be \"draft\", \"normal\" or \"best\""; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "format") == 1) {
+        a.says = a.says | _HADA_SAYS_FORMAT;
+        _hada_formats(&words);
+        a.format = _hada_rule_word(v, &words, 5);
+        if (a.format == 0) { return "it has to be \"bc1\", \"bc3\", \"bc4\", \"bc5\" or \"bc7\""; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "size") == 1) {
+        a.says = a.says | _HADA_SAYS_SIZE;
+        if (bayan_json_v_is_int(v) == 1) { a.size = bayan_json_v_int(v); }
+        if (a.size < 4 || a.size > _HADA_SIDE) { return "it has to be a whole number from 4 to 8192"; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "as") == 1) {
+        a.says = a.says | _HADA_SAYS_AS;
+        words[0] = "ktx2";                           # in the order of HadaAs
+        words[1] = "png";
+        a.as = _hada_rule_word(v, &words, 2);
+        if (a.as == 0) { return "it has to be \"ktx2\" or \"png\""; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "from") == 1) {
+        a.says = a.says | _HADA_SAYS_FROM;
+        words[0] = "image";
+        words[1] = "height";
+        a.slopes = _hada_rule_word(v, &words, 2) - 1;
+        if (a.slopes < 0) { return "it has to be \"height\", or \"image\" for the image itself"; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "depth") == 1) {
+        a.says = a.says | _HADA_SAYS_DEPTH;
+        a.depth = 0.0;
+        if (bayan_json_v_is_int(v) == 1) { a.depth = f64_from(bayan_json_v_int(v)); }
+        if (bayan_json_v_is_float(v) == 1) { a.depth = bayan_json_v_float(v); }
+        if (hada_depth_ok(a.depth) == 0) { return "it has to be a number from -1 to 1, and not 0"; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "once") == 1 || str_eq_cstr(key, "skip") == 1) {
+        if (bayan_json_v_is_bool(v) == 0) { return "it has to be true or false"; }
+        if (str_eq_cstr(key, "once") == 1) {
+            a.says = a.says | _HADA_SAYS_ONCE;
+            a.once = bayan_json_v_bool(v);
+        } else {
+            a.says = a.says | _HADA_SAYS_SKIP;
+            a.skip = bayan_json_v_bool(v);
+        }
+        return 0;
+    }
+    return "there is no such key";
+}
+
+# Takes the tables of the file into `r`: an error code.
+fn _hada_rules_take(r: *HadaRules, root): i64 {
+    for (var i = 0; i < bayan_json_v_obj_len(root); i = i + 1) {
+        var key = bayan_json_v_obj_key(root, i);
+        var v = bayan_json_v_obj_val(root, i);
+        if (str_eq_cstr(key, "from") == 1 || str_eq_cstr(key, "to") == 1) {
+            if (_hada_rule_is_text(v) == 0) { return _hada_rules_fail(r, "it has to be the name of a folder", key, 0); }
+            var text = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
+            if (text == 0) { return HADA_ERR_MEMORY; }
+            if (str_eq_cstr(key, "from") == 1) { r.from = text; } else { r.to = text; }
+            continue;
+        }
+        if (str_eq_cstr(key, "rule") == 0) { return _hada_rules_fail(r, "there is no such key", key, 0); }
+        var n = 0;
+        if (bayan_json_v_is_arr(v) == 1) { n = bayan_json_v_arr_len(v); }
+        if (n == 0) { return _hada_rules_fail(r, "rules begin with [[rule]]", key, 0); }
+        r.list = fl_alloc(n * sizeof(HadaRule));
+        if (r.list == 0) { return HADA_ERR_MEMORY; }
+        memset(r.list, 0, n * sizeof(HadaRule));
+        r.count = n;
+        for (var k = 0; k < n; k = k + 1) {
+            var table = bayan_json_v_arr_get(v, k);
+            if (bayan_json_v_is_obj(table) == 0) { return _hada_rules_fail(r, "rules begin with [[rule]]", key, 0); }
+            var a: *HadaRule = hada_rule(r, k);
+            var named = 0;
+            for (var j = 0; j < bayan_json_v_obj_len(table); j = j + 1) {
+                var name = bayan_json_v_obj_key(table, j);
+                var why = _hada_rule_take(a, name, bayan_json_v_obj_val(table, j));
+                if (why != 0) { return _hada_rules_fail(r, why, name, k + 1); }
+                if (str_eq_cstr(name, "match") == 1) { named = 1; }
+            }
+            if (named == 0) { return _hada_rules_fail(r, "it doesn't say which images it is for", 0, k + 1); }
+            if (a.pattern == 0) { return HADA_ERR_MEMORY; }
+        }
+    }
+    if (r.from == 0) { return _hada_rules_fail(r, "it doesn't say where the images are: from", 0, 0); }
+    if (r.to == 0) { return _hada_rules_fail(r, "it doesn't say where the files go: to", 0, 0); }
+    if (r.count == 0) { return _hada_rules_fail(r, "it has no [[rule]]", 0, 0); }
+    return HADA_ERR_NONE;
+}
+
+# Reads the rules in the `len` bytes at `bytes` into `r`, which holds nothing yet; to be freed with hada_rules_drop
+# either way. An error code; for HADA_ERR_RULES `r` says what is wrong and where.
+fn hada_rules_parse(r: *HadaRules, bytes, len): i64 {
+    var a = arena_allocator_growable(65536);
+    if (a == 0) { return HADA_ERR_MEMORY; }
+    var state: u8[256];
+    memset(&state, 0, 256);
+    var bad = HADA_ERR_NONE;
+    var root = bayan_toml_v_parse_ctx_a(a, &state, bytes, len);
+    if (root != 0) { bad = _hada_rules_take(r, root); }
+    else {
+        bad = _hada_rules_fail(r, "this is no TOML", 0, 0);
+        r.line = 1;
+        for (var i = 0; i < bayan_toml_v_state_error_pos(&state) && i < len; i = i + 1) {
+            if (load8(bytes + i) == 10) { r.line = r.line + 1; }
+        }
+        var said = bayan_toml_v_state_error(&state);
+        r.word = _hada_text(said, strlen(said));
+    }
+    arena_free(allocator_state(a));
+    return bad;
+}
+
+# The same with the file `path`.
+fn hada_rules_read(r: *HadaRules, path: cstring): i64 {
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, 1048576, &len);
+    if (bytes == 0) {
+        if (len == -12) { return HADA_ERR_MEMORY; }  # ENOMEM
+        return HADA_ERR_FILE;
+    }
+    var bad = hada_rules_parse(r, bytes, len);
+    fl_free(bytes);
+    return bad;
+}
+
+# What the rules say together of the image at `path`, seen from the folder of the images: into `out`, whose `says` tells
+# what any of them named.
+fn hada_rules_for(r: *HadaRules, path: cstring, out: *HadaRule): i64 {
+    memset(out, 0, sizeof(HadaRule));
+    out.effort = HADA_NORMAL;
+    out.as = HADA_AS_KTX2;
+    out.depth = 0.02;
+    for (var i = 0; i < r.count; i = i + 1) {
+        var a: *HadaRule = hada_rule(r, i);
+        if (hada_matches(a.pattern, path) == 0) { continue; }
+        out.says = out.says | a.says;
+        if ((a.says & _HADA_SAYS_KIND) != 0) { out.kind = a.kind; }
+        if ((a.says & _HADA_SAYS_EFFORT) != 0) { out.effort = a.effort; }
+        if ((a.says & _HADA_SAYS_FORMAT) != 0) { out.format = a.format; }
+        if ((a.says & _HADA_SAYS_SIZE) != 0) { out.size = a.size; }
+        if ((a.says & _HADA_SAYS_AS) != 0) { out.as = a.as; }
+        if ((a.says & _HADA_SAYS_FROM) != 0) { out.slopes = a.slopes; }
+        if ((a.says & _HADA_SAYS_DEPTH) != 0) { out.depth = a.depth; }
+        if ((a.says & _HADA_SAYS_ONCE) != 0) { out.once = a.once; }
+        if ((a.says & _HADA_SAYS_SKIP) != 0) { out.skip = a.skip; }
+    }
+    return 0;
+}
+
+# --- folder.cyr ---
+
+# folder.cyr — all images of a folder at once, as rules say (src/rules.cyr).
+#
+# First comes a plan: which image becomes which file, and how. It finds what can't work, such as an image that no rule
+# gives a kind, before anything is written. Then each job of the plan is done.
+
+# One image and the file that it becomes. `name` is the image's path seen from the folder of the images, `from` and `to`
+# are paths to open. `error` is what is wrong with it, and `made` what became of it.
+struct HadaJob { name; from; to; kind; effort; format; size; as; slopes; depth: f64; once; error; made: HadaMade; }
+
+# The jobs, `count` at `list`, in the order of their names. `skipped` images were left out by a rule, and `wrong` jobs
+# have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER.
+struct HadaPlan { list; count; skipped; wrong; where; }
+
+# Job `i`, from 0.
+#must_use
+fn hada_job(p: *HadaPlan, i): *HadaJob { return p.list + i * sizeof(HadaJob); }
+
+# What became of a job.
+fn _hada_job_made(j: *HadaJob): *HadaMade { var p = j; return p + offsetof(HadaJob, made); }
+
+# Makes `p` an empty plan. Call it on a new record before anything else.
+fn hada_plan_init(p: *HadaPlan): i64 {
+    memset(p, 0, sizeof(HadaPlan));
+    return 0;
+}
+
+# Frees what `p` holds and leaves it empty.
+fn hada_plan_drop(p: *HadaPlan): i64 {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (j.name != 0) { fl_free(j.name); }
+        if (j.from != 0) { fl_free(j.from); }
+        if (j.to != 0) { fl_free(j.to); }
+    }
+    if (p.list != 0) { fl_free(p.list); }
+    if (p.where != 0) { fl_free(p.where); }
+    return hada_plan_init(p);
+}
+
+# ── paths ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `path` seen from the folder `base`, as a text of its own without "." and with as few ".." as can be, or 0 when memory
+# is refused. An absolute path stays one.
+fn _hada_path(base: cstring, path: cstring): i64 {
+    var n = strlen(base);
+    if (load8(path) == 47) { n = 0; }
+    var p = fl_alloc(n + strlen(path) + 4);
+    if (p == 0) { return 0; }
+    memcpy(p, base, n);
+    store8(p + n, 47);
+    memcpy(p + n + (n > 0), path, strlen(path) + 1);
+    var root = load8(p) == 47;
+    var len = root;                                  # what is written so far; it lies before what is read
+    var i = root;
+    while (load8(p + i) != 0) {
+        var end = i;
+        while (load8(p + end) != 0 && load8(p + end) != 47) { end = end + 1; }
+        var size = end - i;
+        var up = 0;
+        if (size == 2) { up = load8(p + i) == 46 && load8(p + i + 1) == 46; }
+        var here = size == 0;
+        if (size == 1) { here = load8(p + i) == 46; }
+        var back = len;                              # where the last folder that was written begins
+        while (back > root && load8(p + back - 1) != 47) { back = back - 1; }
+        if (up == 1 && len > back) {                 # is there one to go back from, and isn't it ".." itself?
+            if (len - back == 2 && load8(p + back) == 46 && load8(p + back + 1) == 46) { up = 0; }
+        } elif (up == 1) {
+            if (root == 1) { here = 1; }
+            up = 0;
+        }
+        if (up == 1) {
+            len = back;
+            if (len > root) { len = len - 1; }
+        } elif (here == 0) {
+            if (len > root) {
+                store8(p + len, 47);
+                len = len + 1;
+            }
+            memmove(p + len, p + i, size);
+            len = len + size;
+        }
+        i = end;
+        if (load8(p + i) == 47) { i = i + 1; }
+    }
+    if (len == 0) {
+        store8(p, 46);
+        len = 1;
+    }
+    store8(p + len, 0);
+    return p;
+}
+
+# 1 when `path` is `folder` or lies in it. Both come from _hada_path.
+fn _hada_inside(path: cstring, folder: cstring): i64 {
+    if (streq(folder, ".") == 1) {
+        if (load8(path) == 47) { return 0; }
+        return load8(path) != 46 || load8(path + 1) != 46;
+    }
+    var n = strlen(folder);
+    if (strlen(path) < n) { return 0; }
+    if (memeq(path, folder, n) == 0) { return 0; }
+    return load8(path + n) == 0 || load8(path + n) == 47 || load8(folder + n - 1) == 47;
+}
+
+# The folder that the file `path` lies in, as a text of its own: "." for one without a folder. 0 when memory is refused.
+fn hada_folder_of(path: cstring): i64 {
+    var end = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (load8(path + i) == 47) { end = i; } }
+    if (end == 0) {
+        if (load8(path) == 47) { return _hada_text("/", 1); }
+        return _hada_text(".", 1);
+    }
+    return _hada_text(path, end);
+}
+
+# Where the ending of a file's name begins, with its point; at the end when there is none.
+fn _hada_ending(path: cstring): i64 {
+    var n = strlen(path);
+    for (var i = n - 1; i > 0 && load8(path + i) != 47; i = i - 1) { if (load8(path + i) == 46) { return i; } }
+    return n;
+}
+
+# 1 when `path` has the ending of an image that can be read, in small or capital letters.
+#must_use
+fn hada_is_image(path: cstring): i64 {
+    var endings: i64[5];
+    endings[0] = ".png";
+    endings[1] = ".jpg";
+    endings[2] = ".jpeg";
+    endings[3] = ".bmp";
+    endings[4] = ".gif";
+    var at = path + _hada_ending(path);
+    for (var i = 0; i < 5; i = i + 1) {
+        var same = strlen(at) == strlen(endings[i]);
+        for (var j = 0; load8(endings[i] + j) != 0 && same == 1; j = j + 1) {
+            var c = load8(at + j);
+            if (c >= 65 && c <= 90) { c = c + 32; }
+            same = c == load8(endings[i] + j);
+        }
+        if (same == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Orders two paths by their bytes, so that a folder is told in the same order everywhere.
+fn _hada_by_name(a: Str, b: Str): i64 {
+    var n = str_len(a);
+    if (str_len(b) < n) { n = str_len(b); }
+    for (var i = 0; i < n; i = i + 1) {
+        var d = load8(str_data(a) + i) - load8(str_data(b) + i);
+        if (d != 0) { return d; }
+    }
+    return str_len(a) - str_len(b);
+}
+
+# Finds every image in `folder` and below, in the order of their names: their paths in `paths` and, of the folders that
+# can't be read, in `failed`, both vecs of Str.
+fn hada_images_in(folder: cstring, paths, failed): i64 {
+    var all = vec_new();
+    dir_walk_checked(str_from(folder), all, failed);
+    for (var i = 0; i < vec_len(all); i = i + 1) {
+        if (hada_is_image(str_cstr(vec_get(all, i))) == 1) { vec_push(paths, vec_get(all, i)); }
+    }
+    vec_sort_stable_by(paths, &_hada_by_name);
+    return 0;
+}
+
+# ── the plan ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The ending of a file that is written `as`.
+fn _hada_as_ending(as): cstring {
+    if (as == HADA_AS_PNG) { return ".png"; }
+    return ".ktx2";
+}
+
+# Orders two jobs by the file they write.
+fn _hada_by_target(a: *HadaJob, b: *HadaJob): i64 {
+    var i = 0;
+    while (load8(a.to + i) != 0 && load8(a.to + i) == load8(b.to + i)) { i = i + 1; }
+    return load8(a.to + i) - load8(b.to + i);
+}
+
+# The job at `p`.
+fn _hada_job_at(p): *HadaJob { return p; }
+
+# Notes every job whose file another job writes as well.
+fn _hada_same_targets(p: *HadaPlan): i64 {
+    var order = vec_new();
+    for (var i = 0; i < p.count; i = i + 1) { vec_push(order, hada_job(p, i)); }
+    vec_sort_stable_by(order, &_hada_by_target);
+    for (var i = 1; i < p.count; i = i + 1) {
+        var a: *HadaJob = _hada_job_at(vec_get(order, i - 1));
+        var b: *HadaJob = _hada_job_at(vec_get(order, i));
+        if (streq(a.to, b.to) == 1) {
+            a.error = HADA_ERR_SAME_NAME;
+            b.error = HADA_ERR_SAME_NAME;
+        }
+    }
+    return 0;
+}
+
+# Fills the job `j` for the image `path`, whose name begins at `at`, as the rules say: an error code. `target` is the
+# folder for the files.
+fn _hada_job_fill(j: *HadaJob, r: *HadaRules, path: cstring, at, target: cstring): i64 {
+    var rule: HadaRule;
+    j.from = _hada_text(path, strlen(path));
+    j.name = _hada_text(path + at, strlen(path) - at);
+    if (j.from == 0 || j.name == 0) { return HADA_ERR_MEMORY; }
+    for (var i = 0; load8(j.name + i) != 0; i = i + 1) {         # Windows has another sign between folders
+        #ifdef CYRIUS_TARGET_WIN
+        if (load8(j.name + i) == 92) { store8(j.name + i, 47); }
+        #endif
+    }
+    hada_rules_for(r, j.name, &rule);
+    j.kind = rule.kind;
+    j.effort = rule.effort;
+    j.format = rule.format;
+    j.size = rule.size;
+    j.as = rule.as;
+    j.slopes = rule.slopes;
+    j.depth = rule.depth;
+    j.once = rule.once;
+    var ending = _hada_as_ending(j.as);
+    var n = strlen(target);
+    var stem = _hada_ending(j.name);
+    j.to = fl_alloc(n + stem + strlen(ending) + 2);
+    if (j.to == 0) { return HADA_ERR_MEMORY; }
+    memcpy(j.to, target, n);
+    store8(j.to + n, 47);
+    memcpy(j.to + n + 1, j.name, stem);
+    memcpy(j.to + n + 1 + stem, ending, strlen(ending) + 1);
+    if (j.kind == 0) { j.error = HADA_ERR_NO_KIND; }
+    elif (j.slopes == 1 && j.kind != HADA_NORMAL) { j.error = HADA_ERR_SLOPES; }
+    elif (j.as == HADA_AS_KTX2 && j.format != 0) {
+        if (hada_suits(j.kind, j.format) == 0) { j.error = HADA_ERR_SUITS; }
+    }
+    return rule.skip * -1;
+}
+
+# Plans into `p`, which holds nothing yet, what the rules `r` say of all images. `base` is the folder that the rules'
+# own folders are seen from. To be freed with hada_plan_drop either way. An error code: for HADA_ERR_RULES `r` says
+# what is wrong. Jobs that can't work have an error of their own, and are counted in p.wrong.
+fn hada_plan(p: *HadaPlan, r: *HadaRules, base: cstring): i64 {
+    var source = _hada_path(base, r.from);
+    var target = _hada_path(base, r.to);
+    var bad = HADA_ERR_NONE;
+    if (source == 0 || target == 0) { bad = HADA_ERR_MEMORY; }
+    elif (_hada_inside(target, source) == 1) {
+        bad = _hada_rules_fail(r, "the files can't go to where the images are: they would be taken for images", 0, 0);
+    }
+    var paths = vec_new();
+    var failed = vec_new();
+    if (bad == HADA_ERR_NONE) { hada_images_in(source, paths, failed); }
+    if (vec_len(failed) > 0) {
+        var where = str_cstr(vec_get(failed, 0));
+        p.where = _hada_text(where, strlen(where));
+        bad = HADA_ERR_FOLDER;
+    }
+    var n = vec_len(paths);
+    if (bad == HADA_ERR_NONE && n > 0) {
+        p.list = fl_alloc(n * sizeof(HadaJob));
+        if (p.list == 0) { bad = HADA_ERR_MEMORY; }
+        else { memset(p.list, 0, n * sizeof(HadaJob)); }
+    }
+    if (bad == HADA_ERR_NONE) {
+        var at = strlen(source) + 1;
+        if (streq(source, "/") == 1) { at = 1; }
+        for (var i = 0; i < n && bad == HADA_ERR_NONE; i = i + 1) {
+            var j: *HadaJob = hada_job(p, p.count);
+            p.count = p.count + 1;
+            bad = _hada_job_fill(j, r, str_cstr(vec_get(paths, i)), at, target);
+            if (bad == -1) {                         # skipped: its place is for the next one
+                fl_free(j.name);
+                fl_free(j.from);
+                fl_free(j.to);
+                memset(j, 0, sizeof(HadaJob));
+                p.count = p.count - 1;
+                p.skipped = p.skipped + 1;
+                bad = HADA_ERR_NONE;
+            }
+        }
+        if (bad == HADA_ERR_NONE) { _hada_same_targets(p); }
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(p, i);
+            if (j.error != HADA_ERR_NONE) { p.wrong = p.wrong + 1; }
+        }
+    }
+    if (source != 0) { fl_free(source); }
+    if (target != 0) { fl_free(target); }
+    return bad;
+}
+
+# ── doing it ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes the folder that the file `path` is to lie in, and those above it: an error code.
+fn _hada_make_folder(path: cstring): i64 {
+    var folder = hada_folder_of(path);
+    if (folder == 0) { return HADA_ERR_MEMORY; }
+    var made = xmkdir_p(folder, 493);                # 0755
+    fl_free(folder);
+    if (made != 0) { return HADA_ERR_WRITE; }
+    return HADA_ERR_NONE;
+}
+
+# Does job `j` with `processes` at work: an error code, which it notes in the job. What it wrote is in j.made.
+fn hada_do(j: *HadaJob, processes): i64 {
+    var im: HadaImage;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_bytes_init(&out);
+    var bad = hada_read(&im, j.from, 0);
+    if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    if (bad == HADA_ERR_NONE) {
+        var h: HadaHow;
+        h.effort = j.effort;
+        h.format = j.format;
+        h.jobs = processes;
+        h.size = j.size;
+        bad = hada_make(&im, j.kind, j.as, &h, &out, _hada_job_made(j));
+    }
+    if (bad == HADA_ERR_NONE) { bad = _hada_make_folder(j.to); }
+    if (bad == HADA_ERR_NONE) { bad = hada_save(&out, j.to); }
+    hada_bytes_drop(&out);
+    hada_image_drop(&im);
+    j.error = bad;
+    return bad;
 }
 
 # --- params.cyr ---
@@ -2165,7 +2938,8 @@ fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
             }
         } elif (streq(word, "--json") == 1 && shows == 1) { json = 1; }
         elif (streq(word, "--png") == 1 && writes == 1) { png = 1; }
-        elif (load8(word) == 45 && writes == 1 && last == 0 && streq(word, "--format") == 0) {
+        elif (load8(word) == 45 && writes == 1 && last == 0 && streq(word, "--format") == 0
+          && streq(word, "--size") == 0) {
             i = i + 1;
             if (_hada_how(&h, word, argv(i)) == 0) { return _hada_usage(title); }
         }

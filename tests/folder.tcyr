@@ -1,0 +1,217 @@
+# folder.tcyr — paths, and a whole folder planned and made as rules say.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+
+# 1 when `path` seen from `base` is `want`.
+fn seen(base: cstring, path: cstring, want: cstring): i64 {
+    var p = _hada_path(base, path);
+    var ok = streq(p, want);
+    if (ok == 0) { println(p); }
+    fl_free(p);
+    return ok;
+}
+
+# 1 when the folder of the file `path` is `want`.
+fn folder_is(path: cstring, want: cstring): i64 {
+    var p = hada_folder_of(path);
+    var ok = streq(p, want);
+    fl_free(p);
+    return ok;
+}
+
+# Paths as texts.
+fn paths() {
+    test_group("a path seen from a folder");
+    assert(seen("a/b", "c", "a/b/c") == 1 && seen(".", "c", "c") == 1, "below it");
+    assert(seen("a/b", "../c", "a/c") == 1 && seen("a/b", "../../c", "c") == 1, "beside it");
+    assert(seen("a", "../../c", "../c") == 1 && seen(".", "../..", "../..") == 1, "above where we are");
+    assert(seen("..", "../c", "../../c") == 1, "...from above");
+    assert(seen("a", "/c//d/./e/", "/c/d/e") == 1 && seen("/a", "../../c", "/c") == 1, "from the root");
+    assert(seen("a", "..", ".") == 1 && seen("/", ".", "/") == 1 && seen("a/", ".", "a") == 1, "nothing but a folder");
+    assert(seen("a", "b/../..", ".") == 1 && seen(".", "...", "...") == 1, "there and back");
+    assert(folder_is("a/b/c.toml", "a/b") == 1 && folder_is("c.toml", ".") == 1 && folder_is("/c", "/") == 1,
+      "its folder");
+    test_group("what lies in what");
+    assert(_hada_inside("a/b", "a") == 1 && _hada_inside("a", "a") == 1 && _hada_inside("a/b", ".") == 1, "inside");
+    assert(_hada_inside("ab", "a") == 0 && _hada_inside("a", "a/b") == 0 && _hada_inside("b", "a") == 0, "not inside");
+    assert(_hada_inside("../a", ".") == 0 && _hada_inside("/a", ".") == 0 && _hada_inside("/a", "/") == 1, "above");
+    assert(hada_is_image("a/b.PnG") == 1 && hada_is_image("b.jpeg") == 1, "an image by its name");
+    assert(hada_is_image("png") == 0 && hada_is_image("a.png/b") == 0 && hada_is_image("a.pngs") == 0,
+      "...and no image");
+    return 0;
+}
+
+# Plans for the test images with the rules `text`: an error code.
+fn plan(p: *HadaPlan, r: *HadaRules, text: cstring): i64 {
+    hada_plan_drop(p);
+    hada_rules_drop(r);
+    var bad = hada_rules_parse(r, text, strlen(text));
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, "tests"); }
+    return bad;
+}
+
+# The job for the image `name`, or 0.
+fn job(p: *HadaPlan, name: cstring): *HadaJob {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (streq(j.name, name) == 1) { return j; }
+    }
+    return 0;
+}
+
+# What is planned.
+fn plans(p: *HadaPlan, r: *HadaRules) {
+    test_group("a plan");
+    assert_eq(plan(p, r, "from = \"images\"\nto = \"../build/folder\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
+        + "[[rule]]\nmatch = \"ramp.bmp\"\nas = \"png\"\n[[rule]]\nmatch = \"huge.png\"\nskip = true\n"), 0,
+      "for the test images");
+    assert(p.count == 4 && p.skipped == 1 && p.wrong == 0, "four of five, and make.py is none");
+    var j: *HadaJob = hada_job(p, 0);
+    var k: *HadaJob = hada_job(p, 3);
+    assert(streq(j.name, "plain.jpg") == 1 && streq(k.name, "two.gif") == 1, "in the order of their names");
+    assert(streq(j.from, "tests/images/plain.jpg") == 1 && streq(j.to, "build/folder/plain.ktx2") == 1, "from and to");
+    j = job(p, "ramp.bmp");
+    assert(streq(j.to, "build/folder/ramp.png") == 1 && j.as == HADA_AS_PNG, "one as PNG");
+
+    test_group("what can't work is found first");
+    plan(p, r, "from = \"images\"\nto = \"../build/folder\"\n[[rule]]\nmatch = \"*.png\"\nkind = \"color\"\n"
+
+      + "[[rule]]\nmatch = \"ramp.*\"\nkind = \"mask\"\n"
+      + "[[rule]]\nmatch = \"plain.jpg\"\nkind = \"color\"\nfrom = \"height\"\n"
+      + "[[rule]]\nmatch = \"huge.png\"\nformat = \"bc5\"\n");
+    assert_eq(p.wrong, 5, "all five have something");
+    j = job(p, "two.gif");
+    assert_eq(j.error, HADA_ERR_NO_KIND, "no kind");
+    j = job(p, "ramp.png");
+    k = job(p, "ramp.bmp");
+    assert(j.error == HADA_ERR_SAME_NAME && k.error == HADA_ERR_SAME_NAME, "one name for two");
+    j = job(p, "plain.jpg");
+    assert_eq(j.error, HADA_ERR_SLOPES, "heights for a color");
+    j = job(p, "huge.png");
+    assert_eq(j.error, HADA_ERR_SUITS, "colors in two channels");
+    assert_eq(plan(p, r, "from = \"images\"\nto = \"images/out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"),
+      HADA_ERR_RULES, "files among the images");
+    assert_eq(plan(p, r, "from = \"none\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"), HADA_ERR_FOLDER,
+      "no folder");
+    assert_eq(streq(p.where, "tests/none"), 1, "...which is named");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 60) {
+        hada_plan_drop(p);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_plan(p, r, "tests/none/..");
+        fl_fail_after(-1);
+        hada_plan_drop(p);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code != HADA_ERR_MEMORY) { break; }
+        steps = steps + 1;
+    }
+    assert(steps == 2 && clean == 1, "memory refused for the two folders");
+    plan(p, r, "from = \"images\"\nto = \"../build/folder\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n");
+    steps = 0;
+    while (steps < 60) {
+        hada_plan_drop(p);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_plan(p, r, "tests");
+        fl_fail_after(-1);
+        hada_plan_drop(p);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code != HADA_ERR_MEMORY) { break; }
+        steps = steps + 1;
+    }
+    assert(steps == 18 && clean == 1, "...for the list, and three texts of each of five jobs");
+    return 0;
+}
+
+# What is made.
+fn making(p: *HadaPlan, r: *HadaRules) {
+    test_group("made as planned");
+    assert_eq(plan(p, r, "from = \"images\"\nto = \"../build/folder/new\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
+
+        + "[[rule]]\nmatch = \"ramp.bmp\"\nskip = true\n"
+        + "[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\n"
+        + "size = 8\n"), 0, "four jobs");
+    var j: *HadaJob = job(p, "ramp.png");
+    assert_eq(hada_do(j, 1), HADA_ERR_NONE, "into a folder that isn't there yet");
+    var told: *HadaMade = _hada_job_made(j);
+    assert(told.width == 16 && told.height == 8 && told.levels == 5 && told.format == HADA_BC7, "what it holds");
+    j = job(p, "plain.jpg");
+    assert_eq(hada_do(j, 2), HADA_ERR_NONE, "heights, with two processes");
+    told = _hada_job_made(j);
+    assert(told.width == 8 && told.height == 8 && told.levels == 4 && told.format == HADA_BC5,
+      "smaller, and directions");
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), j.to, 65536, &len);
+    assert(len == told.bytes && load32(bytes + 12) == 141 && load32(bytes + 20) == 8, "and so says the file");
+    fl_free(bytes);
+    j = job(p, "huge.png");
+    assert(hada_do(j, 1) == HADA_ERR_TOO_BIG && j.error == HADA_ERR_TOO_BIG, "an image that is too large");
+    j = job(p, "two.gif");
+    assert_eq(hada_do(j, 1), HADA_ERR_SIDES, "one with odd sides");
+
+    test_group("a smaller first level");
+    var im: HadaImage;
+    var whole: HadaBytes;
+    var small: HadaBytes;
+    var made: HadaMade;
+    var h: HadaHow;
+    hada_image_init(&im);
+    hada_bytes_init(&whole);
+    hada_bytes_init(&small);
+    memset(&h, 0, sizeof(HadaHow));
+    h.jobs = 1;
+    picture(&im, 64, 32, 0);
+    hada_make(&im, HADA_COLOR, HADA_AS_KTX2, &h, &whole, &made);
+    assert_eq(made.levels, 7, "without a limit all seven levels");
+    h.size = 31;
+    hada_make(&im, HADA_COLOR, HADA_AS_KTX2, &h, &small, &made);
+    assert(made.width == 16 && made.height == 8 && made.levels == 5, "at most 31: halved twice");
+    var same = 0;
+    for (var k = 0; k < 5; k = k + 1) {
+        var a = whole.data + 80 + 24 * (k + 2);
+        var b = small.data + 80 + 24 * k;
+        if (load64(a + 8) == load64(b + 8)) {
+            same = same + memeq(whole.data + load64(a), small.data + load64(b), load64(a + 8));
+        }
+    }
+    assert_eq(same, 5, "...and each is the very level of the whole file");
+    hada_bytes_drop(&small);
+    h.size = 32;
+    hada_make(&im, HADA_COLOR, HADA_AS_PNG, &h, &small, &made);
+    var back: HadaImage;
+    hada_image_init(&back);
+    hada_decode(&back, small.data, small.size, 0);
+    assert(back.width == 32 && back.height == 16 && made.levels == 0, "a PNG as well: at most 32 is 32");
+    hada_image_drop(&back);
+    hada_bytes_drop(&small);
+    hada_image_drop(&im);
+    picture(&im, 16, 64, 0);
+    hada_make(&im, HADA_COLOR, HADA_AS_PNG, &h, &small, &made);
+    assert(made.width == 8 && made.height == 32, "the height counts as well");
+    hada_bytes_drop(&small);
+    hada_bytes_drop(&whole);
+    hada_image_drop(&im);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var p: HadaPlan;
+    var r: HadaRules;
+    hada_plan_init(&p);
+    hada_rules_init(&r);
+    paths();
+    plans(&p, &r);
+    making(&p, &r);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

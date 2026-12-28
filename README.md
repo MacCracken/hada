@@ -4,7 +4,7 @@
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
 > **Status: 0.1.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
-> from heights. Images are checked, and textures computed. A whole folder at once comes next
+> from heights. Images are checked, textures computed, and a whole folder made by rules
 > ([roadmap](docs/development/roadmap.md)). Names may still change before 1.0.
 
 ## The command
@@ -46,10 +46,14 @@ build/hada check textures/normals --kind normal
 It names sides that are no multiples of 4, an image that looks like another kind, a normal map whose y points down, and with `--repeats` edges that don't
 meet. Without `--kind` it looks at sizes and edges only.
 
+**A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.toml` say: what kind an image is by its name or folder, how large it may be,
+with how much effort. [A whole folder](docs/guides/a-whole-folder.md) shows how.
+
 | Option, for `.ktx2` | Does |
 |---|---|
 | `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
 | `--format bc7` | another format than the one that suits the kind and the effort: `bc1`, `bc3`, `bc4`, `bc5` or `bc7`, if it can hold the kind |
+| `--size 512` | halves the image until no side has more texels. For `.png` too |
 | `--jobs 4` | how many processes share the work: up to 8 by itself. The file is the same with any number |
 
 It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the

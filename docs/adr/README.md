@@ -32,3 +32,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0009](0009-a-mipmap-is-an-exact-average.md) | A mipmap is the exact average of the one before it | — |
 | [0010](0010-depth-is-a-part-of-the-width.md) | The depth of a height map is a part of its width | — |
 | [0011](0011-check-says-what-was-measured.md) | `check` warns by limits that were measured | — |
+| [0012](0012-rules-one-over-the-other.md) | A folder is made by rules that lie one over the other | — |

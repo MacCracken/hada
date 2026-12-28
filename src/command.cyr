@@ -88,32 +88,63 @@ fn hada_usual_processes(): i64 {
     return n;
 }
 
-# How a .ktx2 file is to be made, as the command line says; each is 0 when it says nothing.
-struct HadaHow { effort; format; jobs; }
+# The words for kinds, in the order of HadaKind, at `words`.
+fn _hada_kinds(words: *i64): i64 {
+    words[0] = "color";
+    words[1] = "normal";
+    words[2] = "orm";
+    words[3] = "height";
+    words[4] = "mask";
+    return 5;
+}
+
+# Those for efforts, in the order of HadaEffort.
+fn _hada_efforts(words: *i64): i64 {
+    words[0] = "draft";
+    words[1] = "normal";
+    words[2] = "best";
+    return 3;
+}
+
+# Those for formats, in the order of HadaFormat.
+fn _hada_formats(words: *i64): i64 {
+    words[0] = "bc1";
+    words[1] = "bc3";
+    words[2] = "bc4";
+    words[3] = "bc5";
+    words[4] = "bc7";
+    return 5;
+}
+
+# The kind called `word`, or 0.
+#must_use
+fn hada_kind_named(word: cstring): i64 {
+    var words: i64[5];
+    return _hada_which(word, &words, _hada_kinds(&words));
+}
+
+# How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
+# texels that a side may have: the image is halved until it keeps to that.
+struct HadaHow { effort; format; jobs; size; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
-    var efforts: i64[3];
-    var formats: i64[5];
-    efforts[0] = "draft";
-    efforts[1] = "normal";
-    efforts[2] = "best";
-    formats[0] = "bc1";                              # in the order of HadaFormat
-    formats[1] = "bc3";
-    formats[2] = "bc4";
-    formats[3] = "bc5";
-    formats[4] = "bc7";
+    var words: i64[5];
     if (streq(word, "--effort") == 1) {
-        h.effort = _hada_which(value, &efforts, 3);
+        h.effort = _hada_which(value, &words, _hada_efforts(&words));
         return h.effort != 0;
     }
     if (streq(word, "--format") == 1) {
-        h.format = _hada_which(value, &formats, 5);
+        h.format = _hada_which(value, &words, _hada_formats(&words));
         return h.format != 0;
     }
     if (streq(word, "--jobs") == 1) {
         h.jobs = _hada_whole(value, HADA_MAX_PROCESSES);
         return h.jobs != 0;
+    }
+    if (streq(word, "--size") == 1) {
+        h.size = _hada_whole(value, _HADA_SIDE);
+        return h.size >= 4;
     }
     return 0;
 }
@@ -129,56 +160,86 @@ fn hada_format_name(format): cstring {
     return "unknown";
 }
 
+# What a file holds: the width and height of its first level, how many levels, and its format; 0 for both in a PNG.
+struct HadaMade { width; height; levels; format; bytes; }
+
+# Makes a file of `im`, taken for `kind`, in `out`, which holds nothing yet; to be freed with hada_bytes_drop. `as` is a
+# HadaAs. What it holds is noted in `told`. An error code.
+fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *HadaMade): i64 {
+    var m: HadaMipmaps;
+    hada_mipmaps_init(&m);
+    memset(told, 0, sizeof(HadaMade));
+    var bad = hada_mipmaps(im, kind, &m);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    # The same chain without its first levels, as long as they are too large. It holds nothing of its own.
+    var small: HadaMipmaps;
+    memcpy(&small, &m, sizeof(HadaMipmaps));
+    var l: *HadaLevel = hada_level(&small, 0);
+    while (h.size > 0 && (l.width > h.size || l.height > h.size)) {
+        small.list = small.list + sizeof(HadaLevel);
+        small.count = small.count - 1;
+        l = hada_level(&small, 0);
+    }
+    told.width = l.width;
+    told.height = l.height;
+    if (as == HADA_AS_PNG) {
+        var one: HadaImage;
+        hada_image_init(&one);
+        one.pixels = l.pixels;
+        one.width = l.width;
+        one.height = l.height;
+        bad = hada_png(&one, out);
+    } else {
+        var o: HadaOptions;
+        var effort = h.effort;
+        if (effort == 0) { effort = HADA_NORMAL; }
+        hada_options(&o, &small, effort);
+        if (h.format != 0) { o.format = h.format; }
+        o.processes = h.jobs;
+        if (h.jobs == 0) { o.processes = hada_usual_processes(); }
+        bad = hada_ktx2(&small, &o, out);
+        told.levels = small.count;
+        told.format = o.format;
+    }
+    told.bytes = out.size;
+    hada_mipmaps_drop(&m);
+    return bad;
+}
+
+# Says what the file `path` holds.
+fn _hada_tell(path: cstring, told: *HadaMade): i64 {
+    _hada_say(path);
+    _hada_say(": ");
+    _hada_say_int(told.width);
+    _hada_say(" x ");
+    _hada_say_int(told.height);
+    if (told.levels > 0) {
+        _hada_say(", ");
+        _hada_say_int(told.levels);
+        _hada_say(" levels, ");
+        _hada_say(hada_format_name(told.format));
+    } else { _hada_say(", PNG"); }
+    _hada_say(", ");
+    _hada_say_int(told.bytes);
+    return println(" bytes");
+}
+
 # Writes `im`, taken for `kind`, to the file `to` and says so: a PNG when its name ends in .png, and else a KTX2 file
 # made as `h` says. `from` is what to name when the image itself is at fault. The exit code.
 fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring, h: *HadaHow): i64 {
     var out: HadaBytes;
-    var m: HadaMipmaps;
-    var o: HadaOptions;
+    var told: HadaMade;
     hada_bytes_init(&out);
-    hada_mipmaps_init(&m);
-    var what = "PNG";
-    var bad = HADA_ERR_NONE;
-    if (_hada_ends(to, ".png") == 1) {
-        if (kind != HADA_COLOR) { hada_make_opaque(im); }
-        bad = hada_png(im, &out);
-    } else {
-        bad = hada_mipmaps(im, kind, &m);
-        if (bad == HADA_ERR_NONE) {
-            var effort = h.effort;
-            if (effort == 0) { effort = HADA_NORMAL; }
-            hada_options(&o, &m, effort);
-            if (h.format != 0) { o.format = h.format; }
-            o.processes = h.jobs;
-            if (h.jobs == 0) { o.processes = hada_usual_processes(); }
-            bad = hada_ktx2(&m, &o, &out);
-        }
-        what = hada_format_name(o.format);
-    }
+    var as = HADA_AS_KTX2;
+    if (_hada_ends(to, ".png") == 1) { as = HADA_AS_PNG; }
     var at = from;
+    var bad = hada_make(im, kind, as, h, &out, &told);
     if (bad == HADA_ERR_NONE) {
         at = to;
         bad = hada_save(&out, to);
     }
-    if (bad == HADA_ERR_NONE) {
-        _hada_say(to);
-        _hada_say(": ");
-        _hada_say_int(im.width);
-        _hada_say(" x ");
-        _hada_say_int(im.height);
-        if (m.count > 0) {
-            _hada_say(", ");
-            _hada_say_int(m.count);
-            _hada_say(" levels");
-        }
-        _hada_say(", ");
-        _hada_say(what);
-        _hada_say(", ");
-        _hada_say_int(out.size);
-        println(" bytes");
-    }
     hada_bytes_drop(&out);
-    hada_mipmaps_drop(&m);
     if (bad != HADA_ERR_NONE) { return _hada_failed(title, at, bad); }
+    _hada_tell(to, &told);
     return 0;
 }

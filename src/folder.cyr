@@ -1,0 +1,327 @@
+# folder.cyr — all images of a folder at once, as rules say (src/rules.cyr).
+#
+# First comes a plan: which image becomes which file, and how. It finds what can't work, such as an image that no rule
+# gives a kind, before anything is written. Then each job of the plan is done.
+
+# One image and the file that it becomes. `name` is the image's path seen from the folder of the images, `from` and `to`
+# are paths to open. `error` is what is wrong with it, and `made` what became of it.
+struct HadaJob { name; from; to; kind; effort; format; size; as; slopes; depth: f64; once; error; made: HadaMade; }
+
+# The jobs, `count` at `list`, in the order of their names. `skipped` images were left out by a rule, and `wrong` jobs
+# have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER.
+struct HadaPlan { list; count; skipped; wrong; where; }
+
+# Job `i`, from 0.
+#must_use
+fn hada_job(p: *HadaPlan, i): *HadaJob { return p.list + i * sizeof(HadaJob); }
+
+# What became of a job.
+fn _hada_job_made(j: *HadaJob): *HadaMade { var p = j; return p + offsetof(HadaJob, made); }
+
+# Makes `p` an empty plan. Call it on a new record before anything else.
+fn hada_plan_init(p: *HadaPlan): i64 {
+    memset(p, 0, sizeof(HadaPlan));
+    return 0;
+}
+
+# Frees what `p` holds and leaves it empty.
+fn hada_plan_drop(p: *HadaPlan): i64 {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (j.name != 0) { fl_free(j.name); }
+        if (j.from != 0) { fl_free(j.from); }
+        if (j.to != 0) { fl_free(j.to); }
+    }
+    if (p.list != 0) { fl_free(p.list); }
+    if (p.where != 0) { fl_free(p.where); }
+    return hada_plan_init(p);
+}
+
+# ── paths ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `path` seen from the folder `base`, as a text of its own without "." and with as few ".." as can be, or 0 when memory
+# is refused. An absolute path stays one.
+fn _hada_path(base: cstring, path: cstring): i64 {
+    var n = strlen(base);
+    if (load8(path) == 47) { n = 0; }
+    var p = fl_alloc(n + strlen(path) + 4);
+    if (p == 0) { return 0; }
+    memcpy(p, base, n);
+    store8(p + n, 47);
+    memcpy(p + n + (n > 0), path, strlen(path) + 1);
+    var root = load8(p) == 47;
+    var len = root;                                  # what is written so far; it lies before what is read
+    var i = root;
+    while (load8(p + i) != 0) {
+        var end = i;
+        while (load8(p + end) != 0 && load8(p + end) != 47) { end = end + 1; }
+        var size = end - i;
+        var up = 0;
+        if (size == 2) { up = load8(p + i) == 46 && load8(p + i + 1) == 46; }
+        var here = size == 0;
+        if (size == 1) { here = load8(p + i) == 46; }
+        var back = len;                              # where the last folder that was written begins
+        while (back > root && load8(p + back - 1) != 47) { back = back - 1; }
+        if (up == 1 && len > back) {                 # is there one to go back from, and isn't it ".." itself?
+            if (len - back == 2 && load8(p + back) == 46 && load8(p + back + 1) == 46) { up = 0; }
+        } elif (up == 1) {
+            if (root == 1) { here = 1; }
+            up = 0;
+        }
+        if (up == 1) {
+            len = back;
+            if (len > root) { len = len - 1; }
+        } elif (here == 0) {
+            if (len > root) {
+                store8(p + len, 47);
+                len = len + 1;
+            }
+            memmove(p + len, p + i, size);
+            len = len + size;
+        }
+        i = end;
+        if (load8(p + i) == 47) { i = i + 1; }
+    }
+    if (len == 0) {
+        store8(p, 46);
+        len = 1;
+    }
+    store8(p + len, 0);
+    return p;
+}
+
+# 1 when `path` is `folder` or lies in it. Both come from _hada_path.
+fn _hada_inside(path: cstring, folder: cstring): i64 {
+    if (streq(folder, ".") == 1) {
+        if (load8(path) == 47) { return 0; }
+        return load8(path) != 46 || load8(path + 1) != 46;
+    }
+    var n = strlen(folder);
+    if (strlen(path) < n) { return 0; }
+    if (memeq(path, folder, n) == 0) { return 0; }
+    return load8(path + n) == 0 || load8(path + n) == 47 || load8(folder + n - 1) == 47;
+}
+
+# The folder that the file `path` lies in, as a text of its own: "." for one without a folder. 0 when memory is refused.
+fn hada_folder_of(path: cstring): i64 {
+    var end = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (load8(path + i) == 47) { end = i; } }
+    if (end == 0) {
+        if (load8(path) == 47) { return _hada_text("/", 1); }
+        return _hada_text(".", 1);
+    }
+    return _hada_text(path, end);
+}
+
+# Where the ending of a file's name begins, with its point; at the end when there is none.
+fn _hada_ending(path: cstring): i64 {
+    var n = strlen(path);
+    for (var i = n - 1; i > 0 && load8(path + i) != 47; i = i - 1) { if (load8(path + i) == 46) { return i; } }
+    return n;
+}
+
+# 1 when `path` has the ending of an image that can be read, in small or capital letters.
+#must_use
+fn hada_is_image(path: cstring): i64 {
+    var endings: i64[5];
+    endings[0] = ".png";
+    endings[1] = ".jpg";
+    endings[2] = ".jpeg";
+    endings[3] = ".bmp";
+    endings[4] = ".gif";
+    var at = path + _hada_ending(path);
+    for (var i = 0; i < 5; i = i + 1) {
+        var same = strlen(at) == strlen(endings[i]);
+        for (var j = 0; load8(endings[i] + j) != 0 && same == 1; j = j + 1) {
+            var c = load8(at + j);
+            if (c >= 65 && c <= 90) { c = c + 32; }
+            same = c == load8(endings[i] + j);
+        }
+        if (same == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Orders two paths by their bytes, so that a folder is told in the same order everywhere.
+fn _hada_by_name(a: Str, b: Str): i64 {
+    var n = str_len(a);
+    if (str_len(b) < n) { n = str_len(b); }
+    for (var i = 0; i < n; i = i + 1) {
+        var d = load8(str_data(a) + i) - load8(str_data(b) + i);
+        if (d != 0) { return d; }
+    }
+    return str_len(a) - str_len(b);
+}
+
+# Finds every image in `folder` and below, in the order of their names: their paths in `paths` and, of the folders that
+# can't be read, in `failed`, both vecs of Str.
+fn hada_images_in(folder: cstring, paths, failed): i64 {
+    var all = vec_new();
+    dir_walk_checked(str_from(folder), all, failed);
+    for (var i = 0; i < vec_len(all); i = i + 1) {
+        if (hada_is_image(str_cstr(vec_get(all, i))) == 1) { vec_push(paths, vec_get(all, i)); }
+    }
+    vec_sort_stable_by(paths, &_hada_by_name);
+    return 0;
+}
+
+# ── the plan ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The ending of a file that is written `as`.
+fn _hada_as_ending(as): cstring {
+    if (as == HADA_AS_PNG) { return ".png"; }
+    return ".ktx2";
+}
+
+# Orders two jobs by the file they write.
+fn _hada_by_target(a: *HadaJob, b: *HadaJob): i64 {
+    var i = 0;
+    while (load8(a.to + i) != 0 && load8(a.to + i) == load8(b.to + i)) { i = i + 1; }
+    return load8(a.to + i) - load8(b.to + i);
+}
+
+# The job at `p`.
+fn _hada_job_at(p): *HadaJob { return p; }
+
+# Notes every job whose file another job writes as well.
+fn _hada_same_targets(p: *HadaPlan): i64 {
+    var order = vec_new();
+    for (var i = 0; i < p.count; i = i + 1) { vec_push(order, hada_job(p, i)); }
+    vec_sort_stable_by(order, &_hada_by_target);
+    for (var i = 1; i < p.count; i = i + 1) {
+        var a: *HadaJob = _hada_job_at(vec_get(order, i - 1));
+        var b: *HadaJob = _hada_job_at(vec_get(order, i));
+        if (streq(a.to, b.to) == 1) {
+            a.error = HADA_ERR_SAME_NAME;
+            b.error = HADA_ERR_SAME_NAME;
+        }
+    }
+    return 0;
+}
+
+# Fills the job `j` for the image `path`, whose name begins at `at`, as the rules say: an error code. `target` is the
+# folder for the files.
+fn _hada_job_fill(j: *HadaJob, r: *HadaRules, path: cstring, at, target: cstring): i64 {
+    var rule: HadaRule;
+    j.from = _hada_text(path, strlen(path));
+    j.name = _hada_text(path + at, strlen(path) - at);
+    if (j.from == 0 || j.name == 0) { return HADA_ERR_MEMORY; }
+    for (var i = 0; load8(j.name + i) != 0; i = i + 1) {         # Windows has another sign between folders
+        #ifdef CYRIUS_TARGET_WIN
+        if (load8(j.name + i) == 92) { store8(j.name + i, 47); }
+        #endif
+    }
+    hada_rules_for(r, j.name, &rule);
+    j.kind = rule.kind;
+    j.effort = rule.effort;
+    j.format = rule.format;
+    j.size = rule.size;
+    j.as = rule.as;
+    j.slopes = rule.slopes;
+    j.depth = rule.depth;
+    j.once = rule.once;
+    var ending = _hada_as_ending(j.as);
+    var n = strlen(target);
+    var stem = _hada_ending(j.name);
+    j.to = fl_alloc(n + stem + strlen(ending) + 2);
+    if (j.to == 0) { return HADA_ERR_MEMORY; }
+    memcpy(j.to, target, n);
+    store8(j.to + n, 47);
+    memcpy(j.to + n + 1, j.name, stem);
+    memcpy(j.to + n + 1 + stem, ending, strlen(ending) + 1);
+    if (j.kind == 0) { j.error = HADA_ERR_NO_KIND; }
+    elif (j.slopes == 1 && j.kind != HADA_NORMAL) { j.error = HADA_ERR_SLOPES; }
+    elif (j.as == HADA_AS_KTX2 && j.format != 0) {
+        if (hada_suits(j.kind, j.format) == 0) { j.error = HADA_ERR_SUITS; }
+    }
+    return rule.skip * -1;
+}
+
+# Plans into `p`, which holds nothing yet, what the rules `r` say of all images. `base` is the folder that the rules'
+# own folders are seen from. To be freed with hada_plan_drop either way. An error code: for HADA_ERR_RULES `r` says
+# what is wrong. Jobs that can't work have an error of their own, and are counted in p.wrong.
+fn hada_plan(p: *HadaPlan, r: *HadaRules, base: cstring): i64 {
+    var source = _hada_path(base, r.from);
+    var target = _hada_path(base, r.to);
+    var bad = HADA_ERR_NONE;
+    if (source == 0 || target == 0) { bad = HADA_ERR_MEMORY; }
+    elif (_hada_inside(target, source) == 1) {
+        bad = _hada_rules_fail(r, "the files can't go to where the images are: they would be taken for images", 0, 0);
+    }
+    var paths = vec_new();
+    var failed = vec_new();
+    if (bad == HADA_ERR_NONE) { hada_images_in(source, paths, failed); }
+    if (vec_len(failed) > 0) {
+        var where = str_cstr(vec_get(failed, 0));
+        p.where = _hada_text(where, strlen(where));
+        bad = HADA_ERR_FOLDER;
+    }
+    var n = vec_len(paths);
+    if (bad == HADA_ERR_NONE && n > 0) {
+        p.list = fl_alloc(n * sizeof(HadaJob));
+        if (p.list == 0) { bad = HADA_ERR_MEMORY; }
+        else { memset(p.list, 0, n * sizeof(HadaJob)); }
+    }
+    if (bad == HADA_ERR_NONE) {
+        var at = strlen(source) + 1;
+        if (streq(source, "/") == 1) { at = 1; }
+        for (var i = 0; i < n && bad == HADA_ERR_NONE; i = i + 1) {
+            var j: *HadaJob = hada_job(p, p.count);
+            p.count = p.count + 1;
+            bad = _hada_job_fill(j, r, str_cstr(vec_get(paths, i)), at, target);
+            if (bad == -1) {                         # skipped: its place is for the next one
+                fl_free(j.name);
+                fl_free(j.from);
+                fl_free(j.to);
+                memset(j, 0, sizeof(HadaJob));
+                p.count = p.count - 1;
+                p.skipped = p.skipped + 1;
+                bad = HADA_ERR_NONE;
+            }
+        }
+        if (bad == HADA_ERR_NONE) { _hada_same_targets(p); }
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(p, i);
+            if (j.error != HADA_ERR_NONE) { p.wrong = p.wrong + 1; }
+        }
+    }
+    if (source != 0) { fl_free(source); }
+    if (target != 0) { fl_free(target); }
+    return bad;
+}
+
+# ── doing it ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Makes the folder that the file `path` is to lie in, and those above it: an error code.
+fn _hada_make_folder(path: cstring): i64 {
+    var folder = hada_folder_of(path);
+    if (folder == 0) { return HADA_ERR_MEMORY; }
+    var made = xmkdir_p(folder, 493);                # 0755
+    fl_free(folder);
+    if (made != 0) { return HADA_ERR_WRITE; }
+    return HADA_ERR_NONE;
+}
+
+# Does job `j` with `processes` at work: an error code, which it notes in the job. What it wrote is in j.made.
+fn hada_do(j: *HadaJob, processes): i64 {
+    var im: HadaImage;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_bytes_init(&out);
+    var bad = hada_read(&im, j.from, 0);
+    if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    if (bad == HADA_ERR_NONE) {
+        var h: HadaHow;
+        h.effort = j.effort;
+        h.format = j.format;
+        h.jobs = processes;
+        h.size = j.size;
+        bad = hada_make(&im, j.kind, j.as, &h, &out, _hada_job_made(j));
+    }
+    if (bad == HADA_ERR_NONE) { bad = _hada_make_folder(j.to); }
+    if (bad == HADA_ERR_NONE) { bad = hada_save(&out, j.to); }
+    hada_bytes_drop(&out);
+    hada_image_drop(&im);
+    j.error = bad;
+    return bad;
+}

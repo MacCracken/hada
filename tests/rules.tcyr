@@ -1,0 +1,239 @@
+# rules.tcyr — which image a pattern means, what rules say together, and what is wrong with a file of rules.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+
+# 1 when the text s fits the pattern p, tried the plainest way: every length for every star. For short ones only.
+fn fits(p, s): i64 {
+    var c = load8(p);
+    if (c == 0) { return load8(s) == 0; }
+    if (c == 42) {
+        var all = load8(p + 1) == 42;
+        var rest = p + 1 + all;
+        var i = 0;
+        while (1 == 1) {
+            if (fits(rest, s + i) == 1) { return 1; }
+            if (load8(s + i) == 0 || (all == 0 && load8(s + i) == 47)) { return 0; }
+            i = i + 1;
+        }
+    }
+    if (load8(s) == 0) { return 0; }
+    if (c != 63) { return c == load8(s) && fits(p + 1, s + 1); }
+    if (load8(s) == 47) { return 0; }
+    var n = 1;                                       # the whole of one character
+    while ((load8(s + n) & 0xC0) == 0x80) { n = n + 1; }
+    return fits(p + 1, s + n);
+}
+
+# Puts together up to `most` pieces, of the `n` at `pieces`, by chance.
+fn piece(to, pieces: *i64, n, most) {
+    var at = 0;
+    for (var k = below(most + 1); k > 0; k = k - 1) {
+        var one = pieces[below(n)];
+        memcpy(to + at, one, strlen(one));
+        at = at + strlen(one);
+    }
+    return store8(to + at, 0);
+}
+
+# Which images a pattern means.
+fn patterns() {
+    test_group("a name, wherever it lies");
+    assert(hada_matches("*", "a.png") == 1 && hada_matches("*", "walls/old/a.png") == 1, "all of them");
+    assert(hada_matches("*-normal.png", "walls/oak-normal.png") == 1, "an ending");
+    assert(hada_matches("*-normal.png", "walls/oak-normal.jpg") == 0, "...and not another");
+    assert(hada_matches("oak*", "walls/oak-color.png") == 1 && hada_matches("oak*", "oak/a.png") == 0, "a beginning");
+    assert(hada_matches("a.png", "a.png") == 1 && hada_matches("a.png", "aa.png") == 0, "the whole name");
+    assert(hada_matches("a.png", "A.png") == 0, "small and capital letters differ");
+    assert(hada_matches("?.png", "a.png") == 1 && hada_matches("?.png", "ab.png") == 0, "one character");
+    assert(hada_matches("?.png", "\xc3\xa4.png") == 1, "...which may take two bytes");
+
+    test_group("a path, when there is a / in it");
+    assert(hada_matches("walls/*.png", "walls/a.png") == 1, "in this folder");
+    assert(hada_matches("walls/*.png", "walls/old/a.png") == 0, "...and not below it");
+    assert(hada_matches("walls/*.png", "more/walls/a.png") == 0, "...nor in another place");
+    assert(hada_matches("walls/**", "walls/old/a.png") == 1, "** goes below");
+    assert(hada_matches("**/old/*", "walls/very/old/a.png") == 1, "...and above");
+    assert(hada_matches("walls/?.png", "walls//.png") == 0, "? is no /");
+
+    test_group("a folder, when it ends in /");
+    assert(hada_matches("walls/", "walls/a.png") == 1 && hada_matches("walls/", "walls/old/a.png") == 1, "and below");
+    assert(hada_matches("walls/", "walls.png") == 0 && hada_matches("walls/", "floors/walls/a.png") == 0, "no other");
+    assert(hada_matches("*/old/", "walls/old/x/a.png") == 1 && hada_matches("*/old/", "old/a.png") == 0, "with a star");
+    assert(hada_matches("**/icons/", "a/b/icons/c.png") == 1, "anywhere");
+
+    test_group("against the plainest way");
+    var signs: i64[8];
+    signs[0] = "a";
+    signs[1] = "b";
+    signs[2] = "/";
+    signs[3] = "\xc3\xa4";
+    signs[4] = "*";
+    signs[5] = "**";
+    signs[6] = "?";
+    signs[7] = "a";
+    var wrong = 0;
+    var yes = 0;
+    for (var i = 0; i < 40000; i = i + 1) {
+        var p: u8[32];
+        var s: u8[32];
+        piece(&p, &signs, 8, 6);
+        piece(&s, &signs, 4, 8);
+        var got = _hada_glob(&p, strlen(&p), &s, strlen(&s));
+        yes = yes + got;
+        if (got != fits(&p, &s)) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "40,000 random patterns and paths");
+    fmt_int(yes);
+    println(" of them fit");
+    assert(yes > 1000 && yes < 39000, "...of which many fit and many don't");
+    var long: u8[5000];
+    memset(&long, 97, 4999);
+    store8(&long + 4999, 0);
+    assert_eq(_hada_glob("*", 1, &long, 4999), 0, "a path that is too long fits nothing");
+    assert_eq(_hada_glob("*a*a*a*a*a*a*a*a*b", 18, &long, 4000), 0, "a pattern with many stars takes no longer");
+    return 0;
+}
+
+const TOP = "from = \"in\"\nto = \"out\"\n";
+
+# Reads the rules `text`: an error code.
+fn parse(r: *HadaRules, text: cstring): i64 {
+    hada_rules_drop(r);
+    return hada_rules_parse(r, text, strlen(text));
+}
+
+# Checks that `text` is refused, at key `word` in rule number `rule`, for a reason that holds `why`.
+fn refused(r: *HadaRules, text: cstring, word: cstring, rule, why: cstring) {
+    var code = parse(r, text);
+    var ok = code == HADA_ERR_RULES && r.rule == rule && r.line == 0;
+    if (ok == 1) {
+        if (word == 0) { ok = r.word == 0; }
+        elif (r.word == 0) { ok = 0; }
+        else { ok = streq(r.word, word); }
+    }
+    if (ok == 1) { ok = strstr(r.why, why) >= 0; }
+    if (ok == 0 && code == HADA_ERR_RULES) { println(r.why); }
+    return assert_eq(ok, 1, why);
+}
+
+# What rules say together.
+fn together(r: *HadaRules) {
+    test_group("rules one over the other");
+    var a: HadaRule;
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\neffort = \"best\"\n"
+        + "[[rule]]\nmatch = \"*-n.png\"\nkind = \"normal\"\n[[rule]]\nmatch = \"small/\"\nsize = 64\n"
+        + "effort = \"draft\"\n"
+        + "[[rule]]\nmatch = \"small/h-n.png\"\nfrom = \"height\"\ndepth = -0.25\nonce = true\nas = \"png\"\n"), 0,
+      "four rules");
+    assert(streq(r.from, "in") == 1 && streq(r.to, "out") == 1 && r.count == 4, "and two folders");
+    hada_rules_for(r, "a.png", &a);
+    assert(a.kind == HADA_COLOR && a.effort == HADA_BEST && a.size == 0 && a.as == HADA_AS_KTX2, "the first alone");
+    hada_rules_for(r, "x/a-n.png", &a);
+    assert(a.kind == HADA_NORMAL && a.effort == HADA_BEST && a.slopes == 0, "a later one replaces what it names");
+    hada_rules_for(r, "small/a-n.png", &a);
+    assert(a.kind == HADA_NORMAL && a.effort == HADA_DRAFT && a.size == 64, "...and leaves the rest");
+    assert(a.depth == 0.02 && a.once == 0 && a.skip == 0, "what none names is as in the command");
+    hada_rules_for(r, "small/h-n.png", &a);
+    assert(a.slopes == 1 && a.depth == -0.25 && a.once == 1 && a.as == HADA_AS_PNG && a.kind == HADA_NORMAL,
+      "all four");
+    parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"b*\"\nskip = true\nonce = true\nfrom = \"height\"\n"
+      + "[[rule]]\nmatch = \"*c\"\nskip = false\nonce = false\nfrom = \"image\"\ndepth = 1\nformat = \"bc5\"\n");
+    hada_rules_for(r, "b", &a);
+    assert(a.skip == 1 && a.once == 1 && a.slopes == 1 && a.kind == 0 && a.effort == HADA_NORMAL, "left out");
+    hada_rules_for(r, "bc", &a);
+    assert(a.skip == 0 && a.once == 0 && a.slopes == 0 && a.depth == 1.0 && a.format == HADA_BC5, "...and taken back");
+    return 0;
+}
+
+# What is wrong with a file of rules.
+fn mistakes(r: *HadaRules) {
+    test_group("what is refused, by its name");
+    refused(r, "to = \"out\"\n[[rule]]\nmatch = \"*\"\n", 0, 0, "where the images are");
+    refused(r, "from = \"in\"\n[[rule]]\nmatch = \"*\"\n", 0, 0, "where the files go");
+    refused(r, "from = \"in\"\nto = \"out\"\n", 0, 0, "no [[rule]]");
+    refused(r, "from = 3\n", "from", 0, "name of a folder");
+    refused(r, "from = \"in\"\nto = \"\"\n", "to", 0, "name of a folder");
+    refused(r, "form = \"in\"\n", "form", 0, "no such key");
+    refused(r, "from = \"in\"\nto = \"out\"\n[rule]\nmatch = \"*\"\n", "rule", 0, "begin with [[rule]]");
+    refused(r, "from = \"in\"\nto = \"out\"\nrule = [1]\n", "rule", 0, "begin with [[rule]]");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nkind = \"color\"\n", 0, 1, "which images");
+    var keys: i64[11];
+    var bad: i64[11];
+    keys[0] = "match";
+    bad[0] = "\"\"";
+    keys[1] = "kind";
+    bad[1] = "\"colour\"";
+    keys[2] = "effort";
+    bad[2] = "3";
+    keys[3] = "format";
+    bad[3] = "\"BC7\"";
+    keys[4] = "size";
+    bad[4] = "3";
+    keys[5] = "size";
+    bad[5] = "8193";
+    keys[6] = "size";
+    bad[6] = "\"64\"";
+    keys[7] = "as";
+    bad[7] = "\"jpg\"";
+    keys[8] = "from";
+    bad[8] = "\"heights\"";
+    keys[9] = "depth";
+    bad[9] = "0.0";
+    keys[10] = "once";
+    bad[10] = "1";
+    for (var i = 0; i < 11; i = i + 1) {
+        var text: u8[256];
+        var parts: i64[5];
+        parts[0] = "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\n[[rule]]\n";
+        parts[1] = keys[i];
+        parts[2] = " = ";
+        parts[3] = bad[i];
+        parts[4] = "\n";
+        var n = 0;
+        for (var k = 0; k < 5; k = k + 1) {
+            memcpy(&text + n, parts[k], strlen(parts[k]) + 1);
+            n = n + strlen(parts[k]);
+        }
+        refused(r, &text, keys[i], 2, "it has to be");
+    }
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkinds = \"color\"\n", "kinds", 1, "no such key");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "no TOML at all");
+    assert_eq(r.line, 4, "...in its fourth line");
+    assert_eq(hada_rules_read(r, "no such file.toml"), HADA_ERR_FILE, "no file");
+    hada_rules_drop(r);
+
+    test_group("memory refused at every step");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 40) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\n[[rule]]\nmatch = \"b\"\n");
+        fl_fail_after(-1);
+        hada_rules_drop(r);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert_eq(steps, 5, "two folders, the list and two patterns");
+    assert_eq(clean, 1, "each time with that error, and nothing left allocated");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var r: HadaRules;
+    hada_rules_init(&r);
+    patterns();
+    together(&r);
+    mistakes(&r);
+    hada_rules_drop(&r);
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

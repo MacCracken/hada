@@ -24,6 +24,11 @@ enum HadaErrorCode {
     HADA_ERR_PARAM_UNKNOWN = 17;     # no parameter of this name
     HADA_ERR_PARAM_VALUE = 18;       # not "name=number", or no whole number where one is needed
     HADA_ERR_PARAM_RANGE = 19;       # a value outside the parameter's range
+    HADA_ERR_RULES = 20;             # rules that make no sense; the HadaRules says why
+    HADA_ERR_NO_KIND = 21;           # an image that no rule gives a kind
+    HADA_ERR_SAME_NAME = 22;         # two images that would become one file
+    HADA_ERR_SLOPES = 23;            # heights for an image that is no normal map
+    HADA_ERR_FOLDER = 24;            # a folder that can't be read
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -49,5 +54,10 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_PARAM_UNKNOWN) { return "there is no parameter of this name"; }
     if (code == HADA_ERR_PARAM_VALUE) { return "this is not NAME=NUMBER, or the number has to be a whole one"; }
     if (code == HADA_ERR_PARAM_RANGE) { return "the value lies outside the parameter's range"; }
+    if (code == HADA_ERR_RULES) { return "the rules make no sense"; }
+    if (code == HADA_ERR_NO_KIND) { return "no rule says what kind of image this is"; }
+    if (code == HADA_ERR_SAME_NAME) { return "another image would become the same file"; }
+    if (code == HADA_ERR_SLOPES) { return "only a normal map can be made from heights, and this is another kind"; }
+    if (code == HADA_ERR_FOLDER) { return "the folder can't be read"; }
     return "unknown error";
 }

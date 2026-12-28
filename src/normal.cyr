@@ -83,3 +83,17 @@ fn hada_normals(im: *HadaImage, depth: f64, once, out: *HadaImage): i64 {
     if (hada_depth_ok(depth) == 0) { return HADA_ERR_DEPTH; }
     return _hada_normals_of(im, 0, im.width, im.height, depth * f64_from(im.width), once, out);
 }
+
+# Turns `im` itself from heights into directions. An error code; on an error it stays as it was.
+fn hada_to_normals(im: *HadaImage, depth: f64, once): i64 {
+    var made: HadaImage;
+    hada_image_init(&made);
+    var bad = hada_normals(im, depth, once, &made);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    hada_image_drop(im);
+    im.pixels = made.pixels;
+    im.width = made.width;
+    im.height = made.height;
+    im.decoded = made.decoded;
+    return HADA_ERR_NONE;
+}

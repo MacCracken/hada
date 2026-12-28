@@ -3,10 +3,12 @@
 #   hada convert IN OUT --kind color|normal|orm|height|mask [--from height [--depth D] [--once]] [HOW]
 #   hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]
 #   hada check IN... [--kind K] [--repeats]
+#   hada build [RULES.toml] [--effort draft|normal|best] [--jobs N]
 #
-#   HOW: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
+#   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
-# IN is a PNG, JPEG, BMP or GIF. OUT is a .ktx2 file for the graphics card, or a .png for glTF, which takes no HOW.
+# IN is a PNG, JPEG, BMP or GIF. OUT is a .ktx2 file for the graphics card, or a .png for glTF, for which only --size
+# counts.
 #
 # --kind says what the image is, and is never guessed (ADR 0008): colors; the directions of a normal map; occlusion,
 # roughness and metalness in red, green and blue; a height, or any other number, in red. `--kind normal --from height`
@@ -19,8 +21,12 @@
 # check says what looks wrong about images, and about all those in a folder and below: sides that are no multiples of 4,
 # an image that looks like another kind than K, and with --repeats edges that don't meet.
 #
+# build makes all textures of a game, as the rules in a file say, hada.toml unless told otherwise (src/rules.cyr).
+# --effort then holds for all of them, whatever the rules say.
+#
 # --effort is normal unless told otherwise. --format takes another format than the one that suits the kind and the
-# effort. --jobs is how many processes share the work: as many as there are processors, up to 8, unless told otherwise.
+# effort. --size halves the image until no side has more than N texels. --jobs is how many processes share the work: as
+# many as there are processors, up to 8, unless told otherwise.
 #
 # The exit code is 0, 1 when the image or the file failed or check found something, and 2 when the command line is
 # wrong.
@@ -33,8 +39,10 @@ fn usage(): i64 {
     _hada_warn("                    [--from height [--depth D] [--once]] [HOW]\n");
     _hada_warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
+    _hada_warn("       hada build [RULES.toml] [--effort draft|normal|best] [--jobs N]\n");
     _hada_warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
-    _hada_warn("HOW, for .ktx2: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
+    _hada_warn("HOW: [--size N], and for .ktx2 [--effort draft|normal|best]\n");
+    _hada_warn("     [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
     return 2;
 }
 
@@ -47,17 +55,6 @@ fn how_of(o: *Order): *HadaHow { var p = o; return p + offsetof(Order, how); }
 
 # The address `p` as a pointer to words.
 fn words(p): *i64 { return p; }
-
-# The kind called `word`, or 0.
-fn kind_named(word: cstring): i64 {
-    var kinds: i64[5];
-    kinds[0] = "color";                              # in the order of HadaKind
-    kinds[1] = "normal";
-    kinds[2] = "orm";
-    kinds[3] = "height";
-    kinds[4] = "mask";
-    return _hada_which(word, &kinds, 5);
-}
 
 # Takes the option `word` with its `value`: how many words it took, or 0 when it makes no sense.
 fn option(o: *Order, word: cstring, value: cstring, packs): i64 {
@@ -74,7 +71,7 @@ fn option(o: *Order, word: cstring, value: cstring, packs): i64 {
         if (streq(word, "--roughness") == 1) { maps[1] = value; ok = 1; }
         if (streq(word, "--metalness") == 1) { maps[2] = value; ok = 1; }
     } else {
-        if (streq(word, "--kind") == 1) { o.kind = kind_named(value); ok = o.kind; }
+        if (streq(word, "--kind") == 1) { o.kind = hada_kind_named(value); ok = o.kind; }
         if (streq(word, "--from") == 1) { o.slopes = streq(value, "height"); ok = o.slopes; }
         if (streq(word, "--depth") == 1 && hada_is_number(value) == 1) {
             o.depth = f64_parse(value);
@@ -125,13 +122,7 @@ fn convert(o: *Order): i64 {
     var im: HadaImage;
     hada_image_init(&im);
     var bad = hada_read(&im, o.from, 0);
-    if (bad == HADA_ERR_NONE && o.slopes == 1) {
-        var made: HadaImage;
-        hada_image_init(&made);
-        bad = hada_normals(&im, o.depth, o.once, &made);
-        hada_image_drop(&im);
-        im = made;
-    }
+    if (bad == HADA_ERR_NONE && o.slopes == 1) { bad = hada_to_normals(&im, o.depth, o.once); }
     if (bad != HADA_ERR_NONE) {
         hada_image_drop(&im);
         return _hada_failed("hada", o.from, bad);
@@ -191,28 +182,6 @@ fn maps_ok(maps: *i64): i64 {
     return images > 0;
 }
 
-# 1 when `path` has the ending of an image that can be read, in small or capital letters.
-fn is_image(path): i64 {
-    var endings: i64[5];
-    endings[0] = ".png";
-    endings[1] = ".jpg";
-    endings[2] = ".jpeg";
-    endings[3] = ".bmp";
-    endings[4] = ".gif";
-    var n = strlen(path);
-    for (var i = 0; i < 5; i = i + 1) {
-        var k = strlen(endings[i]);
-        var same = n > k;
-        for (var j = 0; j < k && same == 1; j = j + 1) {
-            var c = load8(path + n - k + j);
-            if (c >= 65 && c <= 90) { c = c + 32; }
-            same = c == load8(endings[i] + j);
-        }
-        if (same == 1) { return 1; }
-    }
-    return 0;
-}
-
 # How many problems the image in the file `path` has. It names each.
 fn look(path: cstring, kind, repeats): i64 {
     var im: HadaImage;
@@ -239,17 +208,6 @@ fn look(path: cstring, kind, repeats): i64 {
     return n;
 }
 
-# Orders two paths by their bytes, so that a folder is told in the same order everywhere.
-fn by_name(a: Str, b: Str): i64 {
-    var n = str_len(a);
-    if (str_len(b) < n) { n = str_len(b); }
-    for (var i = 0; i < n; i = i + 1) {
-        var d = load8(str_data(a) + i) - load8(str_data(b) + i);
-        if (d != 0) { return d; }
-    }
-    return str_len(a) - str_len(b);
-}
-
 # hada check: the exit code.
 fn check(): i64 {
     var kind = 0;
@@ -260,7 +218,7 @@ fn check(): i64 {
         if (streq(word, "--repeats") == 1) { repeats = 1; }
         elif (streq(word, "--kind") == 1 && i + 1 < argc()) {
             i = i + 1;
-            kind = kind_named(argv(i));
+            kind = hada_kind_named(argv(i));
             if (kind == 0) { return usage(); }
         } elif (load8(word) == 45 || load8(word) == 0) { return usage(); }
         else { given = given + 1; }
@@ -279,18 +237,15 @@ fn check(): i64 {
         }
         var paths = vec_new();
         var failed = vec_new();
-        dir_walk_checked(str_from(word), paths, failed);
+        hada_images_in(word, paths, failed);
         for (var k = 0; k < vec_len(failed); k = k + 1) {
             _hada_say(str_cstr(vec_get(failed, k)));
             println(": unreadable: the folder can't be read");
             problems = problems + 1;
         }
-        vec_sort_stable_by(paths, &by_name);
         for (var k = 0; k < vec_len(paths); k = k + 1) {
-            var path = str_cstr(vec_get(paths, k));
-            if (is_image(path) == 0) { continue; }
             images = images + 1;
-            problems = problems + look(path, kind, repeats);
+            problems = problems + look(str_cstr(vec_get(paths, k)), kind, repeats);
         }
     }
     _hada_say_int(images);
@@ -298,6 +253,104 @@ fn check(): i64 {
     _hada_say_int(problems);
     if (problems == 1) { println(" problem"); } else { println(" problems"); }
     return problems > 0;
+}
+
+# Says what is wrong with the rules in the file `path`: the exit code.
+fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
+    if (code != HADA_ERR_RULES) { return _hada_failed("hada", path, code); }
+    _hada_warn("hada: ");
+    _hada_warn(path);
+    var t: u8[32];
+    if (r.line > 0) {
+        _hada_warn(": line ");
+        fmt_int_buf(r.line, &t);
+        _hada_warn(&t);
+    }
+    if (r.rule > 0) {
+        _hada_warn(": rule ");
+        fmt_int_buf(r.rule, &t);
+        _hada_warn(&t);
+    }
+    if (r.word != 0) {
+        _hada_warn(": ");
+        _hada_warn(r.word);
+    }
+    _hada_warn(": ");
+    _hada_warn(r.why);
+    _hada_warn("\n");
+    return 1;
+}
+
+# Does all jobs of `p` and tells of each: how many failed.
+fn do_all(p: *HadaPlan, h: *HadaHow): i64 {
+    var failed = 0;
+    var processes = h.jobs;
+    if (processes == 0) { processes = hada_usual_processes(); }
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (h.effort != 0) { j.effort = h.effort; }
+        var bad = hada_do(j, processes);
+        if (bad == HADA_ERR_NONE) { _hada_tell(j.to, _hada_job_made(j)); continue; }
+        failed = failed + 1;
+        if (bad == HADA_ERR_WRITE) { _hada_failed("hada", j.to, bad); }
+        else { _hada_failed("hada", j.from, bad); }
+    }
+    return failed;
+}
+
+# Reads the rules in `path`, plans, and does what they say: the exit code.
+fn build_with(path: cstring, r: *HadaRules, p: *HadaPlan, h: *HadaHow): i64 {
+    var bad = hada_rules_read(r, path);
+    if (bad == HADA_ERR_NONE) {
+        var base = hada_folder_of(path);
+        if (base == 0) { return _hada_failed("hada", path, HADA_ERR_MEMORY); }
+        bad = hada_plan(p, r, base);
+        fl_free(base);
+    }
+    if (bad == HADA_ERR_FOLDER) { return _hada_failed("hada", p.where, bad); }
+    if (bad != HADA_ERR_NONE) { return rules_failed(r, path, bad); }
+    if (p.wrong > 0) {                               # nothing is made when the plan has a hole
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(p, i);
+            if (j.error != HADA_ERR_NONE) { _hada_failed("hada", j.from, j.error); }
+        }
+        return 1;
+    }
+    var failed = do_all(p, h);
+    _hada_say_int(p.count - failed);
+    if (p.count - failed == 1) { _hada_say(" file made"); } else { _hada_say(" files made"); }
+    if (failed > 0) {
+        _hada_say(", ");
+        _hada_say_int(failed);
+        _hada_say(" failed");
+    }
+    println("");
+    return failed > 0;
+}
+
+# hada build: the exit code.
+fn build(): i64 {
+    var path = 0;
+    var h: HadaHow;
+    memset(&h, 0, sizeof(HadaHow));
+    for (var i = 2; i < argc(); i = i + 1) {
+        var word = argv(i);
+        if ((streq(word, "--effort") == 1 || streq(word, "--jobs") == 1) && i + 1 < argc()) {
+            i = i + 1;
+            if (_hada_how(&h, word, argv(i)) == 0) { return usage(); }
+        }
+        elif (path == 0 && load8(word) != 45 && load8(word) != 0) { path = word; }
+        else { return usage(); }
+    }
+    if (path == 0) { path = "hada.toml"; }
+    var r: HadaRules;
+    var p: HadaPlan;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    var code = build_with(path, &r, &p, &h);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+    return code;
 }
 
 # Runs the command: the exit code.
@@ -308,6 +361,7 @@ fn main(): i64 {
     var maps: i64[3];
     if (argc() < 2) { return usage(); }
     if (streq(argv(1), "check") == 1) { return check(); }
+    if (streq(argv(1), "build") == 1) { return build(); }
     var packs = streq(argv(1), "pack");
     if (packs == 0 && streq(argv(1), "convert") == 0) { return usage(); }
     if (understand(&o, &maps, packs) == 0) { return usage(); }
