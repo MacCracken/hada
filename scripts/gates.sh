@@ -189,6 +189,9 @@ part_command() {
     "$OUT/oak" build "$d/new/oak" --png --set size=512 > /dev/null || bad "oak, into a folder that isn't there yet"
     cmp "$d/new/oak/oak-color.png" docs/images/oak.png || bad "docs/images/oak.png is not what examples/oak.cyr makes"
     echo "the examples draw the pictures in docs/images"
+    # The oak of katachi's stool, as its examples/textures/README.md makes it.
+    "$OUT/oak" build "$d/stool" --png --set size=512 --set rings=22 > /dev/null || bad "the stool's oak"
+    (cd "$d/stool" && sha256sum --check --quiet -) < tests/golden/stool.sha256 || bad "katachi's stool would get another oak"
     "$OUT/oak" check --set size=256 > "$d/told" && [ "$(cat "$d/told")" = "oak: 0 problems" ] || bad "oak has a seam"
     "$OUT/oak" build "$d/one" --set size=64 --jobs 1 > /dev/null && "$OUT/oak" build "$d/many/" --set size=64 --jobs 7 > /dev/null \
         && diff -r "$d/one" "$d/many" || bad "oak is another one with seven processes"
@@ -220,7 +223,7 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
     sed -n '/^```cyrius$/,/^```$/p' docs/guides/writing-a-texture.md | sed '/^```/d' > "$OUT/wall.cyr"
     cyrius build "$OUT/wall.cyr" "$OUT/wall" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the wall of the guide"; }
     "$OUT/wall" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the wall of the guide"; }
-    echo "textures are made, checked and refused, and the guide's works"
+    echo "textures are made, checked and refused, the guide's works, and the stool's oak is the same"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }

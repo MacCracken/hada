@@ -18,6 +18,9 @@ The first release is done when the stool of katachi is made of oak that hada com
 - **Negative** — It proves the way over PNG. The KTX2 file is proven by Khronos's validator and mabda's loader, not by a game.
 - **Negative** — soorat takes only a color map on models that don't move, so bumps and roughness wait for it.
 
+**Done on 2026-12-28.** The stool's `.glb` holds the color, the normals, and occlusion with roughness and metalness, and Khronos's validator accepts it. Drawing it
+brought up a mistake in `katachi-view`, which stretched a texture's edge instead of repeating it. No test of hada could have shown that.
+
 ## Alternatives considered
 
 - **kiran.** The natural user, after its port.

@@ -101,9 +101,9 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | | Work | Done when |
 |---|---|---|
 | **M0** ✅ | Repository from `cyrius init`, the decisions as ADRs, the probes below | done, 2026-12-27 |
-| **M1 One image** | read, mipmaps in linear light, BC1 and BC7, write KTX2; `convert` | Khronos's `ktx validate` accepts the file, mabda loads it, and its picture is the PNG's within a set limit |
-| **M2 Kinds** | color, normal, packed roughness and metalness, height; normal maps from heights; BC4 and BC5; `check` | each kind has an image that is treated wrongly without its kind, and right with it |
-| **M3 Computed textures** | patterns that repeat without a seam, parameters, all maps of a material at once | katachi's stool is made of oak, and `katachi-view` shows it |
+| **M1 One image** ✅ | read, mipmaps in linear light, BC1 and BC7, write KTX2; `convert` | Khronos's `ktx validate` accepts the file, mabda loads it, and its picture is the PNG's within a set limit |
+| **M2 Kinds** ✅ | color, normal, packed roughness and metalness, height; normal maps from heights; BC4 and BC5; `check` | each kind has an image that is treated wrongly without its kind, and right with it |
+| **M3 Computed textures** ✅ | patterns that repeat without a seam, parameters, all maps of a material at once | katachi's stool is made of oak, and `katachi-view` shows it |
 | **M4 A whole folder** | rules by name or folder, only what has changed, several processes, a report as JSON; atlases; pixels as a Cyrius source file for games without a loader | a game builds its textures with one command |
 | **M5 In the engine** | kiran's `PreprocessPipeline` calls it, after the port | a scene in kiran loads a KTX2 file made here |
 
@@ -162,5 +162,5 @@ Nothing has been filed. Each is checked against the target's issues first.
 |---|---|
 | BC7 is too slow for daily work | three efforts, several processes, nothing done twice; T1 |
 | It grows into an image editor | §7; it changes images only on the way to the graphics card |
-| Its first user can show only colors until soorat takes more maps | M3 is done with the color; T3 is asked for early |
+| Its first user can show only colors until soorat takes more maps | the stool's file has all maps; `katachi-view` draws the color and the average roughness. The bumps wait for T3 |
 | It takes time from the kiran port | the port has priority; nothing here blocks it |

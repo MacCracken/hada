@@ -7,7 +7,7 @@
 
 ## Version
 
-`VERSION` says **0.1.0**, which is not released. It comes after M3 ([roadmap](roadmap.md)).
+`VERSION` says **0.1.0**, which is not released. All its phases are done ([roadmap](roadmap.md)).
 
 ## Where it stands
 
@@ -19,7 +19,8 @@
 - **Phase 3.1 is done**: noise, grain, rings and bricks that repeat without a seam ([guide](../guides/patterns.md)).
 - **Phase 3.2 is done**: a texture is a program that gives all maps of a surface at once ([guide](../guides/writing-a-texture.md)). `examples/oak.cyr` is the
   first.
-- **Next is phase 3.3**, katachi's stool in oak, together with phase 5.3 of katachi. Then 0.1.0 can be released.
+- **M3 is done** with phase 3.3: katachi's stool is made of this oak, and `katachi-view` shows it. **0.1.0 can be released.**
+- After it comes 0.2.0, a whole folder at once.
 
 ## Toolchain
 
@@ -60,4 +61,5 @@ nearly all of it for the normal map, as BC5 knows no efforts.
 
 ## Users
 
-None yet. katachi is to be the first ([ADR 0007](../adr/0007-katachi-first.md)).
+- katachi: the oak of its stool, as three PNG files in its `examples/textures/` ([ADR 0007](../adr/0007-katachi-first.md)). It holds the files and doesn't
+  depend on hada. The gate keeps their digests, so a change to them shows here

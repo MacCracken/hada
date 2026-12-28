@@ -4,7 +4,8 @@
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
 > **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
-> from heights. Images are checked, and textures computed. A stool of oak comes next ([roadmap](docs/development/roadmap.md)).
+> from heights. Images are checked, and textures computed. A whole folder at once comes next
+> ([roadmap](docs/development/roadmap.md)).
 
 ## The command
 
@@ -67,7 +68,7 @@ build/oak build out/ --set rings=20               # oak-color.ktx2, oak-normal.k
 ![Oak](docs/images/oak.png)
 
 [Writing a texture](docs/guides/writing-a-texture.md) shows how, and [Patterns](docs/guides/patterns.md) what there is to compute with. These textures sit beside
-the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is to be the first thing made of oak.
+the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is the first thing made of this oak.
 
 ## As a library
 
