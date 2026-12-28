@@ -65,6 +65,38 @@ follow.
 | `as` | `"ktx2"`, or `"png"` for glTF. A PNG knows neither effort nor format | the name of the file |
 | `skip` | `true` leaves the image out | |
 
+## Only what has changed
+
+A second build does nothing when nothing has changed:
+
+```
+0 files made, 306 unchanged
+```
+
+An image, a rule that matters for it, or a new version of hada makes its file again. So does a file that is damaged or gone. `hada.state`, beside the files, holds
+what is needed for that; without it everything is made again, and so it is with `--again`.
+
+A file that no image becomes any more is left over, because the image was renamed, or a rule skips it. It is named, and `--prune` takes it away. A file that was
+changed since hada made it stays.
+
+Every file of rules needs a folder of its own for its files.
+
+## A report for programs
+
+`--json` prints one object in place of the lines:
+
+```json
+{"files":[
+{"file":"made/a.ktx2","image":"art/a.png","state":"made","width":512,"height":512,"levels":10,"format":"BC7","bytes":349712},
+{"file":"made/b.ktx2","image":"art/b.png","state":"unchanged","bytes":349712},
+{"file":"made/c.ktx2","image":"art/c.png","state":"failed","error":"the image is cut off or damaged"},
+{"file":"made/d.ktx2","state":"left_over"}
+],"made":1,"unchanged":1,"failed":1,"left_over":1,"removed":0}
+```
+
+With `--prune` a file that was taken away is `"removed"`. When the rules themselves are wrong, `files` is empty and there is an `error` with `file` and `text`, and with
+`line`, `rule` and `at` where they are known.
+
 ## When something is wrong
 
 A key that doesn't exist, an image without a kind, or two images that would become the same file: all of this is found before anything is written, and named. An

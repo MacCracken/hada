@@ -33,6 +33,8 @@ part_hygiene() {
         ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
+    grep -q "^fn hada_version(): cstring { return \"$(tr -d '[:space:]' < VERSION)\"; }$" src/state.cyr \
+        || bad "hada_version in src/state.cyr is not VERSION: a new version has to make every file again"
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
@@ -40,10 +42,10 @@ part_hygiene() {
 }
 
 # The warnings in a build's log. mabda's Linux graphics calls don't exist on Windows; nothing of hada reaches them. The
-# libraries' tables come to 134 KB, which cyrius advises against; when it is much more, look for the cause.
+# libraries' tables come to 144 KB, which cyrius advises against; when it is much more, look for the cause.
 warnings() {
     grep 'warning:' "$1" | grep -v 'warning:lib/mabda.cyr:.* is not routed on CYRIUS_TARGET_WIN' \
-        | grep -v 'warning: large static data (13[0-9]\{4\} bytes)'
+        | grep -v 'warning: large static data (14[0-9]\{4\} bytes)'
 }
 
 suites() { # suites <name> [flags...]
@@ -192,16 +194,45 @@ part_command() {
 8 x 4, 4 levels, BC5|made/new/walls/a-orm.ktx2: 8 x 4, 4 levels, BC7|3 files made|" ] || { cat "$d/told"; bad "what build says"; }
     "$hada" convert "$d/game/art/walls/a-orm.png" "$d/orm8.ktx2" --kind orm --size 8 > /dev/null
     cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build and convert make different files"
+    i=$(stat -c '%i %Y' "$d/game/made/new/"*.* "$d/game/made/new/walls/"*)
+    (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 3 unchanged" || bad "a second build does something"
+    [ "$i" = "$(stat -c '%i %Y' "$d/game/made/new/"*.* "$d/game/made/new/walls/"*)" ] || bad "a second build writes a file"
+    cp "$d/game/made/new/hada.state" "$d/linux.state"
+    # The report as JSON, with a file of each state.
+    echo x >> "$d/game/made/new/B.png"
+    mv "$d/game/art/walls/a-orm.png" "$d/orm.png"
+    head -c 60 tests/images/ramp.png > "$d/game/art/cut \"off\".png"
+    "$hada" build "$d/game/hada.toml" --json > "$d/told"
+    [ $? -eq 1 ] || bad "build --json with an image that fails"
+    python3 - "$d/told" <<'PY' || { cat "$d/told"; bad "the report as JSON"; }
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert [r[k] for k in ("made", "unchanged", "failed", "left_over", "removed")] == [1, 1, 1, 1, 0], r
+f = {x["file"].rsplit("/", 1)[1]: x for x in r["files"]}
+assert f["B.png"]["state"] == "made" and f["B.png"]["width"] == 16 and f["B.png"]["format"] == "PNG", f
+assert f["a-height.ktx2"]["state"] == "unchanged" and f["a-height.ktx2"]["bytes"] > 100, f
+assert f['cut "off".ktx2']["state"] == "failed" and "damaged" in f['cut "off".ktx2']["error"], f
+assert f["a-orm.ktx2"]["state"] == "left_over" and "image" not in f["a-orm.ktx2"], f
+PY
+    rm "$d/game/art/cut \"off\".png"
+    "$hada" build "$d/game/hada.toml" --prune | tail -1 | grep -qx "0 files made, 2 unchanged, 1 removed" || bad "--prune"
+    [ ! -e "$d/game/made/new/walls/a-orm.ktx2" ] || bad "--prune leaves the file"
+    mv "$d/orm.png" "$d/game/art/walls/a-orm.png"
+    "$hada" build "$d/game/hada.toml" --again | tail -1 | grep -qx "3 files made" || bad "--again"
+    cmp "$d/linux.state" "$d/game/made/new/hada.state" || bad "the same files with another state"
     (cd "$d/game" && ../../hada build hada.toml --effort draft --jobs 2) | grep -q 'a-orm.ktx2: 8 x 4, 4 levels, BC1, ' || bad "a draft"
     sed 's/kind = "orm"/kind = "omr"/' "$d/game/hada.toml" > "$d/game/wrong.toml"
     "$hada" build "$d/game/wrong.toml" 2>&1 | grep -q 'game/wrong.toml: rule 2: kind: it has to be "color", ' || bad "a slip in the rules"
+    "$hada" build "$d/game/wrong.toml" --json | python3 -c 'import json, sys
+e = json.load(sys.stdin)["error"]
+assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || bad "a slip in the rules, as JSON"
     sed 's/kind = "color"/size = 16/; s/made/none/' "$d/game/hada.toml" > "$d/game/wrong.toml"
     "$hada" build "$d/game/wrong.toml" > /dev/null 2> "$d/told"
     [ $? -eq 1 ] && [ ! -e "$d/game/none" ] && grep -q '^hada: .*game/art/B.JPG: no rule says what kind' "$d/told" \
         || { cat "$d/told"; bad "an image without a kind"; }
     cp tests/images/huge.png "$d/game/art/"
-    "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "3 files made, 1 failed" || bad "one image that fails among others"
-    for i in "build a.toml b.toml" "build --size 8" "build --jobs" "build --effort high"; do
+    "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "2 files made, 1 unchanged, 1 failed" || bad "one image that fails among others"
+    for i in "build a.toml b.toml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
@@ -265,6 +296,8 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
     rm -r "$d/game/made" "$d/game/art/huge.png"
     (cd "$d/game" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "3 files made" || bad "build on Windows"
     cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build makes other bytes on Windows"
+    cmp "$d/linux.state" "$d/game/made/new/hada.state" || bad "the state is another one on Windows"
+    (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 3 unchanged" || bad "what Windows made is made again"
     echo "the same bytes from hada.exe"
 }
 

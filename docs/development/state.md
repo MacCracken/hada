@@ -21,7 +21,8 @@
   first.
 - **M3 is done** with phase 3.3: katachi's stool is made of this oak, and `katachi-view` shows it.
 - **Phase 4.1 is done**: `hada build` makes a whole folder by rules ([guide](../guides/a-whole-folder.md)).
-- **Next is phase 4.2**, only what has changed ([roadmap](roadmap.md)).
+- **Phase 4.2 is done**: a second build makes only what has changed, and reports as text or JSON.
+- **Next is phase 4.3**, atlases ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -29,7 +30,7 @@
 
 ## Tests
 
-- 11 suites with 637 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- 12 suites with 687 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
 - the mipmaps of 64 images, 18 KTX2 files and a PNG, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
@@ -53,12 +54,15 @@ A pattern at 256 × 256 places on one core: noise 6 ms, five layers of it 32 ms,
 Oak with all its maps at 1024 × 1024, at a load of 14: 1.4 s as PNG, 4.4 s as KTX2 with eight processes; 3.2 s and 27 s with one. A draft takes 2.5 s and 15 s,
 nearly all of it for the normal map, as BC5 knows no efforts.
 
+`hada build` with 306 images, 300 of them 64 × 64 and 6 of 1024 × 1024: 11.5 s the first time, 0.04 s when nothing has changed. A small image takes 16 ms.
+
 ## Dependencies
 
 - stdlib — see `cyrius.cyml`
 - chitra 1.4.2 — reading PNG, JPEG, BMP and GIF
 - mabda 4.5.4 — compressing. The gate also loads the files through it
 - selah 1.1.0 — writing PNG. It brings ranga 2.5.0 with it
+- sigil 3.16.2 — SHA-256, in its bundle `sigil-sha`
 
 ## Users
 

@@ -47,7 +47,7 @@ It names sides that are no multiples of 4, an image that looks like another kind
 meet. Without `--kind` it looks at sizes and edges only.
 
 **A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.toml` say: what kind an image is by its name or folder, how large it may be,
-with how much effort. [A whole folder](docs/guides/a-whole-folder.md) shows how.
+with how much effort. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
 
 | Option, for `.ktx2` | Does |
 |---|---|
@@ -112,6 +112,7 @@ hada_image_drop(&im);
 |---|---|
 | Reading PNG, JPEG, BMP and GIF | [chitra](https://github.com/MacCracken/chitra) |
 | Writing PNG | [selah](https://github.com/MacCracken/selah) |
+| Checksums | [sigil](https://github.com/MacCracken/sigil) |
 | Compressing, and loading KTX2 on the graphics card | [mabda](https://github.com/MacCracken/mabda) |
 | **Mipmaps, maps, KTX2 files, checks, computed textures** | **hada** |
 | Drawing | [soorat](https://github.com/MacCracken/soorat) |

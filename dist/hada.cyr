@@ -111,6 +111,9 @@ fn hada_is_number(s: cstring): i64 {
 #
 # Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
 
+# Bytes in memory, `size` of them at `data`.
+struct HadaBytes { data; size; }
+
 # pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
 struct HadaImage { pixels; width; height; decoded; }
 
@@ -211,22 +214,32 @@ fn hada_decode(im: *HadaImage, bytes, len, l: *HadaLimits): i64 {
     return HADA_ERR_NONE;
 }
 
-# The same with the file `path`.
-fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
-    var own: HadaLimits;
-    if (l == 0) {
-        hada_limits(&own);
-        l = &own;
-    }
+# The bytes of the file `path`, at most `most`, into `out`, which holds nothing yet: an error code.
+fn _hada_load(path: cstring, most, out: *HadaBytes): i64 {
     var len = 0;
-    var bytes = file_read_whole_a(fl_allocator(), path, l.file, &len);
+    var bytes = file_read_whole_a(fl_allocator(), path, most, &len);
     if (bytes == 0) {
         if (len == -27) { return HADA_ERR_TOO_BIG; }             # EFBIG
         if (len == -12) { return HADA_ERR_MEMORY; }              # ENOMEM
         return HADA_ERR_FILE;
     }
-    var bad = hada_decode(im, bytes, len, l);
-    fl_free(bytes);
+    out.data = bytes;
+    out.size = len;
+    return HADA_ERR_NONE;
+}
+
+# The same with the file `path`.
+fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
+    var own: HadaLimits;
+    var file: HadaBytes;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    var bad = _hada_load(path, l.file, &file);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    bad = hada_decode(im, file.data, file.size, l);
+    fl_free(file.data);
     return bad;
 }
 
@@ -386,8 +399,9 @@ fn _hada_numbers_each(way): i64 {
 # stays exact. `way` is a HadaWay, and `c` its numbers for each texel.
 struct HadaStage { w; h; nw; nh; across; now; next; taken; given; out; whole: f64; way; c; }
 
-# The address `p` as a pointer to numbers, and stage `k` of those at `stages`.
+# The address `p` as a pointer to numbers, and to words, and stage `k` of those at `stages`.
 fn _hada_numbers(p): *f64 { return p; }
+fn _hada_words(p): *i64 { return p; }
 fn _hada_stage_at(stages, k): *HadaStage { return stages + k * sizeof(HadaStage); }
 
 # In 1/n of a texel: how much of texel x (of w) lies in texel i of the copy (of n).
@@ -999,9 +1013,6 @@ fn _hada_together(work, it, n, to, start, size): i64 {
 # blocks come last, the smallest level first. Nothing in it tells the day or the version of hada: the same image gives
 # the same bytes.
 
-# Bytes in memory, `size` of them at `data`.
-struct HadaBytes { data; size; }
-
 # Makes `b` empty. Call it on a new record before anything else.
 fn hada_bytes_init(b: *HadaBytes): i64 {
     b.data = 0;
@@ -1545,6 +1556,17 @@ fn _hada_say_int(n): i64 {
     var t: u8[32];
     fmt_int_buf(n, &t);
     return _hada_say(&t);
+}
+
+# Prints `s` in quotes for JSON.
+fn _hada_say_quoted(s: cstring): i64 {
+    _hada_say("\"");
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c == 34 || c == 92) { _hada_say("\\"); }
+        if (c < 32) { _hada_say(" "); } else { print(s + i, 1); }
+    }
+    return _hada_say("\"");
 }
 
 # Prints a text to the error output.
@@ -2135,6 +2157,167 @@ fn hada_rules_for(r: *HadaRules, path: cstring, out: *HadaRule): i64 {
     return 0;
 }
 
+# --- state.cyr ---
+
+# state.cyr — what a folder of files was made from, so that only what has changed is made again.
+#
+# Beside the files lies one called hada.state, with a line for each: the SHA-256 of all that went into it, that of the
+# file itself, and its path. Into a file go the image, what the rules say about it, and the version of hada. A file is
+# left alone when both still hold.
+
+# The version, as VERSION has it: a new one makes every file again. The gate compares them.
+fn hada_version(): cstring { return "0.1.0"; }
+
+const _HADA_STATE_HEAD = "hada.state 1\n";           # the first line; the number is that of the layout
+const _HADA_STATE_FILE = "hada.state";
+const _HADA_STATE_MAX = 67108864;                    # the largest state that is read, in bytes
+
+# One file as it was made: its path seen from the folder, and the two digests, 32 bytes each. `planned` is 1 when a job
+# of today makes it as well, `gone` 1 when it isn't there any more, and `pruned` 1 when hada_prune took it away.
+struct HadaKept { file; planned; gone; pruned; key: u8[32]; sum: u8[32]; }
+
+# The files of the last time, in the order of their paths.
+struct HadaState { list; count; }
+
+# File `i` of the last time, from 0.
+#must_use
+fn hada_kept(s: *HadaState, i): *HadaKept { return s.list + i * sizeof(HadaKept); }
+
+# Where its digests are.
+fn _hada_kept_key(k: *HadaKept): i64 { var p = k; return p + offsetof(HadaKept, key); }
+fn _hada_kept_sum(k: *HadaKept): i64 { var p = k; return p + offsetof(HadaKept, sum); }
+
+# Makes `s` an empty state. Call it on a new record before anything else.
+fn hada_state_init(s: *HadaState): i64 {
+    s.list = 0;
+    s.count = 0;
+    return 0;
+}
+
+# Frees what `s` holds and leaves it empty.
+fn hada_state_drop(s: *HadaState): i64 {
+    for (var i = 0; i < s.count; i = i + 1) {
+        var k: *HadaKept = hada_kept(s, i);
+        if (k.file != 0) { fl_free(k.file); }
+    }
+    if (s.list != 0) { fl_free(s.list); }
+    return hada_state_init(s);
+}
+
+# Orders two texts by their bytes.
+fn _hada_text_order(a, b): i64 {
+    var i = 0;
+    while (load8(a + i) != 0 && load8(a + i) == load8(b + i)) { i = i + 1; }
+    return load8(a + i) - load8(b + i);
+}
+
+# The number of the file `file` among those of the last time, or -1.
+#must_use
+fn hada_state_find(s: *HadaState, file: cstring): i64 {
+    var low = 0;
+    var high = s.count;
+    while (low < high) {
+        var middle = (low + high) / 2;
+        var k: *HadaKept = hada_kept(s, middle);
+        var order = _hada_text_order(k.file, file);
+        if (order == 0) { return middle; }
+        if (order < 0) { low = middle + 1; } else { high = middle; }
+    }
+    return -1;
+}
+
+# The 32 bytes that 64 hexadecimal digits at `s` stand for, at `out`: 1, or 0 when they are none.
+fn _hada_unhex(s, out): i64 {
+    for (var i = 0; i < 64; i = i + 1) {
+        var c = load8(s + i);
+        var v = -1;
+        if (c >= 48 && c <= 57) { v = c - 48; }
+        if (c >= 97 && c <= 102) { v = c - 87; }
+        if (v < 0) { return 0; }
+        if ((i & 1) == 0) { store8(out + i / 2, 16 * v); }
+        else { store8(out + i / 2, load8(out + i / 2) + v); }
+    }
+    return 1;
+}
+
+# Writes 32 bytes as 64 hexadecimal digits at `out`.
+fn _hada_hex(p, out): i64 {
+    var digits = "0123456789abcdef";
+    for (var i = 0; i < 32; i = i + 1) {
+        store8(out + 2 * i, load8(digits + (load8(p + i) >> 4)));
+        store8(out + 2 * i + 1, load8(digits + (load8(p + i) & 15)));
+    }
+    return 0;
+}
+
+# 1 when `file` is a path that stays in the folder it is seen from.
+fn _hada_stays(file: cstring): i64 {
+    if (load8(file) == 0 || load8(file) == 47) { return 0; }
+    var p = _hada_path(".", file);
+    if (p == 0) { return 0; }
+    var ok = streq(p, file) == 1 && _hada_inside(p, ".") == 1;
+    fl_free(p);
+    return ok;
+}
+
+# Takes the `len` bytes at `bytes` as a state into `s`, which holds nothing yet: 1, or 0 when they are none, cut off or
+# changed by hand so that they make no sense.
+fn _hada_state_take(s: *HadaState, bytes, len): i64 {
+    var head = strlen(_HADA_STATE_HEAD);
+    if (len < head) { return 0; }
+    if (memeq(bytes, _HADA_STATE_HEAD, head) == 0) { return 0; }
+    var lines = 0;
+    for (var i = head; i < len; i = i + 1) { if (load8(bytes + i) == 10) { lines = lines + 1; } }
+    if (lines == 0) { return len == head; }
+    s.list = fl_alloc(lines * sizeof(HadaKept));
+    if (s.list == 0) { return 0; }
+    memset(s.list, 0, lines * sizeof(HadaKept));
+    var at = head;
+    while (at < len) {
+        var end = at;
+        while (end < len && load8(bytes + end) != 10) { end = end + 1; }
+        if (end == len || end - at < 131) { return 0; }          # two digests, two spaces and a path
+        var k: *HadaKept = hada_kept(s, s.count);
+        s.count = s.count + 1;
+        k.file = _hada_text(bytes + at + 130, end - at - 130);
+        if (k.file == 0) { return 0; }
+        if (_hada_unhex(bytes + at, _hada_kept_key(k)) == 0 || _hada_unhex(bytes + at + 65, _hada_kept_sum(k)) == 0) {
+            return 0;
+        }
+        if (load8(bytes + at + 64) != 32 || load8(bytes + at + 129) != 32 || _hada_stays(k.file) == 0) { return 0; }
+        if (s.count > 1) {
+            var before: *HadaKept = hada_kept(s, s.count - 2);
+            if (_hada_text_order(before.file, k.file) >= 0) { return 0; }
+        }
+        at = end + 1;
+    }
+    return 1;
+}
+
+# Reads the state in the folder `folder` into `s`, which holds nothing yet; to be freed with hada_state_drop. When there
+# is none, or it makes no sense, `s` stays empty and every file is made again.
+fn hada_state_read(s: *HadaState, folder: cstring): i64 {
+    var path = _hada_path(folder, _HADA_STATE_FILE);
+    if (path == 0) { return HADA_ERR_MEMORY; }
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, _HADA_STATE_MAX, &len);
+    fl_free(path);
+    if (bytes == 0) { return HADA_ERR_NONE; }
+    if (_hada_state_take(s, bytes, len) == 0) { hada_state_drop(s); }
+    fl_free(bytes);
+    return HADA_ERR_NONE;
+}
+
+# The digest of the file `path` at `out`: 1, or 0 when it can't be read.
+fn _hada_file_sum(path: cstring, out): i64 {
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, 2147483647, &len);
+    if (bytes == 0) { return 0; }
+    sha256(bytes, len, out);
+    fl_free(bytes);
+    return 1;
+}
+
 # --- folder.cyr ---
 
 # folder.cyr — all images of a folder at once, as rules say (src/rules.cyr).
@@ -2142,20 +2325,36 @@ fn hada_rules_for(r: *HadaRules, path: cstring, out: *HadaRule): i64 {
 # First comes a plan: which image becomes which file, and how. It finds what can't work, such as an image that no rule
 # gives a kind, before anything is written. Then each job of the plan is done.
 
-# One image and the file that it becomes. `name` is the image's path seen from the folder of the images, `from` and `to`
-# are paths to open. `error` is what is wrong with it, and `made` what became of it.
-struct HadaJob { name; from; to; kind; effort; format; size; as; slopes; depth: f64; once; error; made: HadaMade; }
+# How far a job is.
+enum HadaJobState {
+    HADA_JOB_WAITS = 0;              # not done yet
+    HADA_JOB_MADE = 1;               # its file was made
+    HADA_JOB_SAME = 2;               # its file was made before, and nothing has changed
+    HADA_JOB_FAILED = 3;             # its `error` says why
+}
 
-# The jobs, `count` at `list`, in the order of their names. `skipped` images were left out by a rule, and `wrong` jobs
-# have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER.
-struct HadaPlan { list; count; skipped; wrong; where; }
+# One image and the file that it becomes. `name` is the image's path seen from the folder of the images, and `file` the
+# file's seen from the folder of the files. `from` and `to` are paths to open. `error` is what is wrong with it, and
+# `made` what became of it; of a file that is the same only the bytes are known. `key` and `sum` are the digests of
+# what went into it and of the file (src/state.cyr).
+struct HadaJob { name; file; from; to; kind; effort; format; size; as; slopes; depth: f64; once; state; error;
+    made: HadaMade; key: u8[32]; sum: u8[32]; }
+
+# The jobs, `count` at `list`, in the order of their names. `to` is the folder for the files. `skipped` images were left
+# out by a rule, and `wrong` jobs have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER.
+struct HadaPlan { list; count; to; skipped; wrong; where; }
 
 # Job `i`, from 0.
 #must_use
 fn hada_job(p: *HadaPlan, i): *HadaJob { return p.list + i * sizeof(HadaJob); }
 
 # What became of a job.
-fn _hada_job_made(j: *HadaJob): *HadaMade { var p = j; return p + offsetof(HadaJob, made); }
+#must_use
+fn hada_job_made(j: *HadaJob): *HadaMade { var p = j; return p + offsetof(HadaJob, made); }
+
+# Where its digests are.
+fn _hada_job_key(j: *HadaJob): i64 { var p = j; return p + offsetof(HadaJob, key); }
+fn _hada_job_sum(j: *HadaJob): i64 { var p = j; return p + offsetof(HadaJob, sum); }
 
 # Makes `p` an empty plan. Call it on a new record before anything else.
 fn hada_plan_init(p: *HadaPlan): i64 {
@@ -2173,6 +2372,7 @@ fn hada_plan_drop(p: *HadaPlan): i64 {
     }
     if (p.list != 0) { fl_free(p.list); }
     if (p.where != 0) { fl_free(p.where); }
+    if (p.to != 0) { fl_free(p.to); }
     return hada_plan_init(p);
 }
 
@@ -2368,6 +2568,7 @@ fn _hada_job_fill(j: *HadaJob, r: *HadaRules, path: cstring, at, target: cstring
     store8(j.to + n, 47);
     memcpy(j.to + n + 1, j.name, stem);
     memcpy(j.to + n + 1 + stem, ending, strlen(ending) + 1);
+    j.file = j.to + n + 1;
     if (j.kind == 0) { j.error = HADA_ERR_NO_KIND; }
     elif (j.slopes == 1 && j.kind != HADA_NORMAL) { j.error = HADA_ERR_SLOPES; }
     elif (j.as == HADA_AS_KTX2 && j.format != 0) {
@@ -2382,6 +2583,7 @@ fn _hada_job_fill(j: *HadaJob, r: *HadaRules, path: cstring, at, target: cstring
 fn hada_plan(p: *HadaPlan, r: *HadaRules, base: cstring): i64 {
     var source = _hada_path(base, r.from);
     var target = _hada_path(base, r.to);
+    p.to = target;
     var bad = HADA_ERR_NONE;
     if (source == 0 || target == 0) { bad = HADA_ERR_MEMORY; }
     elif (_hada_inside(target, source) == 1) {
@@ -2425,7 +2627,6 @@ fn hada_plan(p: *HadaPlan, r: *HadaRules, base: cstring): i64 {
         }
     }
     if (source != 0) { fl_free(source); }
-    if (target != 0) { fl_free(target); }
     return bad;
 }
 
@@ -2441,27 +2642,222 @@ fn _hada_make_folder(path: cstring): i64 {
     return HADA_ERR_NONE;
 }
 
-# Does job `j` with `processes` at work: an error code, which it notes in the job. What it wrote is in j.made.
-fn hada_do(j: *HadaJob, processes): i64 {
+# The digest of all that goes into the file of job `j`, at its key: hada's version, what the rules say as far as it
+# matters for this image, and the image's bytes in `image`.
+fn _hada_job_sign(j: *HadaJob, image: *HadaBytes): i64 {
+    var said: i64[8];
+    memset(&said, 0, 64);
+    said[0] = j.kind;
+    said[1] = j.as;
+    said[2] = j.size;
+    if (j.as == HADA_AS_KTX2) {
+        said[3] = j.effort;
+        said[4] = j.format;
+    }
+    if (j.slopes == 1) {
+        said[5] = 1 + j.once;
+        var depth: f64 = j.depth;
+        store64(&said + 48, depth);
+    }
+    var ctx: u8[144];                                # as sigil's sha256 has it
+    sha256_init_into(&ctx);
+    sha256_update(&ctx, hada_version(), strlen(hada_version()) + 1);
+    sha256_update(&ctx, &said, 64);
+    sha256_update(&ctx, image.data, image.size);
+    return sha256_finalize(&ctx, _hada_job_key(j));
+}
+
+# 1 when the file of job `j` was made before from the very same things, and is still the same.
+fn _hada_job_is_same(j: *HadaJob, before: *HadaState): i64 {
+    var i = hada_state_find(before, j.file);
+    if (i < 0) { return 0; }
+    var k: *HadaKept = hada_kept(before, i);
+    if (memeq(_hada_kept_key(k), _hada_job_key(j), 32) == 0) { return 0; }
+    var file: HadaBytes;
+    if (_hada_load(j.to, 2147483647, &file) != HADA_ERR_NONE) { return 0; }
+    sha256(file.data, file.size, _hada_job_sum(j));
+    var made: *HadaMade = hada_job_made(j);
+    made.bytes = file.size;
+    fl_free(file.data);
+    return memeq(_hada_kept_sum(k), _hada_job_sum(j), 32);
+}
+
+# Makes the file of job `j` from the bytes of its image: an error code.
+fn _hada_job_make(j: *HadaJob, image: *HadaBytes, processes): i64 {
     var im: HadaImage;
     var out: HadaBytes;
+    var h: HadaHow;
     hada_image_init(&im);
     hada_bytes_init(&out);
-    var bad = hada_read(&im, j.from, 0);
+    h.effort = j.effort;
+    h.format = j.format;
+    h.jobs = processes;
+    h.size = j.size;
+    var bad = hada_decode(&im, image.data, image.size, 0);
     if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
-    if (bad == HADA_ERR_NONE) {
-        var h: HadaHow;
-        h.effort = j.effort;
-        h.format = j.format;
-        h.jobs = processes;
-        h.size = j.size;
-        bad = hada_make(&im, j.kind, j.as, &h, &out, _hada_job_made(j));
-    }
+    if (bad == HADA_ERR_NONE) { bad = hada_make(&im, j.kind, j.as, &h, &out, hada_job_made(j)); }
     if (bad == HADA_ERR_NONE) { bad = _hada_make_folder(j.to); }
     if (bad == HADA_ERR_NONE) { bad = hada_save(&out, j.to); }
+    if (bad == HADA_ERR_NONE) { sha256(out.data, out.size, _hada_job_sum(j)); }
     hada_bytes_drop(&out);
     hada_image_drop(&im);
-    j.error = bad;
+    return bad;
+}
+
+# Does job `j` with `processes` at work, unless `before` knows its file and nothing has changed; with `before` 0 it is
+# made in any case. An error code, which it notes in the job, as it does its state.
+fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
+    var image: HadaBytes;
+    j.error = _hada_load(j.from, _HADA_FILE, &image);
+    if (j.error == HADA_ERR_NONE) {
+        _hada_job_sign(j, &image);
+        j.state = HADA_JOB_SAME;
+        var same = 0;
+        if (before != 0) { same = _hada_job_is_same(j, before); }
+        if (same == 0) {
+            j.error = _hada_job_make(j, &image, processes);
+            j.state = HADA_JOB_MADE;
+        }
+        fl_free(image.data);
+    }
+    if (j.error != HADA_ERR_NONE) { j.state = HADA_JOB_FAILED; }
+    return j.error;
+}
+
+# Notes in `before` which of its files a job of `p` makes, and which are gone. The others are left over: their images,
+# or the rules for them, are no more. How many those are.
+fn hada_left_over(p: *HadaPlan, before: *HadaState): i64 {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        var at = hada_state_find(before, j.file);
+        if (at < 0) { continue; }
+        var k: *HadaKept = hada_kept(before, at);
+        k.planned = 1;
+    }
+    var n = 0;
+    for (var i = 0; i < before.count; i = i + 1) {
+        var k: *HadaKept = hada_kept(before, i);
+        if (k.planned == 1 || k.gone == 1) { continue; }
+        var path = _hada_path(p.to, k.file);
+        if (path == 0) { continue; }
+        if (file_exists(path) == 1) { n = n + 1; } else { k.gone = 1; }
+        fl_free(path);
+    }
+    return n;
+}
+
+# Takes a file away that is left over, if it is still the one that was made here: 1, or 0 when it is another by now or
+# can't be taken away.
+fn hada_prune(p: *HadaPlan, k: *HadaKept): i64 {
+    var sum: u8[32];
+    var path = _hada_path(p.to, k.file);
+    if (path == 0) { return 0; }
+    var ok = _hada_file_sum(path, &sum);
+    if (ok == 1) { ok = memeq(&sum, _hada_kept_sum(k), 32); }
+    if (ok == 1) { ok = xunlink(path) == 0; }
+    fl_free(path);
+    k.gone = ok;
+    k.pruned = ok;
+    return ok;
+}
+
+# Adds a line of the state to the text at `to`: how long it is.
+fn _hada_state_line(to, key, sum, file: cstring): i64 {
+    _hada_hex(key, to);
+    store8(to + 64, 32);
+    _hada_hex(sum, to + 65);
+    store8(to + 129, 32);
+    memcpy(to + 130, file, strlen(file));
+    store8(to + 130 + strlen(file), 10);
+    return 131 + strlen(file);
+}
+
+# Orders two lines of the state by their paths, which end with the line.
+fn _hada_line_order(none, a, b): i64 {
+    a = a + 130;
+    b = b + 130;
+    var i = 0;
+    while (load8(a + i) != 10 && load8(a + i) == load8(b + i)) { i = i + 1; }
+    var x = load8(a + i);
+    var y = load8(b + i);
+    if (x == 10) { x = 0; }
+    if (y == 10) { y = 0; }
+    return x - y;
+}
+
+# Writes the state of the folder: every file that `p` has made or found the same, and of `before` those that wait for
+# their job or are left over. Nothing is written when that is what the file says already. An error code.
+fn hada_state_write(p: *HadaPlan, before: *HadaState): i64 {
+    var size = strlen(_HADA_STATE_HEAD);
+    var n = 0;
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        size = size + 131 + strlen(j.file);
+        n = n + 1;
+    }
+    for (var i = 0; i < before.count; i = i + 1) {
+        var k: *HadaKept = hada_kept(before, i);
+        size = size + 131 + strlen(k.file);
+        n = n + 1;
+    }
+    var text = fl_alloc(size);
+    var out = fl_alloc(size);
+    var lines: *i64 = _hada_words(fl_alloc(16 * n + 16));        # where each begins, and room to sort them
+    var path = _hada_path(p.to, _HADA_STATE_FILE);
+    var bad = HADA_ERR_MEMORY;
+    if (text != 0 && out != 0 && lines != 0 && path != 0) {
+        var at = 0;
+        var count = 0;
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(p, i);
+            var old = 0;
+            if (j.state == HADA_JOB_WAITS) {         # as it was, until its turn comes
+                old = hada_state_find(before, j.file) + 1;
+                if (old == 0) { continue; }
+            }
+            if (j.state == HADA_JOB_FAILED) { continue; }
+            lines[count] = text + at;
+            count = count + 1;
+            if (old > 0) {
+                var k: *HadaKept = hada_kept(before, old - 1);
+                at = at + _hada_state_line(text + at, _hada_kept_key(k), _hada_kept_sum(k), k.file);
+            } else { at = at + _hada_state_line(text + at, _hada_job_key(j), _hada_job_sum(j), j.file); }
+        }
+        for (var i = 0; i < before.count; i = i + 1) {
+            var k: *HadaKept = hada_kept(before, i);
+            if (k.planned == 1 || k.gone == 1) { continue; }
+            lines[count] = text + at;
+            count = count + 1;
+            at = at + _hada_state_line(text + at, _hada_kept_key(k), _hada_kept_sum(k), k.file);
+        }
+        sort_stable_words(lines, count, lines + n, &_hada_line_order, 0);
+        var len = strlen(_HADA_STATE_HEAD);
+        memcpy(out, _HADA_STATE_HEAD, len);
+        for (var i = 0; i < count; i = i + 1) {
+            var line = lines[i];
+            var end = 130;
+            while (load8(line + end) != 10) { end = end + 1; }
+            memcpy(out + len, line, end + 1);
+            len = len + end + 1;
+        }
+        var file: HadaBytes;
+        var same = 0;
+        if (_hada_load(path, _HADA_STATE_MAX, &file) == HADA_ERR_NONE) {
+            if (file.size == len) { same = memeq(file.data, out, len); }
+            fl_free(file.data);
+        }
+        bad = HADA_ERR_NONE;
+        if (same == 0) {
+            bad = _hada_make_folder(path);
+            file.data = out;
+            file.size = len;
+            if (bad == HADA_ERR_NONE) { bad = hada_save(&file, path); }
+        }
+    }
+    if (text != 0) { fl_free(text); }
+    if (out != 0) { fl_free(out); }
+    if (lines != 0) { fl_free(lines); }
+    if (path != 0) { fl_free(path); }
     return bad;
 }
 
@@ -2774,17 +3170,6 @@ fn _hada_say_value(x: f64, whole): i64 {
     var t: u8[64];
     var n = fmt_float_serde_buf(x, &t);
     return print(&t, n);
-}
-
-# Prints `s` in quotes for JSON.
-fn _hada_say_quoted(s: cstring): i64 {
-    _hada_say("\"");
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
-        var c = load8(s + i);
-        if (c == 34 || c == 92) { _hada_say("\\"); }
-        if (c < 32) { _hada_say(" "); } else { print(s + i, 1); }
-    }
-    return _hada_say("\"");
 }
 
 # Prints the parameters, as lines or as JSON.

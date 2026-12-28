@@ -26,17 +26,6 @@ fn _hada_say_value(x: f64, whole): i64 {
     return print(&t, n);
 }
 
-# Prints `s` in quotes for JSON.
-fn _hada_say_quoted(s: cstring): i64 {
-    _hada_say("\"");
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
-        var c = load8(s + i);
-        if (c == 34 || c == 92) { _hada_say("\\"); }
-        if (c < 32) { _hada_say(" "); } else { print(s + i, 1); }
-    }
-    return _hada_say("\"");
-}
-
 # Prints the parameters, as lines or as JSON.
 fn _hada_say_params(p: *HadaParams, json): i64 {
     if (json == 1) { _hada_say("{\"parameters\":["); }

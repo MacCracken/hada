@@ -38,7 +38,7 @@ The kiran port keeps priority over all of this.
 *Done when* a game builds all its textures with one command, and a second run without changes does nothing.
 
 - [x] **4.1 Rules** (2026-12-28) by name or folder: kind, size, effort.
-- [ ] **4.2 Only what has changed**, told by checksum; a report as text and JSON.
+- [x] **4.2 Only what has changed** (2026-12-28), told by checksum; a report as text and JSON.
 - [ ] **4.3 Atlases**: many small images in one, with a table of their places.
 - [ ] **4.4 Pixels as a Cyrius source file**, for games without a loader, as katachi's tables are for models.
 - [ ] **Release 0.2.0**

@@ -3,7 +3,7 @@
 #   hada convert IN OUT --kind color|normal|orm|height|mask [--from height [--depth D] [--once]] [HOW]
 #   hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]
 #   hada check IN... [--kind K] [--repeats]
-#   hada build [RULES.toml] [--effort draft|normal|best] [--jobs N]
+#   hada build [RULES.toml] [--again] [--prune] [--json] [--effort draft|normal|best] [--jobs N]
 #
 #   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
@@ -22,7 +22,8 @@
 # an image that looks like another kind than K, and with --repeats edges that don't meet.
 #
 # build makes all textures of a game, as the rules in a file say, hada.toml unless told otherwise (src/rules.cyr).
-# --effort then holds for all of them, whatever the rules say.
+# --effort then holds for all of them, whatever the rules say. A file is left alone when nothing has changed that goes
+# into it; --again makes all of them. --prune takes files away whose images are no more. --json reports as JSON.
 #
 # --effort is normal unless told otherwise. --format takes another format than the one that suits the kind and the
 # effort. --size halves the image until no side has more than N texels. --jobs is how many processes share the work: as
@@ -39,7 +40,8 @@ fn usage(): i64 {
     _hada_warn("                    [--from height [--depth D] [--once]] [HOW]\n");
     _hada_warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
-    _hada_warn("       hada build [RULES.toml] [--effort draft|normal|best] [--jobs N]\n");
+    _hada_warn("       hada build [RULES.toml] [--again] [--prune] [--json]\n");
+    _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
     _hada_warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
     _hada_warn("HOW: [--size N], and for .ktx2 [--effort draft|normal|best]\n");
     _hada_warn("     [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
@@ -255,6 +257,37 @@ fn check(): i64 {
     return problems > 0;
 }
 
+# What build is asked for. `again` 1 makes every file, `prune` 1 takes away what is left over, `json` 1 reports as JSON.
+struct Task { rules; how: HadaHow; again; prune; json; }
+
+# How the files are to be made.
+fn task_how(t: *Task): *HadaHow { var p = t; return p + offsetof(Task, how); }
+
+# Says as JSON why nothing could be planned: the exit code.
+fn rules_failed_json(r: *HadaRules, path: cstring, code): i64 {
+    _hada_say("{\"files\":[],\"made\":0,\"unchanged\":0,\"failed\":0,\"left_over\":0,\"removed\":0,");
+    _hada_say("\"error\":{\"file\":");
+    _hada_say_quoted(path);
+    if (code == HADA_ERR_RULES) {
+        if (r.line > 0) {
+            _hada_say(",\"line\":");
+            _hada_say_int(r.line);
+        }
+        if (r.rule > 0) {
+            _hada_say(",\"rule\":");
+            _hada_say_int(r.rule);
+        }
+        if (r.word != 0) {
+            _hada_say(",\"at\":");
+            _hada_say_quoted(r.word);
+        }
+    }
+    _hada_say(",\"text\":");
+    if (code == HADA_ERR_RULES) { _hada_say_quoted(r.why); } else { _hada_say_quoted(hada_error_text(code)); }
+    println("}}");
+    return 1;
+}
+
 # Says what is wrong with the rules in the file `path`: the exit code.
 fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
     if (code != HADA_ERR_RULES) { return _hada_failed("hada", path, code); }
@@ -281,25 +314,138 @@ fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
     return 1;
 }
 
-# Does all jobs of `p` and tells of each: how many failed.
-fn do_all(p: *HadaPlan, h: *HadaHow): i64 {
-    var failed = 0;
+# Tells of a job that is done, or as JSON of any; `first` is 1 for the first file of a report. Files that are the same
+# are only counted.
+fn tell_job(j: *HadaJob, json, first): i64 {
+    var made: *HadaMade = hada_job_made(j);
+    if (json == 0) {
+        if (j.state == HADA_JOB_MADE) { return _hada_tell(j.to, made); }
+        if (j.error == HADA_ERR_NONE) { return 0; }
+        if (j.error == HADA_ERR_WRITE) { return _hada_failed("hada", j.to, j.error); }
+        return _hada_failed("hada", j.from, j.error);
+    }
+    if (first == 0) { _hada_say(","); }
+    _hada_say("\n{\"file\":");
+    _hada_say_quoted(j.to);
+    _hada_say(",\"image\":");
+    _hada_say_quoted(j.from);
+    if (j.error != HADA_ERR_NONE) {
+        _hada_say(",\"state\":\"failed\",\"error\":");
+        _hada_say_quoted(hada_error_text(j.error));
+        return _hada_say("}");
+    }
+    if (j.state == HADA_JOB_MADE) {
+        _hada_say(",\"state\":\"made\",\"width\":");
+        _hada_say_int(made.width);
+        _hada_say(",\"height\":");
+        _hada_say_int(made.height);
+        if (made.levels > 0) {
+            _hada_say(",\"levels\":");
+            _hada_say_int(made.levels);
+            _hada_say(",\"format\":");
+            _hada_say_quoted(hada_format_name(made.format));
+        } else { _hada_say(",\"format\":\"PNG\""); }
+    } else { _hada_say(",\"state\":\"unchanged\""); }
+    _hada_say(",\"bytes\":");
+    _hada_say_int(made.bytes);
+    return _hada_say("}");
+}
+
+# Tells of a file that is left over, and takes it away when `prune` is 1.
+fn tell_left_over(p: *HadaPlan, k: *HadaKept, prune, json, first): i64 {
+    var path = _hada_path(p.to, k.file);
+    if (path == 0) { return 0; }
+    var gone = 0;
+    if (prune == 1) { gone = hada_prune(p, k); }
+    if (json == 1) {
+        if (first == 0) { _hada_say(","); }
+        _hada_say("\n{\"file\":");
+        _hada_say_quoted(path);
+        if (gone == 1) { _hada_say(",\"state\":\"removed\"}"); } else { _hada_say(",\"state\":\"left_over\"}"); }
+    } else {
+        _hada_say(path);
+        if (gone == 1) { println(": removed, as no image becomes it any more"); }
+        elif (prune == 1) { println(": left over, but it is not the file that was made here: it stays"); }
+        else { println(": left over, as no image becomes it any more; --prune takes it away"); }
+    }
+    fl_free(path);
+    return 0;
+}
+
+# Says "12 files made" or ", 3 failed", unless it is 0 and not the first.
+fn tell_count(n, what: cstring, first): i64 {
+    if (n == 0 && first == 0) { return 0; }
+    if (first == 0) { _hada_say(", "); }
+    _hada_say_int(n);
+    if (first == 1) { if (n == 1) { _hada_say(" file"); } else { _hada_say(" files"); } }
+    return _hada_say(what);
+}
+
+# Does the plan `p`, leaving alone what `before` knows and nothing has changed, and tells of it: the exit code.
+fn do_all(p: *HadaPlan, before: *HadaState, t: *Task): i64 {
+    var h: *HadaHow = task_how(t);
     var processes = h.jobs;
     if (processes == 0) { processes = hada_usual_processes(); }
+    var known: *HadaState = before;
+    if (t.again == 1) { known = 0; }
+    var count: i64[4];
+    memset(&count, 0, 32);
+    var left = hada_left_over(p, before);
+    if (t.json == 1) { _hada_say("{\"files\":["); }
+    var bad = HADA_ERR_NONE;
+    var saved = clock_now_ms();
     for (var i = 0; i < p.count; i = i + 1) {
         var j: *HadaJob = hada_job(p, i);
         if (h.effort != 0) { j.effort = h.effort; }
-        var bad = hada_do(j, processes);
-        if (bad == HADA_ERR_NONE) { _hada_tell(j.to, _hada_job_made(j)); continue; }
-        failed = failed + 1;
-        if (bad == HADA_ERR_WRITE) { _hada_failed("hada", j.to, bad); }
-        else { _hada_failed("hada", j.from, bad); }
+        hada_do(j, known, processes);
+        count[j.state] = count[j.state] + 1;
+        tell_job(j, t.json, i == 0);
+        if (clock_now_ms() - saved > 2000) {         # so that not all is lost when it is stopped
+            bad = hada_state_write(p, before);
+            saved = clock_now_ms();
+        }
     }
-    return failed;
+    var told = p.count;
+    for (var i = 0; i < before.count && left > 0; i = i + 1) {
+        var k: *HadaKept = hada_kept(before, i);
+        if (k.planned == 1 || k.gone == 1) { continue; }
+        tell_left_over(p, k, t.prune, t.json, told == 0);
+        told = told + 1;
+    }
+    var removed = 0;
+    for (var i = 0; i < before.count && t.prune == 1; i = i + 1) {
+        var k: *HadaKept = hada_kept(before, i);
+        removed = removed + k.pruned;
+    }
+    left = left - removed;
+    bad = hada_state_write(p, before);
+    if (t.json == 1) {
+        _hada_say("\n],\"made\":");
+        _hada_say_int(count[HADA_JOB_MADE]);
+        _hada_say(",\"unchanged\":");
+        _hada_say_int(count[HADA_JOB_SAME]);
+        _hada_say(",\"failed\":");
+        _hada_say_int(count[HADA_JOB_FAILED]);
+        _hada_say(",\"left_over\":");
+        _hada_say_int(left);
+        _hada_say(",\"removed\":");
+        _hada_say_int(removed);
+        println("}");
+    } else {
+        tell_count(count[HADA_JOB_MADE], " made", 1);
+        tell_count(count[HADA_JOB_SAME], " unchanged", 0);
+        tell_count(count[HADA_JOB_FAILED], " failed", 0);
+        tell_count(left, " left over", 0);
+        tell_count(removed, " removed", 0);
+        println("");
+    }
+    if (bad != HADA_ERR_NONE) { return _hada_failed("hada", p.to, bad); }
+    return count[HADA_JOB_FAILED] > 0;
 }
 
-# Reads the rules in `path`, plans, and does what they say: the exit code.
-fn build_with(path: cstring, r: *HadaRules, p: *HadaPlan, h: *HadaHow): i64 {
+# Reads the rules, plans, and does what they say: the exit code.
+fn build_with(t: *Task, r: *HadaRules, p: *HadaPlan, before: *HadaState): i64 {
+    var path = t.rules;
     var bad = hada_rules_read(r, path);
     if (bad == HADA_ERR_NONE) {
         var base = hada_folder_of(path);
@@ -307,47 +453,57 @@ fn build_with(path: cstring, r: *HadaRules, p: *HadaPlan, h: *HadaHow): i64 {
         bad = hada_plan(p, r, base);
         fl_free(base);
     }
-    if (bad == HADA_ERR_FOLDER) { return _hada_failed("hada", p.where, bad); }
-    if (bad != HADA_ERR_NONE) { return rules_failed(r, path, bad); }
+    if (bad == HADA_ERR_FOLDER) { path = p.where; }
+    if (bad != HADA_ERR_NONE) {
+        if (t.json == 1) { return rules_failed_json(r, path, bad); }
+        return rules_failed(r, path, bad);
+    }
     if (p.wrong > 0) {                               # nothing is made when the plan has a hole
+        var told = 0;
+        if (t.json == 1) { _hada_say("{\"files\":["); }
         for (var i = 0; i < p.count; i = i + 1) {
             var j: *HadaJob = hada_job(p, i);
-            if (j.error != HADA_ERR_NONE) { _hada_failed("hada", j.from, j.error); }
+            if (j.error == HADA_ERR_NONE) { continue; }
+            tell_job(j, t.json, told == 0);
+            told = told + 1;
+        }
+        if (t.json == 1) {
+            _hada_say("\n],\"made\":0,\"unchanged\":0,\"failed\":");
+            _hada_say_int(told);
+            println(",\"left_over\":0,\"removed\":0}");
         }
         return 1;
     }
-    var failed = do_all(p, h);
-    _hada_say_int(p.count - failed);
-    if (p.count - failed == 1) { _hada_say(" file made"); } else { _hada_say(" files made"); }
-    if (failed > 0) {
-        _hada_say(", ");
-        _hada_say_int(failed);
-        _hada_say(" failed");
-    }
-    println("");
-    return failed > 0;
+    bad = hada_state_read(before, p.to);
+    if (bad != HADA_ERR_NONE) { return _hada_failed("hada", p.to, bad); }
+    return do_all(p, before, t);
 }
 
 # hada build: the exit code.
 fn build(): i64 {
-    var path = 0;
-    var h: HadaHow;
-    memset(&h, 0, sizeof(HadaHow));
+    var t: Task;
+    memset(&t, 0, sizeof(Task));
     for (var i = 2; i < argc(); i = i + 1) {
         var word = argv(i);
         if ((streq(word, "--effort") == 1 || streq(word, "--jobs") == 1) && i + 1 < argc()) {
             i = i + 1;
-            if (_hada_how(&h, word, argv(i)) == 0) { return usage(); }
+            if (_hada_how(task_how(&t), word, argv(i)) == 0) { return usage(); }
         }
-        elif (path == 0 && load8(word) != 45 && load8(word) != 0) { path = word; }
+        elif (streq(word, "--again") == 1) { t.again = 1; }
+        elif (streq(word, "--prune") == 1) { t.prune = 1; }
+        elif (streq(word, "--json") == 1) { t.json = 1; }
+        elif (t.rules == 0 && load8(word) != 45 && load8(word) != 0) { t.rules = word; }
         else { return usage(); }
     }
-    if (path == 0) { path = "hada.toml"; }
+    if (t.rules == 0) { t.rules = "hada.toml"; }
     var r: HadaRules;
     var p: HadaPlan;
+    var before: HadaState;
     hada_rules_init(&r);
     hada_plan_init(&p);
-    var code = build_with(path, &r, &p, &h);
+    hada_state_init(&before);
+    var code = build_with(&t, &r, &p, &before);
+    hada_state_drop(&before);
     hada_plan_drop(&p);
     hada_rules_drop(&r);
     return code;

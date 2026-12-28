@@ -91,8 +91,9 @@ fn _hada_numbers_each(way): i64 {
 # stays exact. `way` is a HadaWay, and `c` its numbers for each texel.
 struct HadaStage { w; h; nw; nh; across; now; next; taken; given; out; whole: f64; way; c; }
 
-# The address `p` as a pointer to numbers, and stage `k` of those at `stages`.
+# The address `p` as a pointer to numbers, and to words, and stage `k` of those at `stages`.
 fn _hada_numbers(p): *f64 { return p; }
+fn _hada_words(p): *i64 { return p; }
 fn _hada_stage_at(stages, k): *HadaStage { return stages + k * sizeof(HadaStage); }
 
 # In 1/n of a texel: how much of texel x (of w) lies in texel i of the copy (of n).

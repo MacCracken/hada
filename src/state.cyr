@@ -1,0 +1,158 @@
+# state.cyr — what a folder of files was made from, so that only what has changed is made again.
+#
+# Beside the files lies one called hada.state, with a line for each: the SHA-256 of all that went into it, that of the
+# file itself, and its path. Into a file go the image, what the rules say about it, and the version of hada. A file is
+# left alone when both still hold.
+
+# The version, as VERSION has it: a new one makes every file again. The gate compares them.
+fn hada_version(): cstring { return "0.1.0"; }
+
+const _HADA_STATE_HEAD = "hada.state 1\n";           # the first line; the number is that of the layout
+const _HADA_STATE_FILE = "hada.state";
+const _HADA_STATE_MAX = 67108864;                    # the largest state that is read, in bytes
+
+# One file as it was made: its path seen from the folder, and the two digests, 32 bytes each. `planned` is 1 when a job
+# of today makes it as well, `gone` 1 when it isn't there any more, and `pruned` 1 when hada_prune took it away.
+struct HadaKept { file; planned; gone; pruned; key: u8[32]; sum: u8[32]; }
+
+# The files of the last time, in the order of their paths.
+struct HadaState { list; count; }
+
+# File `i` of the last time, from 0.
+#must_use
+fn hada_kept(s: *HadaState, i): *HadaKept { return s.list + i * sizeof(HadaKept); }
+
+# Where its digests are.
+fn _hada_kept_key(k: *HadaKept): i64 { var p = k; return p + offsetof(HadaKept, key); }
+fn _hada_kept_sum(k: *HadaKept): i64 { var p = k; return p + offsetof(HadaKept, sum); }
+
+# Makes `s` an empty state. Call it on a new record before anything else.
+fn hada_state_init(s: *HadaState): i64 {
+    s.list = 0;
+    s.count = 0;
+    return 0;
+}
+
+# Frees what `s` holds and leaves it empty.
+fn hada_state_drop(s: *HadaState): i64 {
+    for (var i = 0; i < s.count; i = i + 1) {
+        var k: *HadaKept = hada_kept(s, i);
+        if (k.file != 0) { fl_free(k.file); }
+    }
+    if (s.list != 0) { fl_free(s.list); }
+    return hada_state_init(s);
+}
+
+# Orders two texts by their bytes.
+fn _hada_text_order(a, b): i64 {
+    var i = 0;
+    while (load8(a + i) != 0 && load8(a + i) == load8(b + i)) { i = i + 1; }
+    return load8(a + i) - load8(b + i);
+}
+
+# The number of the file `file` among those of the last time, or -1.
+#must_use
+fn hada_state_find(s: *HadaState, file: cstring): i64 {
+    var low = 0;
+    var high = s.count;
+    while (low < high) {
+        var middle = (low + high) / 2;
+        var k: *HadaKept = hada_kept(s, middle);
+        var order = _hada_text_order(k.file, file);
+        if (order == 0) { return middle; }
+        if (order < 0) { low = middle + 1; } else { high = middle; }
+    }
+    return -1;
+}
+
+# The 32 bytes that 64 hexadecimal digits at `s` stand for, at `out`: 1, or 0 when they are none.
+fn _hada_unhex(s, out): i64 {
+    for (var i = 0; i < 64; i = i + 1) {
+        var c = load8(s + i);
+        var v = -1;
+        if (c >= 48 && c <= 57) { v = c - 48; }
+        if (c >= 97 && c <= 102) { v = c - 87; }
+        if (v < 0) { return 0; }
+        if ((i & 1) == 0) { store8(out + i / 2, 16 * v); }
+        else { store8(out + i / 2, load8(out + i / 2) + v); }
+    }
+    return 1;
+}
+
+# Writes 32 bytes as 64 hexadecimal digits at `out`.
+fn _hada_hex(p, out): i64 {
+    var digits = "0123456789abcdef";
+    for (var i = 0; i < 32; i = i + 1) {
+        store8(out + 2 * i, load8(digits + (load8(p + i) >> 4)));
+        store8(out + 2 * i + 1, load8(digits + (load8(p + i) & 15)));
+    }
+    return 0;
+}
+
+# 1 when `file` is a path that stays in the folder it is seen from.
+fn _hada_stays(file: cstring): i64 {
+    if (load8(file) == 0 || load8(file) == 47) { return 0; }
+    var p = _hada_path(".", file);
+    if (p == 0) { return 0; }
+    var ok = streq(p, file) == 1 && _hada_inside(p, ".") == 1;
+    fl_free(p);
+    return ok;
+}
+
+# Takes the `len` bytes at `bytes` as a state into `s`, which holds nothing yet: 1, or 0 when they are none, cut off or
+# changed by hand so that they make no sense.
+fn _hada_state_take(s: *HadaState, bytes, len): i64 {
+    var head = strlen(_HADA_STATE_HEAD);
+    if (len < head) { return 0; }
+    if (memeq(bytes, _HADA_STATE_HEAD, head) == 0) { return 0; }
+    var lines = 0;
+    for (var i = head; i < len; i = i + 1) { if (load8(bytes + i) == 10) { lines = lines + 1; } }
+    if (lines == 0) { return len == head; }
+    s.list = fl_alloc(lines * sizeof(HadaKept));
+    if (s.list == 0) { return 0; }
+    memset(s.list, 0, lines * sizeof(HadaKept));
+    var at = head;
+    while (at < len) {
+        var end = at;
+        while (end < len && load8(bytes + end) != 10) { end = end + 1; }
+        if (end == len || end - at < 131) { return 0; }          # two digests, two spaces and a path
+        var k: *HadaKept = hada_kept(s, s.count);
+        s.count = s.count + 1;
+        k.file = _hada_text(bytes + at + 130, end - at - 130);
+        if (k.file == 0) { return 0; }
+        if (_hada_unhex(bytes + at, _hada_kept_key(k)) == 0 || _hada_unhex(bytes + at + 65, _hada_kept_sum(k)) == 0) {
+            return 0;
+        }
+        if (load8(bytes + at + 64) != 32 || load8(bytes + at + 129) != 32 || _hada_stays(k.file) == 0) { return 0; }
+        if (s.count > 1) {
+            var before: *HadaKept = hada_kept(s, s.count - 2);
+            if (_hada_text_order(before.file, k.file) >= 0) { return 0; }
+        }
+        at = end + 1;
+    }
+    return 1;
+}
+
+# Reads the state in the folder `folder` into `s`, which holds nothing yet; to be freed with hada_state_drop. When there
+# is none, or it makes no sense, `s` stays empty and every file is made again.
+fn hada_state_read(s: *HadaState, folder: cstring): i64 {
+    var path = _hada_path(folder, _HADA_STATE_FILE);
+    if (path == 0) { return HADA_ERR_MEMORY; }
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, _HADA_STATE_MAX, &len);
+    fl_free(path);
+    if (bytes == 0) { return HADA_ERR_NONE; }
+    if (_hada_state_take(s, bytes, len) == 0) { hada_state_drop(s); }
+    fl_free(bytes);
+    return HADA_ERR_NONE;
+}
+
+# The digest of the file `path` at `out`: 1, or 0 when it can't be read.
+fn _hada_file_sum(path: cstring, out): i64 {
+    var len = 0;
+    var bytes = file_read_whole_a(fl_allocator(), path, 2147483647, &len);
+    if (bytes == 0) { return 0; }
+    sha256(bytes, len, out);
+    fl_free(bytes);
+    return 1;
+}

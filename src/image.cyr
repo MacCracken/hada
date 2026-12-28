@@ -6,6 +6,9 @@
 #
 # Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
 
+# Bytes in memory, `size` of them at `data`.
+struct HadaBytes { data; size; }
+
 # pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
 struct HadaImage { pixels; width; height; decoded; }
 
@@ -106,21 +109,31 @@ fn hada_decode(im: *HadaImage, bytes, len, l: *HadaLimits): i64 {
     return HADA_ERR_NONE;
 }
 
-# The same with the file `path`.
-fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
-    var own: HadaLimits;
-    if (l == 0) {
-        hada_limits(&own);
-        l = &own;
-    }
+# The bytes of the file `path`, at most `most`, into `out`, which holds nothing yet: an error code.
+fn _hada_load(path: cstring, most, out: *HadaBytes): i64 {
     var len = 0;
-    var bytes = file_read_whole_a(fl_allocator(), path, l.file, &len);
+    var bytes = file_read_whole_a(fl_allocator(), path, most, &len);
     if (bytes == 0) {
         if (len == -27) { return HADA_ERR_TOO_BIG; }             # EFBIG
         if (len == -12) { return HADA_ERR_MEMORY; }              # ENOMEM
         return HADA_ERR_FILE;
     }
-    var bad = hada_decode(im, bytes, len, l);
-    fl_free(bytes);
+    out.data = bytes;
+    out.size = len;
+    return HADA_ERR_NONE;
+}
+
+# The same with the file `path`.
+fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
+    var own: HadaLimits;
+    var file: HadaBytes;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    var bad = _hada_load(path, l.file, &file);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    bad = hada_decode(im, file.data, file.size, l);
+    fl_free(file.data);
     return bad;
 }

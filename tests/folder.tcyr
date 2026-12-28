@@ -136,12 +136,12 @@ fn making(p: *HadaPlan, r: *HadaRules) {
         + "[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\n"
         + "size = 8\n"), 0, "four jobs");
     var j: *HadaJob = job(p, "ramp.png");
-    assert_eq(hada_do(j, 1), HADA_ERR_NONE, "into a folder that isn't there yet");
-    var told: *HadaMade = _hada_job_made(j);
+    assert_eq(hada_do(j, 0, 1), HADA_ERR_NONE, "into a folder that isn't there yet");
+    var told: *HadaMade = hada_job_made(j);
     assert(told.width == 16 && told.height == 8 && told.levels == 5 && told.format == HADA_BC7, "what it holds");
     j = job(p, "plain.jpg");
-    assert_eq(hada_do(j, 2), HADA_ERR_NONE, "heights, with two processes");
-    told = _hada_job_made(j);
+    assert_eq(hada_do(j, 0, 2), HADA_ERR_NONE, "heights, with two processes");
+    told = hada_job_made(j);
     assert(told.width == 8 && told.height == 8 && told.levels == 4 && told.format == HADA_BC5,
       "smaller, and directions");
     var len = 0;
@@ -149,9 +149,9 @@ fn making(p: *HadaPlan, r: *HadaRules) {
     assert(len == told.bytes && load32(bytes + 12) == 141 && load32(bytes + 20) == 8, "and so says the file");
     fl_free(bytes);
     j = job(p, "huge.png");
-    assert(hada_do(j, 1) == HADA_ERR_TOO_BIG && j.error == HADA_ERR_TOO_BIG, "an image that is too large");
+    assert(hada_do(j, 0, 1) == HADA_ERR_TOO_BIG && j.error == HADA_ERR_TOO_BIG, "an image that is too large");
     j = job(p, "two.gif");
-    assert_eq(hada_do(j, 1), HADA_ERR_SIDES, "one with odd sides");
+    assert_eq(hada_do(j, 0, 1), HADA_ERR_SIDES, "one with odd sides");
 
     test_group("a smaller first level");
     var im: HadaImage;

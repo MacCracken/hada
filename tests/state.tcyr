@@ -1,0 +1,267 @@
+# state.tcyr — only what has changed is made again: every sort of change, and states that make no sense.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+
+# Three of the five test images: two as KTX2 and one as PNG.
+const RULES = "from = \"images\"\nto = \"../build/state\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n"
+    + "[[rule]]\nmatch = \"*.gif\"\nskip = true\n[[rule]]\nmatch = \"huge.png\"\nskip = true\n"
+    + "[[rule]]\nmatch = \"ramp.bmp\"\nas = \"png\"\n";
+const NO_PLAIN = "[[rule]]\nmatch = \"plain.jpg\"\nskip = true\n";
+
+var states: i64[4];                                  # how many jobs ended in each state
+var left = 0;
+
+# Runs the rules `text` over the test images, as hada build does: the number of files made. With `prune` 1 takes away
+# what is left over, and counts in `left` what stays.
+fn builds(text: cstring, prune): i64 {
+    var r: HadaRules;
+    var p: HadaPlan;
+    var before: HadaState;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    hada_state_init(&before);
+    var bad = hada_rules_parse(&r, text, strlen(text));
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(&p, &r, "tests"); }
+    if (bad == HADA_ERR_NONE) { bad = hada_state_read(&before, p.to); }
+    memset(&states, 0, 32);
+    left = hada_left_over(&p, &before);
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(&p, i);
+        hada_do(j, &before, 1);
+        states[j.state] = states[j.state] + 1;
+    }
+    for (var i = 0; i < before.count && prune == 1; i = i + 1) {
+        var k: *HadaKept = hada_kept(&before, i);
+        if (k.planned == 0 && k.gone == 0) { left = left - hada_prune(&p, k); }
+    }
+    if (bad == HADA_ERR_NONE) { bad = hada_state_write(&p, &before); }
+    hada_state_drop(&before);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    return states[HADA_JOB_MADE];
+}
+
+# RULES with one more rule behind them.
+fn builds_with(rule: cstring, prune): i64 {
+    var text: u8[1024];
+    memcpy(&text, RULES, strlen(RULES));
+    memcpy(&text + strlen(RULES), rule, strlen(rule) + 1);
+    return builds(&text, prune);
+}
+
+# The digest of a file, in its first 8 bytes.
+fn digest(path: cstring): i64 {
+    var sum: u8[32];
+    memset(&sum, 0, 32);
+    _hada_file_sum(path, &sum);
+    return load64(&sum);
+}
+
+# Copies the file `from` to `to`.
+fn copy(from: cstring, to: cstring) {
+    var bytes: HadaBytes;
+    _hada_load(from, 1048576, &bytes);
+    hada_save(&bytes, to);
+    return hada_bytes_drop(&bytes);
+}
+
+# Another image under the same name.
+fn another_image() {
+    test_group("the image itself");
+    var rules = "from = \"../build/state-art\"\nto = \"../build/state-out\"\n"
+        + "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+    xmkdir_p("build/state-art", 493);
+    xunlink("build/state-out/hada.state");
+    copy("tests/images/ramp.png", "build/state-art/a.png");
+    assert(builds(rules, 0) == 1 && builds(rules, 0) == 0, "made, and then the same");
+    var made = digest("build/state-out/a.ktx2");
+    copy("tests/images/plain.jpg", "build/state-art/a.png");
+    assert_eq(builds(rules, 0), 1, "another image under its name: made again");
+    assert(digest("build/state-out/a.ktx2") != made, "...as another file");
+    copy("tests/images/ramp.png", "build/state-art/a.png");
+    assert(builds(rules, 0) == 1 && digest("build/state-out/a.ktx2") == made, "the old one again: as before");
+    copy("tests/images/make.py", "build/state-art/a.png");
+    assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "one that is no image fails");
+    assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "...every time");
+    copy("tests/images/ramp.png", "build/state-art/a.png");
+    assert(builds(rules, 0) == 1 && builds(rules, 0) == 0, "...until it is mended");
+    return 0;
+}
+
+# Every sort of change to rules and files.
+fn changes() {
+    test_group("only what has changed");
+    xunlink("build/state/hada.state");
+    assert_eq(builds(RULES, 0), 3, "at first all three are made");
+    var state = digest("build/state/hada.state");
+    var made = digest("build/state/plain.ktx2");
+    assert(builds(RULES, 0) == 0 && states[HADA_JOB_SAME] == 3, "then none");
+    assert_eq(digest("build/state/hada.state"), state, "...and the state stays as it is");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\neffort = \"best\"\n", 0), 1, "another effort for one");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\neffort = \"best\"\n", 0), 0, "...once");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"mask\"\n", 0), 1, "another kind");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\n", 0), 1, "...and another");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\n", 0), 1,
+      "from heights");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\ndepth = 0.03\n"
+        + "", 0), 1,
+      "deeper ones");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"normal\"\nfrom = \"height\"\ndepth = 0.03\n"
+        + "once = true\n",
+        0), 1, "shown once");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nsize = 8\n", 0), 1, "smaller");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nformat = \"bc1\"\n", 0), 1, "another format");
+    assert_eq(builds(RULES, 0), 1, "and back");
+    assert_eq(digest("build/state/plain.ktx2"), made, "...to the very same file");
+    assert_eq(builds_with("[[rule]]\nmatch = \"*\"\ndepth = 0.5\nonce = true\n", 0), 0,
+      "a depth means nothing to colors");
+    assert_eq(builds_with("[[rule]]\nmatch = \"ramp.bmp\"\neffort = \"best\"\nformat = \"bc3\"\n", 0), 0,
+      "nor an effort to a PNG");
+
+    test_group("a file that was touched");
+    var bytes: HadaBytes;
+    _hada_load("build/state/plain.ktx2", 65536, &bytes);
+    store8(bytes.data + bytes.size - 1, load8(bytes.data + bytes.size - 1) ^ 1);
+    hada_save(&bytes, "build/state/plain.ktx2");
+    hada_bytes_drop(&bytes);
+    assert_eq(builds(RULES, 0), 1, "one bit in it: it is made again");
+    assert_eq(digest("build/state/plain.ktx2"), made, "...as it was");
+    xunlink("build/state/plain.ktx2");
+    assert_eq(builds(RULES, 0), 1, "taken away: it is made again");
+
+    test_group("what is left over");
+    assert(builds_with(NO_PLAIN, 0) == 0 && left == 1, "one that no image becomes");
+    assert(builds_with(NO_PLAIN, 0) == 0 && left == 1, "...is not forgotten");
+    assert(file_exists("build/state/plain.ktx2") == 1 && builds(RULES, 0) == 0 && left == 0,
+      "nor lost, if it comes back");
+    _hada_load("build/state/plain.ktx2", 65536, &bytes);
+    store8(bytes.data + 100, load8(bytes.data + 100) ^ 1);
+    hada_save(&bytes, "build/state/plain.ktx2");
+    hada_bytes_drop(&bytes);
+    assert(builds_with(NO_PLAIN, 1) == 0 && left == 1, "a changed one is not taken away");
+    assert_eq(file_exists("build/state/plain.ktx2"), 1, "...it may be somebody's work");
+    builds(RULES, 0);
+    assert(builds_with(NO_PLAIN, 1) == 0 && left == 0, "the one made here is");
+    assert_eq(file_exists("build/state/plain.ktx2"), 0, "...gone");
+    assert(builds_with(NO_PLAIN, 0) == 0 && left == 0, "...and forgotten");
+    return 0;
+}
+
+# Takes `text` for a state: how many files it has, or -1 when it makes no sense.
+fn files_in(text, len): i64 {
+    var s: HadaState;
+    hada_state_init(&s);
+    var n = -1;
+    if (_hada_state_take(&s, text, len) == 1) { n = s.count; }
+    hada_state_drop(&s);
+    return n;
+}
+
+# States that were cut off, changed or made up.
+fn strange() {
+    test_group("a state that makes no sense");
+    builds(RULES, 0);
+    var bytes: HadaBytes;
+    _hada_load("build/state/hada.state", 65536, &bytes);
+    assert_eq(files_in(bytes.data, bytes.size), 3, "the real one has three files");
+    var read = 0;
+    for (var n = 0; n < bytes.size; n = n + 1) {     # cut off anywhere but behind a line
+        if (files_in(bytes.data, n) >= 0 && (n < 13 || load8(bytes.data + n - 1) != 10)) { read = read + 1; }
+    }
+    assert_eq(read, 0, "cut off within a line it is none");
+    var text: u8[2048];
+    var head = strlen(_HADA_STATE_HEAD);
+    var wrong = 0;
+    var names: i64[7];
+    names[0] = "../a";
+    names[1] = "/a";
+    names[2] = "a/../../b";
+    names[3] = "a//b";
+    names[4] = "./a";
+    names[5] = "..";
+    names[6] = "a/";
+    for (var i = 0; i < 7; i = i + 1) {
+        memcpy(&text, bytes.data, head + 130);
+        memcpy(&text + head + 130, names[i], strlen(names[i]));
+        store8(&text + head + 130 + strlen(names[i]), 10);
+        if (files_in(&text, head + 131 + strlen(names[i])) != -1) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "a path that leads out of the folder makes it none: --prune would follow it");
+    memcpy(&text, bytes.data, head + 130);
+    memcpy(&text + head + 130, "b\n", 2);
+    memcpy(&text + head + 132, bytes.data + head, 130);
+    memcpy(&text + head + 262, "a\n", 2);
+    assert_eq(files_in(&text, head + 264), -1, "paths out of their order, which are searched in it");
+    store8(&text + head + 262, 98);
+    assert_eq(files_in(&text, head + 264), -1, "...or twice the same");
+    store8(&text + head + 262, 99);
+    assert_eq(files_in(&text, head + 264), 2, "...while b and c are two");
+    var crashes = 0;
+    for (var i = 0; i < 4000; i = i + 1) {
+        memcpy(&text, bytes.data, bytes.size);
+        for (var k = 1 + below(4); k > 0; k = k - 1) { store8(&text + below(bytes.size), next_word() & 255); }
+        if (files_in(&text, bytes.size - below(40)) > 3) { crashes = crashes + 1; }
+    }
+    assert_eq(crashes, 0, "4,000 damaged ones do no harm");
+    bytes.size = 40;
+    hada_save(&bytes, "build/state/hada.state");
+    hada_bytes_drop(&bytes);
+    assert(builds(RULES, 0) == 3 && left == 0, "with such a one all is made again");
+
+    test_group("memory refused while the state is written");
+    var r: HadaRules;
+    var p: HadaPlan;
+    var before: HadaState;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    hada_state_init(&before);
+    hada_rules_parse(&r, RULES, strlen(RULES));
+    hada_plan(&p, &r, "tests");
+    hada_state_read(&before, p.to);
+    var steps = 0;
+    var clean = 1;
+    while (steps < 40) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_state_write(&p, &before);
+        fl_fail_after(-1);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps >= 4 && steps < 40, "at each step, and then it is written");
+    assert_eq(clean, 1, "each time with that error, and nothing left allocated");
+    hada_state_drop(&before);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+
+    test_group("digests as text");
+    var sum: u8[32];
+    var back: u8[32];
+    var hex: u8[72];
+    memset(&hex, 0, 72);
+    sha256("abc", 3, &sum);
+    _hada_hex(&sum, &hex);
+    assert_eq(streq(&hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), 1,
+      "FIPS 180-2's example");
+    assert(_hada_unhex(&hex, &back) == 1 && memeq(&sum, &back, 32) == 1, "...and back");
+    store8(&hex + 63, 65);
+    assert_eq(_hada_unhex(&hex, &back), 0, "a capital A is none of the digits");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    another_image();
+    changes();
+    strange();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

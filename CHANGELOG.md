@@ -7,6 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - **rules**, **folder**, **hada build** — all images of a folder at once. A file, `hada.toml`, says by name or folder what kind each is, with how much effort it is
   made and how large it may be ([guide](docs/guides/a-whole-folder.md), [ADR 0012](docs/adr/0012-rules-one-over-the-other.md)).
+- **state** — `hada build` makes only what has changed, told by checksum: 306 images take 11.5 s the first time and 0.04 s when nothing has changed
+  ([ADR 0013](docs/adr/0013-told-by-checksum.md)). `--again` makes all, `--prune` takes away files that no image becomes any more, and `--json` reports to
+  programs.
 - `--size N` for `convert` and `pack`: the image is halved until no side has more than N texels.
 
 ## [0.1.0] - 2026-12-28

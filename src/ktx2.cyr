@@ -4,9 +4,6 @@
 # blocks come last, the smallest level first. Nothing in it tells the day or the version of hada: the same image gives
 # the same bytes.
 
-# Bytes in memory, `size` of them at `data`.
-struct HadaBytes { data; size; }
-
 # Makes `b` empty. Call it on a new record before anything else.
 fn hada_bytes_init(b: *HadaBytes): i64 {
     b.data = 0;

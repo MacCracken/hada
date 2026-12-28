@@ -29,6 +29,7 @@ modules = [
     "src/pattern.cyr",
     "src/command.cyr",
     "src/rules.cyr",
+    "src/state.cyr",
     "src/folder.cyr",
     "src/params.cyr",
     "src/material.cyr",
@@ -38,7 +39,7 @@ modules = [
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged",
     "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process", "random",
-    "heap", "fs", "sort"]
+    "heap", "fs", "sort", "sys"]
 
 # chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
 [deps.chitra]
@@ -57,6 +58,12 @@ modules = ["dist/mabda.cyr"]
 git = "https://github.com/MacCracken/selah.git"
 tag = "1.1.0"
 modules = ["dist/selah-core.cyr"]
+
+# sigil 3.16.2: SHA-256, to tell whether an image has changed.
+[deps.sigil]
+git = "https://github.com/MacCracken/sigil.git"
+tag = "3.16.2"
+modules = ["dist/sigil-sha.cyr"]
 
 [test]
 stdlib = ["assert", "bench"]
