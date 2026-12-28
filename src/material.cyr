@@ -1,0 +1,152 @@
+# material.cyr — all maps of a surface at once, computed texel by texel: its color, its bumps, and occlusion, roughness
+# and metalness.
+#
+# A function describes one texel. It gets the place and says what is there. The bumps come from the heights that it
+# gives, which are never rounded to bytes on the way.
+
+# One texel. The place is (u, v), from 0 to 1 across and down. The color is light, not bytes, each from 0 to 1.
+# `height` counts as in a height map: 1 lies the material's depth above 0. The rest is from 0 to 1.
+struct HadaTexel { u: f64; v: f64; red: f64; green: f64; blue: f64; height: f64; occlusion: f64; roughness: f64;
+    metalness: f64; }
+
+# The maps, `side` texels wide and high. `depth` is how far a height of 1 lies above 0, as a part of the width (ADR
+# 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers. `error` is the first
+# thing that went wrong.
+struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; }
+
+# The images in a material.
+fn hada_material_color(m: *HadaMaterial): *HadaImage { var p = m; return p + offsetof(HadaMaterial, color); }
+
+# Occlusion, roughness and metalness.
+fn hada_material_orm(m: *HadaMaterial): *HadaImage { var p = m; return p + offsetof(HadaMaterial, orm); }
+
+# Makes `m` a material of `side` by `side` texels without anything on it. Call it on a new record before anything else.
+fn hada_material_init(m: *HadaMaterial, side): i64 {
+    memset(m, 0, sizeof(HadaMaterial));
+    m.side = side;
+    m.seed = 1;
+    m.processes = 1;
+    return 0;
+}
+
+# Frees what `m` holds and leaves it without anything on it.
+fn hada_material_drop(m: *HadaMaterial): i64 {
+    hada_image_drop(hada_material_color(m));
+    hada_image_drop(hada_material_orm(m));
+    if (m.heights != 0) { fl_free(m.heights); }
+    m.heights = 0;
+    return 0;
+}
+
+# Gives the texel the color `rgb`, written 0xRRGGBB as everywhere, in sRGB.
+fn hada_paint(t: *HadaTexel, rgb): i64 {
+    t.red = _hada_light[(rgb >> 16) & 255];
+    t.green = _hada_light[(rgb >> 8) & 255];
+    t.blue = _hada_light[rgb & 255];
+    return 0;
+}
+
+# Moves the texel's color towards `rgb`: not at all with `part` 0, all the way with 1. Mixed as light.
+fn hada_blend(t: *HadaTexel, rgb, part: f64): i64 {
+    if (!(part > 0.0)) { return 0; }
+    if (part > 1.0) { part = 1.0; }
+    t.red = t.red + part * (_hada_light[(rgb >> 16) & 255] - t.red);
+    t.green = t.green + part * (_hada_light[(rgb >> 8) & 255] - t.green);
+    t.blue = t.blue + part * (_hada_light[rgb & 255] - t.blue);
+    return 0;
+}
+
+# Makes the texel's color `times` as light.
+fn hada_shade(t: *HadaTexel, times: f64): i64 {
+    t.red = t.red * times;
+    t.green = t.green * times;
+    t.blue = t.blue * times;
+    return 0;
+}
+
+# The byte for a number from 0 to 1. What lies outside becomes 0 or 255.
+fn _hada_part_byte(x: f64): i64 {
+    if (!(x > 0.0)) { return 0; }
+    if (x >= 1.0) { return 255; }
+    return f64_to(255.0 * x + 0.5);
+}
+
+# Computing a material as the work of several processes. In memory the colors come first, then the other numbers, then
+# the heights.
+struct HadaTexelWork { side; texel; it; }
+
+# Computes every `of`-th row, beginning with number `mine`.
+fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
+    var n = w.side * w.side;
+    var heights: *f64 = _hada_numbers(memory + 8 * n);
+    var t: HadaTexel;
+    for (var y = mine; y < w.side; y = y + of) {
+        for (var x = 0; x < w.side; x = x + 1) {
+            t.u = (f64_from(x) + 0.5) / f64_from(w.side);
+            t.v = (f64_from(y) + 0.5) / f64_from(w.side);
+            t.red = 0.5;
+            t.green = 0.5;
+            t.blue = 0.5;
+            t.height = 0.0;
+            t.occlusion = 1.0;
+            t.roughness = 1.0;
+            t.metalness = 0.0;
+            fncall2(w.texel, &t, w.it);
+            var i = y * w.side + x;
+            store32(memory + 4 * i,
+              _hada_to_byte(t.red) | (_hada_to_byte(t.green) << 8) | (_hada_to_byte(t.blue) << 16) | 0xFF000000);
+            store32(memory + 4 * (n + i), _hada_part_byte(t.occlusion) | (_hada_part_byte(t.roughness) << 8)
+              | (_hada_part_byte(t.metalness) << 16) | 0xFF000000);
+            heights[i] = t.height;
+        }
+    }
+    return HADA_ERR_NONE;
+}
+
+# Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
+# there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
+# in several processes, so the function must not remember anything from one to the next. An error code.
+fn hada_fill(m: *HadaMaterial, texel, it): i64 {
+    if (m.error != HADA_ERR_NONE) { return m.error; }
+    hada_material_drop(m);
+    if (m.side > _HADA_SIDE) { m.error = HADA_ERR_TOO_BIG; }
+    if (m.side < 1) { m.error = HADA_ERR_SIZE; }
+    if (m.depth != 0.0 && hada_depth_ok(m.depth) == 0) { m.error = HADA_ERR_DEPTH; }
+    if (m.error != HADA_ERR_NONE) { return m.error; }
+    _hada_light_tables();
+    var n = m.side * m.side;
+    var all = fl_alloc(16 * n);
+    var color: *HadaImage = hada_material_color(m);
+    var orm: *HadaImage = hada_material_orm(m);
+    var bad = HADA_ERR_MEMORY;
+    if (all != 0) { bad = hada_image_new(color, m.side, m.side); }
+    if (bad == HADA_ERR_NONE) { bad = hada_image_new(orm, m.side, m.side); }
+    if (bad == HADA_ERR_NONE) {
+        m.heights = fl_alloc(8 * n);
+        if (m.heights == 0) { bad = HADA_ERR_MEMORY; }
+    }
+    if (bad == HADA_ERR_NONE) {
+        var w: HadaTexelWork;
+        w.side = m.side;
+        w.texel = texel;
+        w.it = it;
+        bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n);
+    }
+    if (bad == HADA_ERR_NONE) {
+        memcpy(color.pixels, all, 4 * n);
+        memcpy(orm.pixels, all + 4 * n, 4 * n);
+        memcpy(m.heights, all + 8 * n, 8 * n);
+    } else {
+        hada_material_drop(m);
+        m.error = bad;
+    }
+    if (all != 0) { fl_free(all); }
+    return bad;
+}
+
+# Makes `out`, which holds nothing yet, the normal map of `m`; to be freed with hada_image_drop. An error code.
+fn hada_material_normals(m: *HadaMaterial, out: *HadaImage): i64 {
+    if (m.error != HADA_ERR_NONE) { return m.error; }
+    if (m.heights == 0) { return HADA_ERR_SIZE; }
+    return _hada_normals_of(0, _hada_numbers(m.heights), m.side, m.side, m.depth * f64_from(m.side), 0, out);
+}

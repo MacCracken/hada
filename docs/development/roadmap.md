@@ -29,7 +29,7 @@ The kiran port keeps priority over all of this.
 - [x] **2.3 `hada check`** (2026-12-28): wrong sizes, images that look like another kind, normal maps with y pointing down, seams where a texture
       should repeat.
 - [x] **3.1 Patterns** (2026-12-28) that repeat without a seam: noise, grain, rings, bricks.
-- [ ] **3.2 Textures as programs**, with parameters and all maps of a material at once. Oak is the first.
+- [x] **3.2 Textures as programs** (2026-12-28), with parameters and all maps of a material at once. Oak is the first.
 - [ ] **3.3 The stool in oak**, together with phase 5.3 of katachi.
 - [ ] **Release 0.1.0**
 

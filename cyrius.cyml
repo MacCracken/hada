@@ -27,6 +27,10 @@ modules = [
     "src/pack.cyr",
     "src/check.cyr",
     "src/pattern.cyr",
+    "src/command.cyr",
+    "src/params.cyr",
+    "src/material.cyr",
+    "src/run.cyr",
 ]
 
 [deps]

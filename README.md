@@ -4,7 +4,7 @@
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
 > **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
-> from heights. Computed textures come next ([roadmap](docs/development/roadmap.md)).
+> from heights. Images are checked, and textures computed. A stool of oak comes next ([roadmap](docs/development/roadmap.md)).
 
 ## The command
 
@@ -54,10 +54,20 @@ meet. Without `--kind` it looks at sizes and edges only.
 It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the
 file. The exit code is 0, 1 when the image or the file failed or `check` found something, and 2 when the command line is wrong.
 
-## What it will do besides
+## A computed texture
 
-Textures can also be computed, by small programs with parameters. They sit beside the models of [katachi](https://github.com/MacCracken/katachi) (形,
-form), whose stool is to be the first thing made of oak.
+It is a small program with parameters, which gives the color, the bumps and the roughness of a surface together and repeats without a seam:
+
+```sh
+cyrius build examples/oak.cyr build/oak
+build/oak params
+build/oak build out/ --set rings=20               # oak-color.ktx2, oak-normal.ktx2, oak-orm.ktx2
+```
+
+![Oak](docs/images/oak.png)
+
+[Writing a texture](docs/guides/writing-a-texture.md) shows how, and [Patterns](docs/guides/patterns.md) what there is to compute with. These textures sit beside
+the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is to be the first thing made of oak.
 
 ## As a library
 

@@ -1,0 +1,184 @@
+# command.cyr — what the command `hada` and the programs of computed textures have in common: how they speak, how a file
+# is to be written, and writing it.
+
+# Prints a text.
+fn _hada_say(s: cstring): i64 { return print(s, strlen(s)); }
+
+# Prints a number.
+fn _hada_say_int(n): i64 {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    return _hada_say(&t);
+}
+
+# Prints a text to the error output.
+fn _hada_warn(s: cstring): i64 { return eprint(s, strlen(s)); }
+
+# Says that `what` went wrong in program `title`, and why: the exit code.
+fn _hada_failed(title: cstring, what: cstring, code): i64 {
+    _hada_warn(title);
+    _hada_warn(": ");
+    _hada_warn(what);
+    _hada_warn(": ");
+    _hada_warn(hada_error_text(code));
+    _hada_warn("\n");
+    return 1;
+}
+
+# The number of `word` among the texts at `names` (`n` of them, from 1), or 0.
+fn _hada_which(word: cstring, names: *i64, n): i64 {
+    for (var i = 0; i < n; i = i + 1) { if (streq(word, names[i]) == 1) { return i + 1; } }
+    return 0;
+}
+
+# The whole number that `s` is, from 1 to `most`, or 0.
+fn _hada_whole(s, most): i64 {
+    var n = 0;
+    if (load8(s) == 0) { return 0; }
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c < 48 || c > 57) { return 0; }
+        n = 10 * n + c - 48;
+        if (n > most) { return 0; }
+    }
+    return n;
+}
+
+# 1 when `s` ends with `end`, and with something before it.
+fn _hada_ends(s: cstring, end: cstring): i64 {
+    var n = strlen(s);
+    var k = strlen(end);
+    return n > k && streq(s + n - k, end) == 1;
+}
+
+# How many processors a list such as "0-15" or "0-3,8-11" names, of `n` bytes at `t`.
+#must_use
+fn _hada_processors_in(t, n): i64 {
+    var sum = 0;
+    var from = -1;
+    var here = -1;
+    for (var i = 0; i <= n; i = i + 1) {
+        var c = 0;
+        if (i < n) { c = load8(t + i); }
+        if (c >= 48 && c <= 57) {
+            if (here < 0) { here = 0; }
+            here = 10 * here + c - 48;
+        } elif (c == 45) {                           # -
+            from = here;
+            here = -1;
+        } elif (here >= 0) {
+            if (from < 0) { from = here; }
+            sum = sum + here - from + 1;
+            from = -1;
+            here = -1;
+        }
+    }
+    return sum;
+}
+
+# How many processes share the work when nobody says: as many as Linux has processors at work, up to 8; 1 elsewhere.
+#must_use
+fn hada_usual_processes(): i64 {
+    var t: u8[256];
+    var n = file_read_all("/sys/devices/system/cpu/online", &t, 255);
+    if (n <= 0) { return 1; }
+    n = _hada_processors_in(&t, n);
+    if (n < 1) { return 1; }
+    if (n > 8) { return 8; }
+    return n;
+}
+
+# How a .ktx2 file is to be made, as the command line says; each is 0 when it says nothing.
+struct HadaHow { effort; format; jobs; }
+
+# Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
+fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
+    var efforts: i64[3];
+    var formats: i64[5];
+    efforts[0] = "draft";
+    efforts[1] = "normal";
+    efforts[2] = "best";
+    formats[0] = "bc1";                              # in the order of HadaFormat
+    formats[1] = "bc3";
+    formats[2] = "bc4";
+    formats[3] = "bc5";
+    formats[4] = "bc7";
+    if (streq(word, "--effort") == 1) {
+        h.effort = _hada_which(value, &efforts, 3);
+        return h.effort != 0;
+    }
+    if (streq(word, "--format") == 1) {
+        h.format = _hada_which(value, &formats, 5);
+        return h.format != 0;
+    }
+    if (streq(word, "--jobs") == 1) {
+        h.jobs = _hada_whole(value, HADA_MAX_PROCESSES);
+        return h.jobs != 0;
+    }
+    return 0;
+}
+
+# The name of a format.
+#must_use
+fn hada_format_name(format): cstring {
+    if (format == HADA_BC1) { return "BC1"; }
+    if (format == HADA_BC3) { return "BC3"; }
+    if (format == HADA_BC4) { return "BC4"; }
+    if (format == HADA_BC5) { return "BC5"; }
+    if (format == HADA_BC7) { return "BC7"; }
+    return "unknown";
+}
+
+# Writes `im`, taken for `kind`, to the file `to` and says so: a PNG when its name ends in .png, and else a KTX2 file
+# made as `h` says. `from` is what to name when the image itself is at fault. The exit code.
+fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring, h: *HadaHow): i64 {
+    var out: HadaBytes;
+    var m: HadaMipmaps;
+    var o: HadaOptions;
+    hada_bytes_init(&out);
+    hada_mipmaps_init(&m);
+    var what = "PNG";
+    var bad = HADA_ERR_NONE;
+    if (_hada_ends(to, ".png") == 1) {
+        if (kind != HADA_COLOR) { hada_make_opaque(im); }
+        bad = hada_png(im, &out);
+    } else {
+        bad = hada_mipmaps(im, kind, &m);
+        if (bad == HADA_ERR_NONE) {
+            var effort = h.effort;
+            if (effort == 0) { effort = HADA_NORMAL; }
+            hada_options(&o, &m, effort);
+            if (h.format != 0) { o.format = h.format; }
+            o.processes = h.jobs;
+            if (h.jobs == 0) { o.processes = hada_usual_processes(); }
+            bad = hada_ktx2(&m, &o, &out);
+        }
+        what = hada_format_name(o.format);
+    }
+    var at = from;
+    if (bad == HADA_ERR_NONE) {
+        at = to;
+        bad = hada_save(&out, to);
+    }
+    if (bad == HADA_ERR_NONE) {
+        _hada_say(to);
+        _hada_say(": ");
+        _hada_say_int(im.width);
+        _hada_say(" x ");
+        _hada_say_int(im.height);
+        if (m.count > 0) {
+            _hada_say(", ");
+            _hada_say_int(m.count);
+            _hada_say(" levels");
+        }
+        _hada_say(", ");
+        _hada_say(what);
+        _hada_say(", ");
+        _hada_say_int(out.size);
+        println(" bytes");
+    }
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&m);
+    if (bad != HADA_ERR_NONE) { return _hada_failed(title, at, bad); }
+    return 0;
+}

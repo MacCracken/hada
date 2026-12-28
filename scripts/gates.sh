@@ -65,15 +65,16 @@ wine_ready() { # wine_ready <part>
 }
 part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
-# Writes the mipmaps of tests/chain.cyr and the files of tests/files.cyr on one target, and prints their digests:
+# Writes the mipmaps of tests/chain.cyr, the files of tests/files.cyr and a small oak on one target, and prints their
+# digests:
 # digests <name> <how to run> [flags...]
 digests() {
     local name=$1 how=$2 what exe f
     shift 2
-    for what in chain files; do
-        exe="$OUT/$what-$name"
+    for what in tests/chain tests/files examples/oak; do
+        exe="$OUT/${what#*/}-$name"
         [ "$how" != wine ] || exe="$exe.exe"
-        cyrius build "$@" "tests/$what.cyr" "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
+        cyrius build "$@" "$what.cyr" "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
         ! warnings "$exe.log" >&2 || return 1
     done
     rm -rf "$OUT/chain.bin" "$OUT/files"
@@ -84,6 +85,10 @@ digests() {
         # shellcheck disable=SC2086 # nothing, or a command
         $how "./$exe" >&2 || return 1
     done
+    exe="$OUT/oak-$name"
+    [ "$how" != wine ] || exe="$exe.exe"
+    # shellcheck disable=SC2086 # nothing, or a command
+    $how "./$exe" build "$OUT/files" --set size=64 --set rings=4 > /dev/null || return 1
     (cd "$OUT" && sha256sum chain.bin files/*)
 }
 part_bytes() { # one target after the other: they write the same files
@@ -180,7 +185,42 @@ part_command() {
     cyrius build examples/patterns.cyr "$OUT/patterns" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building patterns"; }
     "$OUT/patterns" "$d/patterns.png" || bad "drawing the patterns"
     cmp "$d/patterns.png" docs/images/patterns.png || bad "docs/images/patterns.png is not what examples/patterns.cyr draws"
+    cyrius build examples/oak.cyr "$OUT/oak" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building oak"; }
+    "$OUT/oak" build "$d/new/oak" --png --set size=512 > /dev/null || bad "oak, into a folder that isn't there yet"
+    cmp "$d/new/oak/oak-color.png" docs/images/oak.png || bad "docs/images/oak.png is not what examples/oak.cyr makes"
     echo "the examples draw the pictures in docs/images"
+    "$OUT/oak" check --set size=256 > "$d/told" && [ "$(cat "$d/told")" = "oak: 0 problems" ] || bad "oak has a seam"
+    "$OUT/oak" build "$d/one" --set size=64 --jobs 1 > /dev/null && "$OUT/oak" build "$d/many/" --set size=64 --jobs 7 > /dev/null \
+        && diff -r "$d/one" "$d/many" || bad "oak is another one with seven processes"
+    [ "$(find "$d/one" -name 'oak-*.ktx2' | wc -l)" -eq 3 ] || bad "oak's three files"
+    "$OUT/oak" build "$d/two" --set size=64 --set seed=2 > /dev/null && ! cmp -s "$d/one/oak-color.ktx2" "$d/two/oak-color.ktx2" \
+        || bad "another seed is no other oak"
+    "$OUT/oak" build "$d/one" --set size=66 > /dev/null 2>&1
+    [ $? -eq 1 ] || bad "a size that is no multiple of 4"
+    cyrius build tests/torn.cyr "$OUT/torn" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building torn"; }
+    "$OUT/torn" params --json --set size=8 | python3 -c '
+import json, sys
+p = json.load(sys.stdin)["parameters"]
+assert [a["name"] for a in p] == ["size", "seed", "fault"], p
+assert p[0]["value"] == 8 and p[0]["default"] == 1024 and p[0]["kind"] == "whole" and p[2]["max"] == 3, p
+assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params as JSON"
+    "$OUT/torn" params | grep -q '^fault = 0  (0 to 3)  1 has a "seam"' || bad "params"
+    "$OUT/torn" check --set size=64 --set fault=1 > "$d/told"
+    [ $? -eq 1 ] && grep -q "^torn-color: seam-sides: " "$d/told" || { cat "$d/told"; bad "a texture with a seam"; }
+    "$OUT/torn" check --set fault=2 2>&1 > /dev/null | grep -q "^torn: colour: there is no parameter" || bad "one never declared"
+    "$OUT/torn" build "$d/torn" --set fault=3 2>&1 > /dev/null | grep -q "^torn: the texture: the depth" || bad "one too deep"
+    [ ! -e "$d/torn" ] || bad "a folder for a texture that failed"
+    for i in "" "draw" "params --png" "params x" "check --json" "build" "build a b" "build a --png --effort best" "build a --jobs" \
+        "build a --set" "build a --set size" "build a --set size=9000" "build a --set fault=1.5" "build a --format bc1" "check --jobs 2"; do
+        # shellcheck disable=SC2086 # the options are words
+        (cd "$d" && "../torn" $i > /dev/null 2>&1)
+        [ $? -eq 2 ] || bad "a wrong command line of a texture: $i"
+    done
+    # The wall in the guide, as it stands there.
+    sed -n '/^```cyrius$/,/^```$/p' docs/guides/writing-a-texture.md | sed '/^```/d' > "$OUT/wall.cyr"
+    cyrius build "$OUT/wall.cyr" "$OUT/wall" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the wall of the guide"; }
+    "$OUT/wall" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the wall of the guide"; }
+    echo "textures are made, checked and refused, and the guide's works"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }

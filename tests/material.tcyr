@@ -1,0 +1,234 @@
+# material.tcyr — the parameters of a computed texture, and materials: that each number of a texel ends up in the right
+# map, that several processes make the same, and that the bumps are those of the heights.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+# What texel() was given, to see that it arrives.
+struct Plan { steps; high: f64; }
+
+# A texel whose numbers tell where it is.
+fn texel(t: *HadaTexel, p: *Plan) {
+    var x = f64_to(t.u * f64_from(p.steps));
+    var y = f64_to(t.v * f64_from(p.steps));
+    t.red = hada_light(x);
+    t.green = hada_light(y);
+    t.blue = hada_light(x ^ y);
+    t.occlusion = f64_from(255 - x) / 255.0;
+    t.roughness = f64_from(y) / 255.0;
+    t.metalness = f64_from((x + y) & 255) / 255.0;
+    t.height = p.high * hada_noise(t.u, t.v, 3, 2, 5);
+    return 0;
+}
+
+# One that says nothing.
+fn silent(t: *HadaTexel, p) { return 0; }
+
+# One that says too much.
+fn wild(t: *HadaTexel, p) {
+    t.red = 7.0;
+    t.green = -7.0;
+    t.blue = 0.0 / 0.0;
+    t.occlusion = 1.5;
+    t.roughness = -0.5;
+    t.metalness = 0.0 / 0.0;
+    return 0;
+}
+
+# One that speaks at every other texel.
+fn half(t: *HadaTexel, p) {
+    if ((f64_to(t.u * 4.0) & 1) == 0) { return 0; }
+    t.height = 1.0;
+    t.occlusion = 0.0;
+    t.roughness = 0.0;
+    t.metalness = 1.0;
+    return hada_paint(t, 0x102030);
+}
+
+# The texel (x, y) of `im`.
+fn at(im: *HadaImage, x, y): i64 { return load32(im.pixels + 4 * (y * im.width + x)) & 0xFFFFFFFF; }
+
+# 1 when a and b are the same to twelve places.
+fn near(a: f64, b: f64): i64 { return f64_abs(a - b) < 0.000000000001; }
+
+# Names, ranges, and texts from a command line.
+fn parameters() {
+    var p: HadaParams;
+    hada_params_init(&p);
+    test_group("parameters");
+    assert_eq(hada_number(&p, "gloss", 0.5, 0.0, 1.0, "how it shines"), HADA_ERR_NONE, "a number");
+    assert_eq(hada_whole(&p, "rings", 14, 1, 100, "how many"), HADA_ERR_NONE, "a whole number");
+    assert(hada_param(&p, "gloss") == 0.5 && hada_param_whole(&p, "rings") == 14, "their defaults");
+    assert_eq(hada_set(&p, "gloss=0.25"), HADA_ERR_NONE, "one is set");
+    assert_eq(hada_set(&p, "rings=1e2"), HADA_ERR_NONE, "...and the other");
+    assert(hada_param(&p, "gloss") == 0.25 && hada_param_whole(&p, "rings") == 100, "...to that");
+    assert_eq(hada_set(&p, "gloss=1.01"), HADA_ERR_PARAM_RANGE, "too much");
+    assert_eq(hada_set(&p, "rings=0"), HADA_ERR_PARAM_RANGE, "too few");
+    assert_eq(hada_set(&p, "rings=2.5"), HADA_ERR_PARAM_VALUE, "half a ring");
+    assert_eq(hada_set(&p, "rings"), HADA_ERR_PARAM_VALUE, "no value");
+    assert_eq(hada_set(&p, "rings="), HADA_ERR_PARAM_VALUE, "an empty one");
+    assert_eq(hada_set(&p, "rings=many"), HADA_ERR_PARAM_VALUE, "a word");
+    assert_eq(hada_set(&p, "ring=3"), HADA_ERR_PARAM_UNKNOWN, "a name that is only like it");
+    assert_eq(hada_set(&p, "ringss=3"), HADA_ERR_PARAM_UNKNOWN, "...or longer");
+    assert(hada_param(&p, "gloss") == 0.25 && hada_param_whole(&p, "rings") == 100, "and nothing has changed");
+    assert_eq(p.error, HADA_ERR_NONE, "a wrong command line is no fault of the texture");
+    assert(hada_param(&p, "shine") == 0.0 && p.error == HADA_ERR_PARAM_UNKNOWN, "reading what was never declared is");
+    assert_eq(streq(p.missing, "shine"), 1, "...and it is named");
+    hada_params_drop(&p);
+    assert_eq(hada_number(&p, "2x", 0.5, 0.0, 1.0, ""), HADA_ERR_PARAM_NAME, "a name that begins with a digit");
+    hada_params_drop(&p);
+    assert_eq(hada_number(&p, "a=b", 0.5, 0.0, 1.0, ""), HADA_ERR_PARAM_NAME, "one that can't be typed");
+    hada_params_drop(&p);
+    assert_eq(hada_number(&p, "a", 2.0, 0.0, 1.0, ""), HADA_ERR_PARAM_TWICE, "a default outside its range");
+    hada_params_drop(&p);
+    hada_number(&p, "a", 0.5, 0.0, 1.0, "");
+    assert_eq(hada_whole(&p, "a", 1, 0, 1, ""), HADA_ERR_PARAM_TWICE, "the same name twice");
+    assert_eq(hada_whole(&p, "b", 1, 0, 1, ""), HADA_ERR_PARAM_TWICE, "...and the first error stays");
+    hada_params_drop(&p);
+    var names: u8[256];
+    var code = HADA_ERR_NONE;
+    var n = 0;
+    while (code == HADA_ERR_NONE && n < 100) {
+        store8(&names + 3 * n, 97 + n / 26);
+        store8(&names + 3 * n + 1, 97 + n % 26);
+        store8(&names + 3 * n + 2, 0);
+        code = hada_whole(&p, &names + 3 * n, n, 0, 100, "");
+        n = n + 1;
+    }
+    assert(n == 65 && code == HADA_ERR_MEMORY && p.count == 64, "64 of them, and no more");
+    assert_eq(hada_param_whole(&p, "cl"), 63, "...each with its own value");
+    hada_params_drop(&p);
+    return 0;
+}
+
+# The maps, their colors and their bumps.
+fn maps() {
+    var plan: Plan;
+    plan.steps = 256;
+    plan.high = 0.5;
+    var m: HadaMaterial;
+    hada_material_init(&m, 256);
+    m.depth = 0.05;
+    test_group("a material");
+    assert_eq(hada_fill(&m, &texel, &plan), HADA_ERR_NONE, "it is filled");
+    var color: *HadaImage = hada_material_color(&m);
+    var orm: *HadaImage = hada_material_orm(&m);
+    var heights: *f64 = _hada_numbers(m.heights);
+    var wrong = 0;
+    var bent = 0;
+    for (var i = 0; i < 65536; i = i + 1) {
+        var x = i & 255;
+        var y = i >> 8;
+        if (at(color, x, y) != (x | (y << 8) | ((x ^ y) << 16) | 0xFF000000)) { wrong = wrong + 1; }
+        if (at(orm, x, y) != (255 - x | (y << 8) | (((x + y) & 255) << 16) | 0xFF000000)) { wrong = wrong + 1; }
+        var h: f64 = 0.5 * hada_noise((f64_from(x) + 0.5) / 256.0, (f64_from(y) + 0.5) / 256.0, 3, 2, 5);
+        if (h != heights[i]) { bent = bent + 1; }
+    }
+    assert_eq(wrong, 0, "each number is in its channel, for every byte that there is");
+    assert_eq(bent, 0, "the heights are the numbers themselves, taken in the middle of each texel");
+    var normals: HadaImage;
+    var same: HadaImage;
+    hada_image_init(&normals);
+    hada_image_init(&same);
+    assert_eq(hada_material_normals(&m, &normals), HADA_ERR_NONE, "its bumps");
+    _hada_normals_of(0, heights, 256, 256, 12.8, 0, &same);
+    assert_eq(memeq(normals.pixels, same.pixels, 262144), 1, "...are as deep as a twentieth of its width, 12.8 texels");
+    assert_eq(hada_check(&normals, HADA_NORMAL, 1), 0, "...and nothing is wrong with them");
+    hada_image_drop(&same);
+    hada_image_drop(&normals);
+
+    test_group("several processes");
+    for (var n = 2; n < 65; n = n + 31) {
+        var many: HadaMaterial;
+        hada_material_init(&many, 256);
+        many.processes = n;
+        hada_fill(&many, &texel, &plan);
+        var c: *HadaImage = hada_material_color(&many);
+        var o: *HadaImage = hada_material_orm(&many);
+        var alike = memeq(c.pixels, color.pixels, 262144) + memeq(o.pixels, orm.pixels, 262144);
+        assert_eq(alike + memeq(many.heights, m.heights, 524288), 3, "make the same three maps as one: 2, 33 and 64");
+        hada_material_drop(&many);
+    }
+
+    test_group("what a texel doesn't say, or says wrongly");
+    m.side = 4;
+    m.depth = 0.0;
+    hada_fill(&m, &silent, 0);
+    assert(at(color, 3, 3) == 0xFFBCBCBC && at(orm, 3, 3) == 0xFF00FFFF, "grey, open, rough, and no metal");
+    hada_material_normals(&m, &normals);
+    assert_eq(at(&normals, 1, 2), 0xFFFF8080, "...and flat");
+    hada_image_drop(&normals);
+    hada_fill(&m, &half, 0);
+    heights = _hada_numbers(m.heights);
+    assert(at(color, 1, 0) == 0xFF302010 && at(orm, 1, 0) == 0xFFFF0000 && heights[1] == 1.0, "one that says all");
+    assert(at(color, 2, 0) == 0xFFBCBCBC && at(orm, 2, 0) == 0xFF00FFFF && heights[2] == 0.0, "leaves nothing behind");
+    hada_fill(&m, &wild, 0);
+    assert(at(color, 0, 0) == 0xFF0000FF && at(orm, 0, 0) == 0xFF0000FF, "beyond 0 and 1, and no number at all");
+    hada_material_drop(&m);
+    assert_eq(hada_material_normals(&m, &normals), HADA_ERR_SIZE, "no bumps without heights");
+
+    test_group("colors");
+    var t: HadaTexel;
+    hada_paint(&t, 0xFF8000);
+    assert(t.red == 1.0 && t.green == hada_light(128) && t.blue == 0.0, "0xRRGGBB");
+    hada_blend(&t, 0x000000, 0.25);
+    assert(near(t.red, 0.75) == 1 && near(t.green, 0.75 * hada_light(128)) == 1, "a quarter of the way to black");
+    hada_blend(&t, 0xFFFFFF, 0.0);
+    assert_eq(near(t.red, 0.75), 1, "no part changes nothing");
+    hada_blend(&t, 0xFFFFFF, -3.0);
+    assert_eq(near(t.red, 0.75), 1, "...nor does less");
+    hada_blend(&t, 0x0000FF, 9.0);
+    assert(near(t.red, 0.0) == 1 && near(t.blue, 1.0) == 1, "more than all is all");
+    hada_shade(&t, 0.5);
+    assert(near(t.blue, 0.5) == 1 && hada_byte(t.blue) == 188, "half the light is 188");
+    return 0;
+}
+
+# What is refused.
+fn refused() {
+    test_group("what is refused");
+    var m: HadaMaterial;
+    hada_material_init(&m, 0);
+    assert_eq(hada_fill(&m, &silent, 0), HADA_ERR_SIZE, "no texels");
+    assert_eq(m.error, HADA_ERR_SIZE, "...which the material keeps");
+    m.side = 4;
+    assert_eq(hada_fill(&m, &silent, 0), HADA_ERR_SIZE, "...and its first error stays");
+    hada_material_init(&m, 8193);
+    assert_eq(hada_fill(&m, &silent, 0), HADA_ERR_TOO_BIG, "a side that no card would load");
+    hada_material_init(&m, 4);
+    m.depth = 1.5;
+    assert_eq(hada_fill(&m, &silent, 0), HADA_ERR_DEPTH, "deeper than wide");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 20) {
+        hada_material_init(&m, 8);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_fill(&m, &silent, 0);
+        fl_fail_after(-1);
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY || fl_live_count() != live || m.error != code) { clean = 0; }
+        steps = steps + 1;
+    }
+    hada_material_drop(&m);
+    assert_eq(steps, 4, "memory was refused at each of four steps");
+    assert_eq(clean, 1, "each time with that error, and nothing left allocated");
+
+    test_group("a list of processors");
+    assert(_hada_processors_in("0-15\n", 5) == 16 && _hada_processors_in("0\n", 2) == 1, "a range, and a single one");
+    assert_eq(_hada_processors_in("0-3,8-11,14\n", 12), 9, "several");
+    assert(_hada_processors_in("", 0) == 0 && _hada_processors_in("x\n", 2) == 0, "nothing to read");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    parameters();
+    maps();
+    refused();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

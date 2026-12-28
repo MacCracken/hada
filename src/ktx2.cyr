@@ -112,7 +112,11 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
         store64(place + 8, hada_blocks_size(format, l.width, l.height));
         store64(place + 16, hada_blocks_size(format, l.width, l.height));
     }
-    var bad = _hada_share(m, o, file, size, &places);
+    var work: HadaBlockWork;
+    work.m = m;
+    work.o = o;
+    work.places = &places;
+    var bad = _hada_together(&_hada_block_work, &work, o.processes, file, start, size);
     if (bad != HADA_ERR_NONE) {
         fl_free(file);
         return bad;

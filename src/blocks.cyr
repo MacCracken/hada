@@ -138,3 +138,9 @@ fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, 
     }
     return HADA_ERR_NONE;
 }
+
+# The same as a part of the work of several processes: what it needs, and what it does.
+struct HadaBlockWork { m; o; places; }
+fn _hada_block_work(it: *HadaBlockWork, memory, mine, of): i64 {
+    return _hada_block_rows(it.m, it.o, memory, it.places, mine, of);
+}

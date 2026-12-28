@@ -1,0 +1,123 @@
+# params.cyr — the parameters of a computed texture: named numbers with a range, a default and a line of help, as a
+# model of katachi has them.
+#
+# A texture declares them first and reads them when it is made. In between, the command line may change them. The first
+# error is kept.
+
+const _HADA_PARAMS = 64;                             # how many a texture may have
+
+struct HadaParam { name; help; whole; value: f64; initial: f64; low: f64; high: f64; }
+
+# `list` has `count` of them. `missing` is the name that was read without having been declared.
+struct HadaParams { list; count; error; missing; }
+
+# Parameter `i`, from 0.
+fn _hada_param_at(p: *HadaParams, i): *HadaParam { return p.list + i * sizeof(HadaParam); }
+
+# Makes `p` an empty list. Call it on a new record before anything else.
+fn hada_params_init(p: *HadaParams): i64 {
+    memset(p, 0, sizeof(HadaParams));
+    return 0;
+}
+
+# Frees what `p` holds and makes it empty. Names and help are the caller's own texts and stay.
+fn hada_params_drop(p: *HadaParams): i64 {
+    if (p.list != 0) { fl_free(p.list); }
+    return hada_params_init(p);
+}
+
+# Keeps the first error.
+fn _hada_params_fail(p: *HadaParams, code): i64 {
+    if (p.error == HADA_ERR_NONE) { p.error = code; }
+    return code;
+}
+
+# The number of the parameter whose name is the `n` bytes at `name`, or -1.
+fn _hada_param_find(p: *HadaParams, name, n): i64 {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var a: *HadaParam = _hada_param_at(p, i);
+        if (strlen(a.name) == n) { if (memeq(a.name, name, n) == 1) { return i; } }
+    }
+    return -1;
+}
+
+# 1 when `s` can be typed as a name: letters, digits, _ and -, beginning with a letter.
+fn _hada_name_ok(s): i64 {
+    if (s == 0) { return 0; }
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        var letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+        var other = (c >= 48 && c <= 57) || c == 95 || c == 45;
+        if (letter == 0 && (other == 0 || i == 0)) { return 0; }
+    }
+    return load8(s) != 0;
+}
+
+# Adds a parameter: an error code.
+fn _hada_declare(p: *HadaParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring, whole): i64 {
+    if (p.error != HADA_ERR_NONE) { return p.error; }
+    if (_hada_name_ok(name) == 0 || help == 0) { return _hada_params_fail(p, HADA_ERR_PARAM_NAME); }
+    if (_hada_param_find(p, name, strlen(name)) >= 0) { return _hada_params_fail(p, HADA_ERR_PARAM_TWICE); }
+    if (!(low <= initial && initial <= high)) { return _hada_params_fail(p, HADA_ERR_PARAM_TWICE); }
+    if (p.list == 0) { p.list = fl_alloc(_HADA_PARAMS * sizeof(HadaParam)); }
+    if (p.list == 0 || p.count == _HADA_PARAMS) { return _hada_params_fail(p, HADA_ERR_MEMORY); }
+    var a: *HadaParam = _hada_param_at(p, p.count);
+    a.name = name;
+    a.help = help;
+    a.whole = whole;
+    a.value = initial;
+    a.initial = initial;
+    a.low = low;
+    a.high = high;
+    p.count = p.count + 1;
+    return HADA_ERR_NONE;
+}
+
+# Declares a number: its name (letters, digits, _ and -), its default, and the smallest and largest it may be.
+fn hada_number(p: *HadaParams, name: cstring, initial: f64, low: f64, high: f64, help: cstring): i64 {
+    return _hada_declare(p, name, initial, low, high, help, 0);
+}
+
+# Declares a whole number, such as a count of rings.
+fn hada_whole(p: *HadaParams, name: cstring, initial, low, high, help: cstring): i64 {
+    return _hada_declare(p, name, f64_from(initial), f64_from(low), f64_from(high), help, 1);
+}
+
+# The value of parameter `name`. One that was never declared gives 0 and is an error of the list.
+fn hada_param(p: *HadaParams, name: cstring): f64 {
+    var i = _hada_param_find(p, name, strlen(name));
+    if (i < 0) {
+        if (p.error == HADA_ERR_NONE) { p.missing = name; }
+        _hada_params_fail(p, HADA_ERR_PARAM_UNKNOWN);
+        return 0.0;
+    }
+    var a: *HadaParam = _hada_param_at(p, i);
+    return a.value;
+}
+
+# The same as an integer, for a parameter declared with hada_whole.
+fn hada_param_whole(p: *HadaParams, name: cstring): i64 {
+    var x: f64 = hada_param(p, name);
+    return f64_to(x);
+}
+
+# Sets a parameter from the text "name=value". An error code; on an error the list is as it was, and not in error
+# itself: the text came from outside.
+fn hada_set(p: *HadaParams, text: cstring): i64 {
+    var n = 0;
+    while (load8(text + n) != 0 && load8(text + n) != 61) { n = n + 1; }
+    if (load8(text + n) == 0) { return HADA_ERR_PARAM_VALUE; }
+    var i = _hada_param_find(p, text, n);
+    if (i < 0) { return HADA_ERR_PARAM_UNKNOWN; }
+    var s = text + n + 1;
+    if (hada_is_number(s) == 0) { return HADA_ERR_PARAM_VALUE; }
+    var a: *HadaParam = _hada_param_at(p, i);
+    var x: f64 = f64_parse(s);
+    if (!(x >= a.low && x <= a.high)) { return HADA_ERR_PARAM_RANGE; }
+    if (a.whole == 1) {
+        var back: f64 = f64_from(f64_to(x));
+        if (back != x) { return HADA_ERR_PARAM_VALUE; }
+    }
+    a.value = x + 0.0;
+    return HADA_ERR_NONE;
+}

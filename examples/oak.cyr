@@ -1,0 +1,60 @@
+# oak.cyr — a board of oak, cut along the trunk: rings that wander, dark pores where they began in spring, fine fibres.
+# The first computed texture.
+#
+# Build it:   cyrius build examples/oak.cyr build/oak
+# Use it:     build/oak params
+#             build/oak build out/ --set rings=20 --set size=2048
+
+include "src/lib.cyr"
+
+# What a texel needs to know.
+struct Oak { seed; rings; wander: f64; pores: f64; dark: f64; }
+
+# Its parameters.
+fn declare(p: *HadaParams) {
+    hada_whole(p, "rings", 14, 1, 100, "how many growth rings lie side by side");
+    hada_number(p, "wander", 2.2, 0.0, 6.0, "how far they wander, in rings; from about 1 on they close to arches");
+    hada_number(p, "pores", 0.8, 0.0, 1.0, "how strongly the pores show");
+    hada_number(p, "dark", 0.35, 0.0, 1.0, "from pale, fresh wood to old, dark wood");
+    hada_number(p, "depth", 0.0015, 0.0, 0.05, "how deep the pores are, as a part of the width");
+    return 0;
+}
+
+# One texel of it.
+fn texel(t: *HadaTexel, o: *Oak) {
+    var ring = 0;
+    var way: f64 = hada_rings(t.u, t.v, o.rings, o.wander, o.seed, &ring);
+    # The wood darkens towards the end of the ring, and starts again pale, over a short way.
+    var late: f64 = way * way * (1.0 - hada_smooth((way - 0.93) / 0.07));
+    var spring: f64 = hada_smooth(way / 0.06) * (1.0 - hada_smooth((way - 0.1) / 0.4));
+    var fibre: f64 = hada_layers(t.u, t.v, 90, 3, 3, o.seed + 100);
+    var cloud: f64 = hada_layers(t.u, t.v, 3, 1, 3, o.seed + 200);
+    var pore: f64 = o.pores * hada_grain(t.u, t.v, 280, 11, o.seed + 300) * (0.12 + 0.88 * spring);
+
+    hada_paint(t, 0xDDB184);
+    hada_blend(t, 0x7E4A26, o.dark);
+    hada_blend(t, 0x8C5630, 0.6 * late);
+    hada_blend(t, 0x8C5630, 0.3 * hada_random(ring, o.seed));    # warmer, not only darker: that would look grey
+    hada_shade(t, 1.0 + 0.2 * fibre + 0.16 * cloud);
+    hada_blend(t, 0x40210F, 0.7 * pore);
+
+    t.height = 0.8 + 0.1 * fibre + 0.1 * late - 0.8 * pore;
+    t.roughness = 0.52 + 0.3 * pore + 0.08 * fibre - 0.06 * late;
+    t.occlusion = 1.0 - 0.5 * pore;
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var o: Oak;
+    o.seed = m.seed * 1000;
+    o.rings = hada_param_whole(p, "rings");
+    o.wander = hada_param(p, "wander");
+    o.pores = hada_param(p, "pores");
+    o.dark = hada_param(p, "dark");
+    m.depth = hada_param(p, "depth");
+    return hada_fill(m, &texel, &o);
+}
+
+var r = hada_main("oak", &declare, &build);
+sys_exit_group(r);

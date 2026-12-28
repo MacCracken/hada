@@ -1,0 +1,220 @@
+# run.cyr — the commands that every computed texture has. Its program ends with
+#
+#     var r = hada_main("oak", &declare, &build);
+#     sys_exit_group(r);
+#
+# where `declare(p)` declares its parameters, and `build(m, p)` reads them and fills the material:
+#
+#     oak params [--json] [--set NAME=VALUE]...    the parameters
+#     oak check [--set NAME=VALUE]...              do all its maps repeat without a seam?
+#     oak build FOLDER [--png] [--effort draft|normal|best] [--jobs N] [--set NAME=VALUE]...
+#
+# build writes oak-color, oak-normal and oak-orm into the folder, as .ktx2 files or, with --png, as PNG for glTF. Two
+# parameters are always there: `size`, the width and height in texels, and `seed`, for another texture of the same sort.
+#
+# The exit code is 0, 1 when the texture or a file failed or something is wrong with it, and 2 when the command line is
+# wrong.
+
+# Prints the number `x`: a whole parameter without a point, others as the shortest decimal that reads back the same.
+fn _hada_say_value(x: f64, whole): i64 {
+    if (whole == 1) {
+        if (x < 0.0) { _hada_say("-"); }
+        return _hada_say_int(f64_to(f64_abs(x)));
+    }
+    var t: u8[64];
+    var n = fmt_float_serde_buf(x, &t);
+    return print(&t, n);
+}
+
+# Prints `s` in quotes for JSON.
+fn _hada_say_quoted(s: cstring): i64 {
+    _hada_say("\"");
+    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+        var c = load8(s + i);
+        if (c == 34 || c == 92) { _hada_say("\\"); }
+        if (c < 32) { _hada_say(" "); } else { print(s + i, 1); }
+    }
+    return _hada_say("\"");
+}
+
+# Prints the parameters, as lines or as JSON.
+fn _hada_say_params(p: *HadaParams, json): i64 {
+    if (json == 1) { _hada_say("{\"parameters\":["); }
+    for (var i = 0; i < p.count; i = i + 1) {
+        var a: *HadaParam = _hada_param_at(p, i);
+        if (json == 1) {
+            if (i > 0) { _hada_say(","); }
+            _hada_say("{\"name\":");
+            _hada_say_quoted(a.name);
+            if (a.whole == 1) { _hada_say(",\"kind\":\"whole\",\"value\":"); }
+            else { _hada_say(",\"kind\":\"number\",\"value\":"); }
+            _hada_say_value(a.value, a.whole);
+            _hada_say(",\"default\":");
+            _hada_say_value(a.initial, a.whole);
+            _hada_say(",\"min\":");
+            _hada_say_value(a.low, a.whole);
+            _hada_say(",\"max\":");
+            _hada_say_value(a.high, a.whole);
+            _hada_say(",\"help\":");
+            _hada_say_quoted(a.help);
+            _hada_say("}");
+        } else {
+            _hada_say(a.name);
+            _hada_say(" = ");
+            _hada_say_value(a.value, a.whole);
+            _hada_say("  (");
+            _hada_say_value(a.low, a.whole);
+            _hada_say(" to ");
+            _hada_say_value(a.high, a.whole);
+            _hada_say(")  ");
+            println(a.help);
+        }
+    }
+    if (json == 1) { println("]}"); }
+    return 0;
+}
+
+# Tells how the program is used: the exit code for a wrong command line.
+fn _hada_usage(title: cstring): i64 {
+    _hada_warn("usage: ");
+    _hada_warn(title);
+    _hada_warn(" params [--json] [--set NAME=VALUE]...\n       ");
+    _hada_warn(title);
+    _hada_warn(" check [--set NAME=VALUE]...\n       ");
+    _hada_warn(title);
+    _hada_warn(" build FOLDER [--png] [--effort draft|normal|best] [--jobs N] [--set NAME=VALUE]...\n");
+    return 2;
+}
+
+# Writes one map to FOLDER/title-name with its ending: the exit code.
+fn _hada_write_map(title: cstring, folder: cstring, name: cstring, png, im: *HadaImage, kind, h: *HadaHow): i64 {
+    var parts: i64[6];
+    parts[0] = folder;
+    parts[1] = "/";
+    if (_hada_ends(folder, "/") == 1) { parts[1] = ""; }
+    parts[2] = title;
+    parts[3] = "-";
+    parts[4] = name;
+    parts[5] = ".ktx2";
+    if (png == 1) { parts[5] = ".png"; }
+    var n = 1;
+    for (var i = 0; i < 6; i = i + 1) { n = n + strlen(parts[i]); }
+    var path = fl_alloc(n);
+    if (path == 0) { return _hada_failed(title, name, HADA_ERR_MEMORY); }
+    n = 0;
+    for (var i = 0; i < 6; i = i + 1) {
+        memcpy(path + n, parts[i], strlen(parts[i]) + 1);
+        n = n + strlen(parts[i]);
+    }
+    var r = _hada_write(title, im, kind, path, path, h);
+    fl_free(path);
+    return r;
+}
+
+# Says what is wrong with map `name`: how many problems it has.
+fn _hada_judge(title: cstring, name: cstring, im: *HadaImage, kind): i64 {
+    var found = hada_check(im, kind, 1);
+    var n = 0;
+    for (var k = 1; k <= HADA_PROBLEMS; k = k + 1) {
+        if (((found >> k) & 1) == 0) { continue; }
+        _hada_say(title);
+        _hada_say("-");
+        _hada_say(name);
+        _hada_say(": ");
+        _hada_say(hada_problem_name(k));
+        _hada_say(": ");
+        println(hada_problem_text(k));
+        n = n + 1;
+    }
+    return n;
+}
+
+# Makes the texture with the parameters in `p`, and writes it into `folder`, or checks it when that is 0: the exit code.
+fn _hada_make(title: cstring, p: *HadaParams, build, folder: cstring, png, h: *HadaHow): i64 {
+    var m: HadaMaterial;
+    var normals: HadaImage;
+    hada_material_init(&m, hada_param_whole(p, "size"));
+    hada_image_init(&normals);
+    m.seed = hada_param_whole(p, "seed");
+    m.processes = h.jobs;
+    if (h.jobs == 0) { m.processes = hada_usual_processes(); }
+    fncall2(build, &m, p);
+    var r = 0;
+    var bad = hada_material_normals(&m, &normals);
+    if (p.error != HADA_ERR_NONE) { r = _hada_failed(title, p.missing, p.error); }
+    elif (bad != HADA_ERR_NONE) { r = _hada_failed(title, "the texture", bad); }
+    elif (folder == 0) {
+        var n = _hada_judge(title, "color", hada_material_color(&m), HADA_COLOR);
+        n = n + _hada_judge(title, "normal", &normals, HADA_NORMAL);
+        n = n + _hada_judge(title, "orm", hada_material_orm(&m), HADA_COLOR);     # it may be grey: rough and no metal
+        _hada_say(title);
+        _hada_say(": ");
+        _hada_say_int(n);
+        if (n == 1) { println(" problem"); } else { println(" problems"); }
+        r = n > 0;
+    } elif (xmkdir_p(folder, 493) != 0) { r = _hada_failed(title, folder, HADA_ERR_WRITE); }     # 0755
+    else {
+        r = _hada_write_map(title, folder, "color", png, hada_material_color(&m), HADA_COLOR, h);
+        if (r == 0) { r = _hada_write_map(title, folder, "normal", png, &normals, HADA_NORMAL, h); }
+        if (r == 0) { r = _hada_write_map(title, folder, "orm", png, hada_material_orm(&m), HADA_ORM, h); }
+    }
+    hada_image_drop(&normals);
+    hada_material_drop(&m);
+    return r;
+}
+
+# Runs a command with the parameters of `p`: the exit code.
+fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
+    if (argc() < 2) { return _hada_usage(title); }
+    var shows = streq(argv(1), "params");
+    var checks = streq(argv(1), "check");
+    var writes = streq(argv(1), "build");
+    if (shows + checks + writes == 0) { return _hada_usage(title); }
+    var h: HadaHow;
+    memset(&h, 0, sizeof(HadaHow));
+    var json = 0;
+    var png = 0;
+    var folder = 0;
+    var i = 2;
+    while (i < argc()) {
+        var word = argv(i);
+        var last = i + 1 == argc();
+        if (streq(word, "--set") == 1 && last == 0) {
+            i = i + 1;
+            var bad = hada_set(p, argv(i));
+            if (bad != HADA_ERR_NONE) {
+                _hada_failed(title, argv(i), bad);
+                return 2;
+            }
+        } elif (streq(word, "--json") == 1 && shows == 1) { json = 1; }
+        elif (streq(word, "--png") == 1 && writes == 1) { png = 1; }
+        elif (load8(word) == 45 && writes == 1 && last == 0 && streq(word, "--format") == 0) {
+            i = i + 1;
+            if (_hada_how(&h, word, argv(i)) == 0) { return _hada_usage(title); }
+        }
+        elif (writes == 1 && folder == 0 && load8(word) != 45 && load8(word) != 0) { folder = word; }
+        else { return _hada_usage(title); }
+        i = i + 1;
+    }
+    if (shows == 1) { return _hada_say_params(p, json); }
+    if (writes == 1 && folder == 0) { return _hada_usage(title); }
+    if (png == 1 && h.effort != 0) { return _hada_usage(title); }
+    return _hada_make(title, p, build, folder, png, &h);
+}
+
+# Runs the texture called `title`, which its files are named after: the exit code. `declare` and `build` are the
+# addresses of its two functions; the first may be 0.
+fn hada_main(title: cstring, declare, build): i64 {
+    alloc_init();
+    args_init();
+    var p: HadaParams;
+    hada_params_init(&p);
+    hada_whole(&p, "size", 1024, 4, _HADA_SIDE, "width and height in texels, a multiple of 4 for .ktx2 files");
+    hada_whole(&p, "seed", 1, 0, 1000000, "another number gives another texture of the same sort");
+    if (declare != 0) { fncall1(declare, &p); }
+    var r = 0;
+    if (p.error != HADA_ERR_NONE) { r = _hada_failed(title, "its parameters", p.error); }
+    else { r = _hada_command(title, &p, build); }
+    hada_params_drop(&p);
+    return r;
+}

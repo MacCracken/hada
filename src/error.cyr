@@ -19,6 +19,11 @@ enum HadaErrorCode {
     HADA_ERR_SUITS = 12;             # a format that can't hold this kind of image
     HADA_ERR_SAME_SIZE = 13;         # maps of different sizes for one image
     HADA_ERR_DEPTH = 14;             # a depth of 0, or beyond -1 or 1
+    HADA_ERR_PARAM_NAME = 15;        # a parameter's name that can't be typed, or no line of help
+    HADA_ERR_PARAM_TWICE = 16;       # two of one name, or a default outside its range
+    HADA_ERR_PARAM_UNKNOWN = 17;     # no parameter of this name
+    HADA_ERR_PARAM_VALUE = 18;       # not "name=number", or no whole number where one is needed
+    HADA_ERR_PARAM_RANGE = 19;       # a value outside the parameter's range
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -39,5 +44,10 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_SUITS) { return "the format doesn't suit this kind of image"; }
     if (code == HADA_ERR_SAME_SIZE) { return "the maps are not of the same size"; }
     if (code == HADA_ERR_DEPTH) { return "the depth has to be from -1 to 1, and not 0"; }
+    if (code == HADA_ERR_PARAM_NAME) { return "a parameter needs a name of letters, digits, _ and -, and help"; }
+    if (code == HADA_ERR_PARAM_TWICE) { return "one was declared twice, or its default lies outside its range"; }
+    if (code == HADA_ERR_PARAM_UNKNOWN) { return "there is no parameter of this name"; }
+    if (code == HADA_ERR_PARAM_VALUE) { return "this is not NAME=NUMBER, or the number has to be a whole one"; }
+    if (code == HADA_ERR_PARAM_RANGE) { return "the value lies outside the parameter's range"; }
     return "unknown error";
 }

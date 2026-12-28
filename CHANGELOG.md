@@ -21,6 +21,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind, a normal map whose y points down, and with `--repeats` edges that don't meet
   ([ADR 0011](docs/adr/0011-check-says-what-was-measured.md)).
 - **pattern** — noise, layers of it, grain, rings and bricks, which repeat without a seam ([guide](docs/guides/patterns.md)).
+- **material**, **params**, **run** — a computed texture is a program: a function says what is at one place, and `hada_main` gives it the commands `params`,
+  `check` and `build`, which writes color, normals, and occlusion with roughness and metalness ([guide](docs/guides/writing-a-texture.md)).
+  [examples/oak.cyr](examples/oak.cyr) is the first.
 - PNG files, for glTF: when the name to write ends in `.png`. Written by selah 1.1.0.
 - **hada convert** — from an image to a KTX2 file, in three efforts: `draft` in BC1 or BC3, `normal` with the few modes of BC7 that matter most, five to seven
   times faster than `best` for 0.4 to 0.8 dB ([ADR 0004](docs/adr/0004-bc-formats-and-three-efforts.md)). Several processes share the work, and the bytes

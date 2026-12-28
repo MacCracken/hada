@@ -1,0 +1,25 @@
+# torn.cyr — a texture that is wrong, in the way that its parameter `fault` says, for scripts/gates.sh.
+
+include "src/lib.cyr"
+
+# Its parameter.
+fn declare(p: *HadaParams) {
+    return hada_whole(p, "fault", 0, 0, 3, "1 has a \"seam\", 2 reads a parameter that isn't there, 3 is too deep");
+}
+
+# One texel: brighter from left to right, if that is the fault.
+fn texel(t: *HadaTexel, torn) {
+    if (torn == 1) { t.red = t.u; }
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var fault = hada_param_whole(p, "fault");
+    if (fault == 2) { hada_param(p, "colour"); }
+    if (fault == 3) { m.depth = 2.0; }
+    return hada_fill(m, &texel, fault == 1);
+}
+
+var r = hada_main("torn", &declare, &build);
+sys_exit_group(r);

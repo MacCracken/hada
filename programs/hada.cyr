@@ -27,100 +27,26 @@
 
 include "src/lib.cyr"
 
-# Prints a text.
-fn say(s: cstring): i64 { return print(s, strlen(s)); }
-
-# Prints a number.
-fn say_int(n): i64 {
-    var t: u8[32];
-    fmt_int_buf(n, &t);
-    return say(&t);
-}
-
-# Prints a text to the error output.
-fn warn(s: cstring): i64 { return eprint(s, strlen(s)); }
-
 # Tells how the command is used: the exit code for a wrong command line.
 fn usage(): i64 {
-    warn("usage: hada convert IN OUT --kind color|normal|orm|height|mask\n");
-    warn("                    [--from height [--depth D] [--once]] [HOW]\n");
-    warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
-    warn("       hada check IN... [--kind K] [--repeats]\n");
-    warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
-    warn("HOW, for .ktx2: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
+    _hada_warn("usage: hada convert IN OUT --kind color|normal|orm|height|mask\n");
+    _hada_warn("                    [--from height [--depth D] [--once]] [HOW]\n");
+    _hada_warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
+    _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
+    _hada_warn("OUT is a .ktx2 or .png file, X an image or a number from 0 to 1\n");
+    _hada_warn("HOW, for .ktx2: [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
     return 2;
 }
 
-# What went wrong with `path`: the exit code.
-fn failed(path: cstring, code): i64 {
-    warn("hada: ");
-    warn(path);
-    warn(": ");
-    warn(hada_error_text(code));
-    warn("\n");
-    return 1;
-}
+# What the command line asks for. `slopes` is 1 for --from height, and `deep` when a depth is given. `maps` is where
+# pack's three words are, 0 for one not given.
+struct Order { from; to; kind; slopes; deep; depth: f64; once; maps; how: HadaHow; }
 
-# The number of `word` among the texts at `names` (`n` of them, from 1), or 0.
-fn which(word: cstring, names: *i64, n): i64 {
-    for (var i = 0; i < n; i = i + 1) { if (streq(word, names[i]) == 1) { return i + 1; } }
-    return 0;
-}
-
-# The whole number that `s` is, from 1 to `most`, or 0.
-fn number(s, most): i64 {
-    var n = 0;
-    if (load8(s) == 0) { return 0; }
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
-        var c = load8(s + i);
-        if (c < 48 || c > 57) { return 0; }
-        n = 10 * n + c - 48;
-        if (n > most) { return 0; }
-    }
-    return n;
-}
-
-# How many processors Linux has at work, from its list such as "0-15" or "0-3,8-11"; 1 where that can't be read.
-fn processors(): i64 {
-    var t: u8[256];
-    var n = file_read_all("/sys/devices/system/cpu/online", &t, 255);
-    if (n <= 0) { return 1; }
-    var sum = 0;
-    var from = -1;
-    var here = -1;
-    for (var i = 0; i <= n; i = i + 1) {
-        var c = 0;
-        if (i < n) { c = load8(&t + i); }
-        if (c >= 48 && c <= 57) {
-            if (here < 0) { here = 0; }
-            here = 10 * here + c - 48;
-        } elif (c == 45) {                           # -
-            from = here;
-            here = -1;
-        } elif (here >= 0) {
-            if (from < 0) { from = here; }
-            sum = sum + here - from + 1;
-            from = -1;
-            here = -1;
-        }
-    }
-    if (sum < 1) { return 1; }
-    return sum;
-}
-
-# What the command line asks for. `format` and `jobs` are 0 when they are not given, and so is `effort`. `slopes` is 1
-# for --from height, and `deep` when a depth is given. `maps` is where pack's three words are, 0 for one not given.
-struct Order { from; to; png; kind; effort; format; jobs; slopes; deep; depth: f64; once; maps; }
+# How the file is to be made.
+fn how_of(o: *Order): *HadaHow { var p = o; return p + offsetof(Order, how); }
 
 # The address `p` as a pointer to words.
 fn words(p): *i64 { return p; }
-
-# 1 when `s` ends with `end`, and with something before it.
-fn ends(s: cstring, end: cstring): i64 {
-    var n = strlen(s);
-    var k = strlen(end);
-    return n > k && streq(s + n - k, end) == 1;
-}
 
 # The kind called `word`, or 0.
 fn kind_named(word: cstring): i64 {
@@ -130,31 +56,18 @@ fn kind_named(word: cstring): i64 {
     kinds[2] = "orm";
     kinds[3] = "height";
     kinds[4] = "mask";
-    return which(word, &kinds, 5);
+    return _hada_which(word, &kinds, 5);
 }
 
 # Takes the option `word` with its `value`: how many words it took, or 0 when it makes no sense.
 fn option(o: *Order, word: cstring, value: cstring, packs): i64 {
-    var efforts: i64[3];
-    var formats: i64[5];
-    efforts[0] = "draft";
-    efforts[1] = "normal";
-    efforts[2] = "best";
-    formats[0] = "bc1";                              # in the order of HadaFormat
-    formats[1] = "bc3";
-    formats[2] = "bc4";
-    formats[3] = "bc5";
-    formats[4] = "bc7";
     if (streq(word, "--once") == 1 && packs == 0) {
         o.once = 1;
         return 1;
     }
     if (value == 0) { return 0; }
     if (load8(value) == 0) { return 0; }
-    var ok = 0;
-    if (streq(word, "--effort") == 1) { o.effort = which(value, &efforts, 3); ok = o.effort; }
-    if (streq(word, "--format") == 1) { o.format = which(value, &formats, 5); ok = o.format; }
-    if (streq(word, "--jobs") == 1) { o.jobs = number(value, HADA_MAX_PROCESSES); ok = o.jobs; }
+    var ok = _hada_how(how_of(o), word, value);
     if (packs == 1) {
         var maps: *i64 = words(o.maps);
         if (streq(word, "--occlusion") == 1) { maps[0] = value; ok = 1; }
@@ -195,9 +108,9 @@ fn understand(o: *Order, maps: *i64, packs): i64 {
         i = i + took;
     }
     if (o.to == 0) { return 0; }
-    o.png = ends(o.to, ".png");
-    if (o.png == 0 && ends(o.to, ".ktx2") == 0) { return 0; }
-    if (o.png == 1 && (o.effort != 0 || o.format != 0 || o.jobs != 0)) { return 0; }
+    var h: *HadaHow = how_of(o);
+    if (_hada_ends(o.to, ".png") == 1) { if (h.effort != 0 || h.format != 0 || h.jobs != 0) { return 0; } }
+    elif (_hada_ends(o.to, ".ktx2") == 0) { return 0; }
     if (packs == 1) {
         o.kind = HADA_ORM;
         return maps[1] != 0;
@@ -205,78 +118,6 @@ fn understand(o: *Order, maps: *i64, packs): i64 {
     if (o.slopes == 0 && (o.deep == 1 || o.once == 1)) { return 0; }
     if (o.slopes == 1 && o.kind != HADA_NORMAL) { return 0; }
     return o.kind != 0;
-}
-
-# The name of a format.
-fn format_name(format): cstring {
-    if (format == HADA_BC1) { return "BC1"; }
-    if (format == HADA_BC3) { return "BC3"; }
-    if (format == HADA_BC4) { return "BC4"; }
-    if (format == HADA_BC5) { return "BC5"; }
-    return "BC7";
-}
-
-# Says what was written: the file, the image's size and `what` it became, up to the number of its bytes.
-fn told(o: *Order, im: *HadaImage, levels, what: cstring, bytes): i64 {
-    say(o.to);
-    say(": ");
-    say_int(im.width);
-    say(" x ");
-    say_int(im.height);
-    if (levels > 0) {
-        say(", ");
-        say_int(levels);
-        say(" levels");
-    }
-    say(", ");
-    say(what);
-    say(", ");
-    say_int(bytes);
-    println(" bytes");
-    return 0;
-}
-
-# Writes `im` as `o` says: the exit code.
-fn write(o: *Order, im: *HadaImage): i64 {
-    var out: HadaBytes;
-    var m: HadaMipmaps;
-    var how: HadaOptions;
-    hada_bytes_init(&out);
-    hada_mipmaps_init(&m);
-    var levels = 0;
-    var what = "PNG";
-    var bad = HADA_ERR_NONE;
-    if (o.png == 1) {
-        if (o.kind != HADA_COLOR) { hada_make_opaque(im); }
-        bad = hada_png(im, &out);
-    } else {
-        bad = hada_mipmaps(im, o.kind, &m);
-        if (bad == HADA_ERR_NONE) {
-            var effort = o.effort;
-            if (effort == 0) { effort = HADA_NORMAL; }
-            hada_options(&how, &m, effort);
-            if (o.format != 0) { how.format = o.format; }
-            how.processes = o.jobs;
-            if (o.jobs == 0) {
-                how.processes = processors();
-                if (how.processes > 8) { how.processes = 8; }
-            }
-            bad = hada_ktx2(&m, &how, &out);
-        }
-        levels = m.count;
-        what = format_name(how.format);
-    }
-    var at = o.from;
-    if (at == 0) { at = o.to; }
-    if (bad == HADA_ERR_NONE) {
-        at = o.to;
-        bad = hada_save(&out, o.to);
-    }
-    if (bad == HADA_ERR_NONE) { told(o, im, levels, what, out.size); }
-    hada_bytes_drop(&out);
-    hada_mipmaps_drop(&m);
-    if (bad != HADA_ERR_NONE) { return failed(at, bad); }
-    return 0;
 }
 
 # hada convert: the exit code.
@@ -293,9 +134,9 @@ fn convert(o: *Order): i64 {
     }
     if (bad != HADA_ERR_NONE) {
         hada_image_drop(&im);
-        return failed(o.from, bad);
+        return _hada_failed("hada", o.from, bad);
     }
-    var r = write(o, &im);
+    var r = _hada_write("hada", &im, o.kind, o.from, o.to, how_of(o));
     hada_image_drop(&im);
     return r;
 }
@@ -332,8 +173,8 @@ fn pack(o: *Order): i64 {
         var im: *HadaImage = &images + k * sizeof(HadaImage);
         hada_image_drop(im);
     }
-    if (bad != HADA_ERR_NONE) { return failed(at, bad); }
-    var r = write(o, &out);
+    if (bad != HADA_ERR_NONE) { return _hada_failed("hada", at, bad); }
+    var r = _hada_write("hada", &out, HADA_ORM, o.to, o.to, how_of(o));
     hada_image_drop(&out);
     return r;
 }
@@ -378,8 +219,8 @@ fn look(path: cstring, kind, repeats): i64 {
     hada_image_init(&im);
     var bad = hada_read(&im, path, 0);
     if (bad != HADA_ERR_NONE) {
-        say(path);
-        say(": unreadable: ");
+        _hada_say(path);
+        _hada_say(": unreadable: ");
         println(hada_error_text(bad));
         return 1;
     }
@@ -388,10 +229,10 @@ fn look(path: cstring, kind, repeats): i64 {
     var n = 0;
     for (var k = 1; k <= HADA_PROBLEMS; k = k + 1) {
         if ((found >> k & 1) == 0) { continue; }
-        say(path);
-        say(": ");
-        say(hada_problem_name(k));
-        say(": ");
+        _hada_say(path);
+        _hada_say(": ");
+        _hada_say(hada_problem_name(k));
+        _hada_say(": ");
         println(hada_problem_text(k));
         n = n + 1;
     }
@@ -440,7 +281,7 @@ fn check(): i64 {
         var failed = vec_new();
         dir_walk_checked(str_from(word), paths, failed);
         for (var k = 0; k < vec_len(failed); k = k + 1) {
-            say(str_cstr(vec_get(failed, k)));
+            _hada_say(str_cstr(vec_get(failed, k)));
             println(": unreadable: the folder can't be read");
             problems = problems + 1;
         }
@@ -452,9 +293,9 @@ fn check(): i64 {
             problems = problems + look(path, kind, repeats);
         }
     }
-    say_int(images);
-    if (images == 1) { say(" image, "); } else { say(" images, "); }
-    say_int(problems);
+    _hada_say_int(images);
+    if (images == 1) { _hada_say(" image, "); } else { _hada_say(" images, "); }
+    _hada_say_int(problems);
     if (problems == 1) { println(" problem"); } else { println(" problems"); }
     return problems > 0;
 }
@@ -471,12 +312,13 @@ fn main(): i64 {
     if (packs == 0 && streq(argv(1), "convert") == 0) { return usage(); }
     if (understand(&o, &maps, packs) == 0) { return usage(); }
     if (packs == 1 && maps_ok(&maps) == 0) { return usage(); }
-    if (o.format != 0 && hada_suits(o.kind, o.format) == 0) {
-        failed("--format", HADA_ERR_SUITS);
+    var h: *HadaHow = how_of(&o);
+    if (h.format != 0 && hada_suits(o.kind, h.format) == 0) {
+        _hada_failed("hada", "--format", HADA_ERR_SUITS);
         return 2;
     }
     if (hada_depth_ok(o.depth) == 0) {
-        failed("--depth", HADA_ERR_DEPTH);
+        _hada_failed("hada", "--depth", HADA_ERR_DEPTH);
         return 2;
     }
     if (packs == 1) { return pack(&o); }
