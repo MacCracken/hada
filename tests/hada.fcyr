@@ -64,7 +64,7 @@ fn main() {
         }
         read = read + 1;
         if (4 * im.width * im.height > l.memory) { println("fuzz: beyond the limit"); return 1; }
-        if (hada_mipmaps(&im, HADA_COLOR, &m) != HADA_ERR_NONE) { println("fuzz: no mipmaps"); return 1; }
+        if (hada_mipmaps(&im, HADA_COLOR + below(5), &m) != HADA_ERR_NONE) { println("fuzz: no mipmaps"); return 1; }
         var last: *HadaLevel = hada_level(&m, m.count - 1);
         if (last.width != 1 || last.height != 1) { println("fuzz: the last level is not one texel"); return 1; }
         hada_mipmaps_drop(&m);

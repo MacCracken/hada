@@ -1,5 +1,5 @@
 # chain.cyr — writes every mipmap of some images into one file, for scripts/gates.sh: the bytes have to be the same on
-# every target. The images are the test images and computed ones of odd sizes, opaque and not.
+# every target. The images are the test images and computed ones of odd sizes, opaque and not, of every kind.
 
 include "src/lib.cyr"
 include "tests/random.cyr"
@@ -7,11 +7,11 @@ include "tests/random.cyr"
 var out = 0;
 var size = 0;
 
-# Adds every level of `im` to the file and drops the image: 0, or 1 when it failed.
-fn add(im: *HadaImage): i64 {
+# Adds every level of `im`, taken for `kind`, to the file and drops the image: 0, or 1 when it failed.
+fn add(im: *HadaImage, kind): i64 {
     var m: HadaMipmaps;
     hada_mipmaps_init(&m);
-    if (hada_mipmaps(im, HADA_COLOR, &m) != HADA_ERR_NONE) { return 1; }
+    if (hada_mipmaps(im, kind, &m) != HADA_ERR_NONE) { return 1; }
     for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(&m, k);
         memcpy(out + size, l.pixels, 4 * l.width * l.height);
@@ -26,16 +26,16 @@ fn one(path: cstring): i64 {
     var im: HadaImage;
     hada_image_init(&im);
     if (hada_read(&im, path, 0) != HADA_ERR_NONE) { return 1; }
-    return add(&im);
+    return add(&im, HADA_COLOR);
 }
 
 # Writes build/gates/chain.bin.
 fn main(): i64 {
     alloc_init();
-    out = fl_alloc(1 << 22);
+    out = fl_alloc(1 << 23);
     var bad = one("tests/images/ramp.png") + one("tests/images/ramp.bmp") + one("tests/images/two.gif")
     + one("tests/images/plain.jpg");
-    for (var i = 0; i < 40; i = i + 1) {
+    for (var i = 0; i < 60; i = i + 1) {                         # 40 of colors, then 5 of each other kind
         var im: HadaImage;
         hada_image_init(&im);
         bad = bad + hada_image_new(&im, 1 + below(130), 1 + below(130));
@@ -44,7 +44,9 @@ fn main(): i64 {
             if ((i & 1) == 0) { v = v | 0xFF000000; }
             store32(im.pixels + 4 * k, v);
         }
-        bad = bad + add(&im);
+        var kind = HADA_COLOR;
+        if (i >= 40) { kind = HADA_NORMAL + (i & 3); }
+        bad = bad + add(&im, kind);
     }
     if (bad != 0) { println("chain: an image failed"); return 1; }
     if (file_write_atomic("build/gates/chain.bin", out, size) != 0) { println("chain: can't write"); return 1; }

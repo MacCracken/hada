@@ -3,21 +3,32 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: just begun.** Color images work, from the command and as a library (M1). Normal maps and other kinds come next
-> ([roadmap](docs/development/roadmap.md)).
+> **Status: just begun.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library. Making normal maps from
+> heights comes next ([roadmap](docs/development/roadmap.md)).
 
 ## The command
 
 ```sh
 cyrius build                                      # build/hada
 build/hada convert oak.png oak.ktx2 --kind color  # every mipmap, BC7, one file
+build/hada convert bumps.png bumps.ktx2 --kind normal
 ```
+
+| `--kind` | The image holds | Becomes |
+|---|---|---|
+| `color` | colors in sRGB, perhaps with opacity | BC7 in sRGB; a draft BC1 or BC3 |
+| `normal` | a normal map, y pointing up as in glTF | BC5: x and y, and the game works out z |
+| `orm` | occlusion, roughness and metalness in red, green and blue, as in glTF | BC7; a draft BC1 |
+| `height` | a height, in red | BC4 |
+| `mask` | any other single number, in red | BC4 |
+
+The kind is never guessed, and has to be given. It decides how the mipmaps are averaged: colors as light, normals as directions that are made unit length
+again, all others as plain numbers. Only colors keep an opacity.
 
 | Option | Does |
 |---|---|
-| `--kind color` | says what the image is. It is never guessed. The other kinds are to come |
 | `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
-| `--format bc1`, `bc3` or `bc7` | another format than the one that suits the kind and the effort |
+| `--format bc7` | another format than the one that suits the kind and the effort: `bc1`, `bc3`, `bc4`, `bc5` or `bc7`, if it can hold the kind |
 | `--jobs 4` | how many processes share the work: up to 8 by itself. The file is the same with any number |
 
 It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the
@@ -29,9 +40,6 @@ file. The exit code is 0, 1 when the image or the file failed, and 2 when the co
 hada convert bumps.png bumps.ktx2 --kind normal --from height
 hada check textures/                              # wrong sizes, wrong kinds, seams
 ```
-
-The kind of an image decides how it is treated. Colors are averaged in linear light, normals are made unit length again on each mipmap, and roughness is
-never treated as a color.
 
 Textures can also be computed, by small programs with parameters. They sit beside the models of [katachi](https://github.com/MacCracken/katachi) (形,
 form), whose stool is to be the first thing made of oak.

@@ -12,8 +12,8 @@ fn file_of(m: *HadaMipmaps, format, out: *HadaBytes): i64 {
     return hada_ktx2(m, &o, out);
 }
 
-# One format: its bytes a block, VkFormat without and with sRGB, color model, and how many parts a block has.
-fn format_is(format, block, plain, srgb, model, parts, what: cstring) {
+# One format with one kind of image: its bytes a block, its VkFormat, color model, and how many parts a block has.
+fn format_is(format, kind, block, vk, model, parts, what: cstring) {
     var im: HadaImage;
     var m: HadaMipmaps;
     var out: HadaBytes;
@@ -21,12 +21,10 @@ fn format_is(format, block, plain, srgb, model, parts, what: cstring) {
     hada_mipmaps_init(&m);
     hada_bytes_init(&out);
     picture(&im, 40, 20, 0);
-    hada_mipmaps(&im, HADA_COLOR, &m);
+    hada_mipmaps(&im, kind, &m);
     assert_eq(file_of(&m, format, &out), HADA_ERR_NONE, what);
     var f = out.data;
     assert(memeq(f, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 1, "...the twelve bytes of a KTX2 file");
-    var vk = srgb;
-    if (srgb == 0) { vk = plain; }
     assert_eq(load32(f + 12), vk, "...its VkFormat");
     assert(load32(f + 16) == 1 && load32(f + 20) == 40 && load32(f + 24) == 20, "...typeSize 1, 40 by 20");
     assert(load32(f + 28) == 0 && load32(f + 32) == 0 && load32(f + 36) == 1, "...no depth, no layers, one face");
@@ -40,7 +38,7 @@ fn format_is(format, block, plain, srgb, model, parts, what: cstring) {
     assert(size == 28 + 16 * parts && load32(d) == size, "...of the right size");
     assert(load32(d + 4) == 0 && load16(d + 8) == 2 && load16(d + 10) == size - 4, "...a basic block, version 1.3");
     assert(load8(d + 12) == model && load8(d + 13) == 1, "...the color model, sRGB's primaries");
-    assert_eq(load8(d + 14), 1 + (srgb != 0), "...linear, or sRGB");
+    assert_eq(load8(d + 14), 1 + (kind == HADA_COLOR), "...sRGB for colors, linear for all else");
     assert(load8(d + 16) == 3 && load8(d + 17) == 3 && load8(d + 18) == 0 && load8(d + 20) == block,
       "...blocks of 4 by 4");
     var bits = 0;
@@ -109,11 +107,22 @@ fn off(m: *HadaMipmaps, format, out: *HadaBytes, k): i64 {
 fn main() {
     begin();
     test_group("every format, field by field");
-    format_is(HADA_BC1, 8, 131, 132, 128, 1, "BC1");
-    format_is(HADA_BC3, 16, 137, 138, 130, 2, "BC3");
-    format_is(HADA_BC4, 8, 139, 0, 131, 1, "BC4");
-    format_is(HADA_BC5, 16, 141, 0, 132, 2, "BC5");
-    format_is(HADA_BC7, 16, 145, 146, 134, 1, "BC7");
+    format_is(HADA_BC1, HADA_COLOR, 8, 132, 128, 1, "BC1 with colors");
+    format_is(HADA_BC1, HADA_ORM, 8, 131, 128, 1, "BC1 with three numbers");
+    format_is(HADA_BC3, HADA_COLOR, 16, 138, 130, 2, "BC3 with colors");
+    format_is(HADA_BC4, HADA_HEIGHT, 8, 139, 131, 1, "BC4 with a height");
+    format_is(HADA_BC4, HADA_MASK, 8, 139, 131, 1, "BC4 with a number");
+    format_is(HADA_BC5, HADA_NORMAL, 16, 141, 132, 2, "BC5 with directions");
+    format_is(HADA_BC7, HADA_COLOR, 16, 146, 134, 1, "BC7 with colors");
+    format_is(HADA_BC7, HADA_NORMAL, 16, 145, 134, 1, "BC7 with directions");
+    format_is(HADA_BC7, HADA_ORM, 16, 145, 134, 1, "BC7 with three numbers");
+
+    test_group("what suits a kind");
+    var pairs = 0;
+    for (var kind = 0; kind <= HADA_MASK + 1; kind = kind + 1) {
+        for (var format = 0; format <= HADA_BC7 + 1; format = format + 1) { pairs = pairs + hada_suits(kind, format); }
+    }
+    assert_eq(pairs, 9, "these nine pairs, and no other");
 
     var im: HadaImage;
     var m: HadaMipmaps;
@@ -150,6 +159,24 @@ fn main() {
     assert(load8(d + 31) == 0x1F && load8(d + 47) == 0, "...and says that its first part is opacity, which is linear");
     hada_bytes_drop(&out);
 
+    test_group("directions and numbers");
+    var other: HadaImage;
+    var chain: HadaMipmaps;
+    hada_image_init(&other);
+    hada_mipmaps_init(&chain);
+    surface(&other, 64, 48, HADA_NORMAL, 1);
+    hada_mipmaps(&other, HADA_NORMAL, &chain);
+    file_of(&chain, HADA_BC5, &out);
+    assert_eq(wrong_levels(&chain, HADA_BC5, &out), 0, "BC5: every level has its own blocks");
+    d = out.data + load32(out.data + 48);
+    assert(load8(d + 31) == 0 && load8(d + 47) == 1, "...its parts are red and green");
+    hada_bytes_drop(&out);
+    file_of(&chain, HADA_BC7, &out);
+    assert(off(&chain, HADA_BC7, &out, 0) < 200, "BC7 holds all three, within 2, and a given opacity is gone");
+    hada_bytes_drop(&out);
+    hada_mipmaps_drop(&chain);
+    hada_image_drop(&other);
+
     test_group("mabda reads it");
     file_of(&m, HADA_BC7, &out);
     var info: i64[8];
@@ -163,6 +190,8 @@ fn main() {
     test_group("what is refused");
     assert_eq(file_of(&m, 0, &out), HADA_ERR_NO_FORMAT, "no format");
     assert_eq(file_of(&m, 6, &out), HADA_ERR_NO_FORMAT, "one too many");
+    assert_eq(file_of(&m, HADA_BC5, &out), HADA_ERR_SUITS, "colors in two channels");
+    assert(out.data == 0 && out.size == 0, "...and nothing is written");
     var o: HadaOptions;
     hada_options(&o, &m, 4);
     assert_eq(hada_ktx2(&m, &o, &out), HADA_ERR_NO_FORMAT, "no such effort");
@@ -176,7 +205,6 @@ fn main() {
     assert_eq(file_of(&none, HADA_BC7, &out), HADA_ERR_SIZE, "a chain without levels");
     for (var side = 0; side < 2; side = side + 1) {
         var wide: HadaImage;
-        var chain: HadaMipmaps;
         hada_image_init(&wide);
         hada_mipmaps_init(&chain);
         picture(&wide, 50 + 2 * side, 38 - 2 * side + 1, 0);     # 50 by 39, and 52 by 37

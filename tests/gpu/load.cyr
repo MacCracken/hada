@@ -73,9 +73,11 @@ fn read_back(out): i64 {
 }
 
 # Draws level k of the texture and compares it with the file's own blocks: how many texels are too far off, or -1 when
-# it can't be drawn. One step is for rounding to bytes. In BC1 and BC3 the colors between a block's two ends may be off
-# by a little on every card (Direct3D 11 Functional Specification, 19.5); 3 is the most that any driver tried here was.
-fn level_off(texture, file, k, seen, want): i64 {
+# it can't be drawn. BC7 is defined to the bit, and one step is for rounding to bytes. In the older formats the values
+# between a block's two ends may be off by a little on every card (Direct3D 11 Functional Specification, 19.5), and
+# mabda and the drivers don't round them alike. The most that was seen here, on a Radeon and with Mesa's software
+# driver, was 3 in BC1 and BC3, and 2 in BC4 and BC5.
+fn level_off(texture, format, file, k, seen, want): i64 {
     var sampler = gpu_sampler_create(ctx, NATIVE_SAMP_FILTER_POINT, NATIVE_SAMP_ADDR_CLAMP);
     var pipe = pipeline(k);
     if (pipe == 0) { return -1; }
@@ -93,7 +95,8 @@ fn level_off(texture, file, k, seen, want): i64 {
     var code = mabda_bc_decode(info[0], file + load64(place), load64(place + 8), w, h, want, 4 * w * h, 4 * w);
     if (code != 0) { return -1; }
     var most = 3;
-    if (info[0] == MABDA_TEXFMT_BC7_SRGB || info[6] == 0) { most = 1; }
+    if (format == HADA_BC4 || format == HADA_BC5) { most = 2; }
+    if (format == HADA_BC7) { most = 1; }
     var off = 0;
     for (var y = 0; y < h; y = y + 1) {
         for (var x = 0; x < w; x = x + 1) {
@@ -140,7 +143,8 @@ fn check(i): i64 {
     if (make(&s, &im, &m, &out) != HADA_ERR_NONE) { println(": can't be made"); return 1; }
     if (broken == 1) {                               # says the other of sRGB and linear, which changes no size
         var vk = load32(out.data + 12);
-        if (s.format != HADA_BC4 && s.format != HADA_BC5) { store32(out.data + 12, vk - 1); }
+        if (s.kind == HADA_COLOR) { store32(out.data + 12, vk - 1); }
+        elif (s.format != HADA_BC4 && s.format != HADA_BC5) { store32(out.data + 12, vk + 1); }
     }
     var texture = gpu_texture_load_ktx2(ctx, out.data, out.size);
     if (texture == 0) { say(": can't be loaded: "); say(gpu_last_error_message()); println(""); return 1; }
@@ -151,9 +155,9 @@ fn check(i): i64 {
     var want = fl_alloc(4 * SIDE * SIDE);
     var bad = 0;
     for (var k = 0; k < m.count; k = k + 1) {
-        var off = level_off(texture, out.data, k, seen, want);
-        var far = from_image(&m, k, channels == 4, channels, seen);
-        if (off != 0 || far > 40) {
+        var off = level_off(texture, s.format, out.data, k, seen, want);
+        var far = from_image(&m, k, s.kind == HADA_COLOR, channels, seen);
+        if (off != 0 || far > 200) {                 # honest files are off by 75 at most, lying ones by 1,800
             say(": level ");
             fmt_int(k);
             say(": texels not as in the file ");

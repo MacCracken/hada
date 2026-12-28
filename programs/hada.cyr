@@ -1,10 +1,12 @@
 # hada.cyr — the command.
 #
-#   hada convert IN OUT.ktx2 --kind color [--effort draft|normal|best] [--format bc1|bc3|bc7] [--jobs N]
+#   hada convert IN OUT.ktx2 --kind color|normal|orm|height|mask [--effort draft|normal|best]
+#                [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
-# IN is a PNG, JPEG, BMP or GIF. --kind says what the image is, and is never guessed (ADR 0008). --effort is normal
-# unless told otherwise. --format takes another format than the one that suits the kind and the effort. --jobs is how
-# many processes share the work: as many as there are processors, up to 8, unless told otherwise.
+# IN is a PNG, JPEG, BMP or GIF. --kind says what the image is, and is never guessed (ADR 0008): colors; the directions
+# of a normal map; occlusion, roughness and metalness in red, green and blue; a height, or any other number, in red.
+# --effort is normal unless told otherwise. --format takes another format than the one that suits the kind and the
+# effort. --jobs is how many processes share the work: as many as there are processors, up to 8, unless told otherwise.
 #
 # The exit code is 0, 1 when the image or the file failed, and 2 when the command line is wrong.
 
@@ -25,8 +27,8 @@ fn warn(s: cstring): i64 { return eprint(s, strlen(s)); }
 
 # Tells how the command is used: the exit code for a wrong command line.
 fn usage(): i64 {
-    warn("usage: hada convert IN OUT.ktx2 --kind color [--effort draft|normal|best]\n");
-    warn("                    [--format bc1|bc3|bc7] [--jobs N]\n");
+    warn("usage: hada convert IN OUT.ktx2 --kind color|normal|orm|height|mask\n");
+    warn("                    [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]\n");
     return 2;
 }
 
@@ -92,17 +94,21 @@ struct Order { from; to; kind; effort; format; jobs; }
 
 # Reads the words after "convert" into `o`: 1, or 0 when they make no sense.
 fn understand(o: *Order): i64 {
-    var kinds: i64[1];
+    var kinds: i64[5];
     var efforts: i64[3];
     var formats: i64[5];
-    kinds[0] = "color";
+    kinds[0] = "color";                              # in the order of HadaKind, and below of HadaFormat
+    kinds[1] = "normal";
+    kinds[2] = "orm";
+    kinds[3] = "height";
+    kinds[4] = "mask";
     efforts[0] = "draft";
     efforts[1] = "normal";
     efforts[2] = "best";
     formats[0] = "bc1";
     formats[1] = "bc3";
-    formats[2] = "";                                 # bc4 and bc5 hold no colors
-    formats[3] = "";
+    formats[2] = "bc4";
+    formats[3] = "bc5";
     formats[4] = "bc7";
     memset(o, 0, sizeof(Order));
     o.effort = HADA_NORMAL;
@@ -122,7 +128,7 @@ fn understand(o: *Order): i64 {
         var value = argv(i + 1);
         var ok = 0;
         if (load8(value) != 0) {
-            if (streq(word, "--kind") == 1) { o.kind = which(value, &kinds, 1); ok = o.kind; }
+            if (streq(word, "--kind") == 1) { o.kind = which(value, &kinds, 5); ok = o.kind; }
             if (streq(word, "--effort") == 1) { o.effort = which(value, &efforts, 3); ok = o.effort; }
             if (streq(word, "--format") == 1) { o.format = which(value, &formats, 5); ok = o.format; }
             if (streq(word, "--jobs") == 1) { o.jobs = number(value, HADA_MAX_PROCESSES); ok = o.jobs; }
@@ -196,6 +202,10 @@ fn main(): i64 {
     if (argc() < 2) { return usage(); }
     if (streq(argv(1), "convert") == 0) { return usage(); }
     if (understand(&o) == 0) { return usage(); }
+    if (o.format != 0 && hada_suits(o.kind, o.format) == 0) {
+        failed("--format", HADA_ERR_SUITS);
+        return 2;
+    }
     return convert(&o);
 }
 

@@ -19,26 +19,26 @@ fn image(im: *HadaImage, which, clear): i64 {
     return stripes(im, SIDE, clear);
 }
 
-# How near the first level of the file comes to the image, over all four channels, in 1/100 dB (10 log 255² / mean
-# square).
-fn quality(im: *HadaImage, o: *HadaOptions): i64 {
+# How near the first level of the file comes to the image, taken for `kind`, over the first `channels`, in 1/100 dB
+# (10 log 255² / mean square).
+fn quality(im: *HadaImage, kind, channels, o: *HadaOptions): i64 {
     var m: HadaMipmaps;
     var out: HadaBytes;
     hada_mipmaps_init(&m);
     hada_bytes_init(&out);
-    hada_mipmaps(im, HADA_COLOR, &m);
+    hada_mipmaps(im, kind, &m);
     if (hada_ktx2(&m, o, &out) != HADA_ERR_NONE) { hada_mipmaps_drop(&m); return 0; }
     var n = SIDE * SIDE;
     var back = fl_alloc(4 * n);
     var blocks = out.data + load64(out.data + 80);
     var code = mabda_bc_decode(_hada_mabda(o.format), blocks, load64(out.data + 88), SIDE, SIDE, back, 4 * n, 4 * SIDE);
-    var sum = apart(im.pixels, back, n, 4);
+    var sum = apart(im.pixels, back, n, channels);
     fl_free(back);
     hada_bytes_drop(&out);
     hada_mipmaps_drop(&m);
     if (code != 0) { return 0; }
     if (sum == 0) { return 9999; }
-    var db: f64 = 1000.0 * ganita_f64_log10_cr(65025.0 * f64_from(4 * n) / f64_from(sum));
+    var db: f64 = 1000.0 * ganita_f64_log10_cr(65025.0 * f64_from(channels * n) / f64_from(sum));
     return f64_to(db);
 }
 
@@ -53,13 +53,33 @@ fn limits(effort, limit: *i64, what: cstring) {
         hada_mipmaps_init(&m);
         m.opaque = 1 - i % 2;
         hada_options(&o, &m, effort);
-        var db = quality(&im, &o);
+        var db = quality(&im, HADA_COLOR, 4, &o);
         print("    ", 4);
         fmt_int(db);
         println(" / 100 dB");
         assert(db >= limit[i], "oak, colors, stripes; opaque and not");
         hada_image_drop(&im);
     }
+    return 0;
+}
+
+# The same for one image of `kind` in the format that suits it, over its `channels`.
+fn limit_of(kind, channels, effort, limit, what: cstring) {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    var o: HadaOptions;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    surface(&im, SIDE, SIDE, kind, 0);
+    m.kind = kind;
+    m.opaque = 1;
+    hada_options(&o, &m, effort);
+    var db = quality(&im, kind, channels, &o);
+    print("    ", 4);
+    fmt_int(db);
+    println(" / 100 dB");
+    assert(db >= limit, what);
+    hada_image_drop(&im);
     return 0;
 }
 
@@ -97,6 +117,14 @@ fn main() {
     limits(HADA_NORMAL, &normal_limits, "normal: BC7 with its best few modes");
     limits(HADA_BEST, &best_limits, "best: BC7 with every mode");
 
+    test_group("the other kinds");
+    limit_of(HADA_NORMAL, 2, HADA_NORMAL, 5000, "directions: BC5");
+    limit_of(HADA_ORM, 3, HADA_DRAFT, 3960, "three numbers, a draft: BC1");
+    limit_of(HADA_ORM, 3, HADA_NORMAL, 4800, "three numbers: BC7");
+    limit_of(HADA_ORM, 3, HADA_BEST, 4950, "three numbers, at best");
+    limit_of(HADA_HEIGHT, 1, HADA_NORMAL, 4750, "a height: BC4");
+    limit_of(HADA_MASK, 1, HADA_DRAFT, 4750, "a number: BC4, and in a draft too");
+
     test_group("several processes");
     assert_eq(same(2, HADA_NORMAL), 1, "two write what one does");
     assert_eq(same(7, HADA_BEST), 1, "seven, at best effort");
@@ -113,6 +141,19 @@ fn main() {
     assert_eq(o.format, HADA_BC1, "and without BC1");
     hada_options(&o, &m, HADA_NORMAL);
     assert(o.format == HADA_BC7 && o.processes == 1, "all else is BC7, in one process");
+    var wrong = 0;
+    for (var kind = HADA_COLOR; kind <= HADA_MASK; kind = kind + 1) {
+        for (var effort = HADA_DRAFT; effort <= HADA_BEST; effort = effort + 1) {
+            m.kind = kind;
+            m.opaque = 1;
+            hada_options(&o, &m, effort);
+            if (hada_suits(kind, o.format) == 0) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "every kind gets a format that can hold it, at every effort");
+    m.kind = HADA_NORMAL;
+    hada_options(&o, &m, HADA_DRAFT);
+    assert_eq(o.format, HADA_BC5, "directions are BC5, in a draft too");
     return done();
 }
 

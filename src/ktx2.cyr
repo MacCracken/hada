@@ -75,10 +75,11 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
     if (o.effort < HADA_DRAFT || o.effort > HADA_BEST) { return HADA_ERR_NO_FORMAT; }
     if (o.processes < 1 || o.processes > HADA_MAX_PROCESSES) { return HADA_ERR_NO_FORMAT; }
     if (m.count < 1) { return HADA_ERR_SIZE; }
+    if (hada_suits(m.kind, format) == 0) { return HADA_ERR_SUITS; }
     if (format == HADA_BC1 && m.opaque == 0) { return HADA_ERR_ALPHA; }
     var whole: *HadaLevel = hada_level(m, 0);
     if (((whole.width | whole.height) & 3) != 0) { return HADA_ERR_SIDES; }
-    var srgb = m.kind == HADA_COLOR && format != HADA_BC4 && format != HADA_BC5;
+    var srgb = m.kind == HADA_COLOR;
     # Who wrote it, and with how much effort: files of a draft are easily told from others.
     var pair = "KTXwriter\0hada, normal\0";
     if (o.effort == HADA_DRAFT) { pair = "KTXwriter\0hada, draft\0"; }

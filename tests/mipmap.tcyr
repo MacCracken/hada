@@ -47,22 +47,38 @@ fn is_opacity(got, x: f64): i64 {
     return got == f64_to(x + 0.499999999) || got == f64_to(x + 0.500000001);
 }
 
+# 1 when `got` is the byte for part x of a texel, in light, a plain number or a direction.
+fn is_part(kind, got, x: f64): i64 {
+    if (kind == HADA_COLOR) { return is_byte(got, x); }
+    if (kind == HADA_NORMAL) { return is_opacity(got, 127.5 * (x + 1.0)); }
+    return is_opacity(got, x);
+}
+
+# Byte v of an image as the number that its kind takes it for.
+fn meant(kind, v): f64 {
+    if (kind == HADA_COLOR) { return hada_light(v); }
+    if (kind == HADA_NORMAL) { return f64_from(2 * v - 255) / 255.0; }
+    return f64_from(v);
+}
+
 struct Four { r: f64; g: f64; b: f64; a: f64; }
 # Number `i` of those at p.
 fn four(p, i): *Four { return p + i * sizeof(Four); }
 
-# The whole chain again in the plainest way: each level a full image of light and opacity, each texel the sum over the
+# The whole chain again in the plainest way: each level a full image of numbers and opacity, each texel the sum over the
 # whole level before. How many bytes differ from `m`. For small images only.
 fn differences(im: *HadaImage, m: *HadaMipmaps): i64 {
+    var kind = m.kind;
     var w = im.width;
     var h = im.height;
     var now = fl_alloc(w * h * sizeof(Four));
     for (var i = 0; i < w * h; i = i + 1) {
         var p: *Four = four(now, i);
-        p.r = hada_light(load8(im.pixels + 4 * i));
-        p.g = hada_light(load8(im.pixels + 4 * i + 1));
-        p.b = hada_light(load8(im.pixels + 4 * i + 2));
-        p.a = f64_from(load8(im.pixels + 4 * i + 3)) / 255.0;
+        p.r = meant(kind, load8(im.pixels + 4 * i));
+        p.g = meant(kind, load8(im.pixels + 4 * i + 1));
+        p.b = meant(kind, load8(im.pixels + 4 * i + 2));
+        p.a = 1.0;
+        if (kind == HADA_COLOR) { p.a = f64_from(load8(im.pixels + 4 * i + 3)) / 255.0; }
     }
     # A second image beside it: the colors where opacity has no say, needed where all of it is 0.
     var plain = fl_alloc(w * h * sizeof(Four));
@@ -104,9 +120,17 @@ fn differences(im: *HadaImage, m: *HadaMipmaps): i64 {
                 }
                 if (q.a > 0.0) { q.r = q.r / q.a; q.g = q.g / q.a; q.b = q.b / q.a; }
                 else { q.r = o.r; q.g = o.g; q.b = o.b; }
-                if (is_byte(texel(l.pixels, nw, i, j, 0), q.r) == 0) { bad = bad + 1; }
-                if (is_byte(texel(l.pixels, nw, i, j, 1), q.g) == 0) { bad = bad + 1; }
-                if (is_byte(texel(l.pixels, nw, i, j, 2), q.b) == 0) { bad = bad + 1; }
+                var r: f64 = q.r;
+                var g: f64 = q.g;
+                var b: f64 = q.b;
+                if (kind == HADA_NORMAL) {
+                    var long: f64 = f64_sqrt(r * r + g * g + b * b);
+                    if (long < 0.01) { r = 0.0; g = 0.0; b = 1.0; }
+                    else { r = r / long; g = g / long; b = b / long; }
+                }
+                if (is_part(kind, texel(l.pixels, nw, i, j, 0), r) == 0) { bad = bad + 1; }
+                if (is_part(kind, texel(l.pixels, nw, i, j, 1), g) == 0) { bad = bad + 1; }
+                if (is_part(kind, texel(l.pixels, nw, i, j, 2), b) == 0) { bad = bad + 1; }
                 if (is_opacity(texel(l.pixels, nw, i, j, 3), 255.0 * q.a) == 0) { bad = bad + 1; }
             }
         }
@@ -120,6 +144,22 @@ fn differences(im: *HadaImage, m: *HadaMipmaps): i64 {
     fl_free(now);
     fl_free(plain);
     return bad;
+}
+
+# The last level of a new image of two texels, side by side, taken for `kind`.
+fn mixed(a, b, kind): i64 {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_image_new(&im, 2, 1);
+    store32(im.pixels, a);
+    store32(im.pixels + 4, b);
+    hada_mipmaps(&im, kind, &m);
+    var c = corner(&m, 1);
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    return c;
 }
 
 # Runs the suite.
@@ -226,8 +266,39 @@ fn main() {
     }
     assert_eq(off, 0, "one hole among six texels: 5/6 opaque, and its white has no say, wherever it is");
 
+    test_group("each kind goes wrong without its kind");
+    # Two slopes of 45 degrees, to the left and to the right. Together they are flat, and still of unit length.
+    assert_eq(mixed(0xFFDA80DA, 0xFFDA8025, HADA_NORMAL), 0xFFFF8080, "directions: left and right give straight up");
+    assert_eq(mixed(0xFFDA80DA, 0xFFDA8025, HADA_ORM), 0xFFDA8080, "...as plain numbers they would be too short");
+    assert_eq(mixed(0xFFFF8080, 0xFF008080, HADA_NORMAL), 0xFFFF8080, "...up and down cancel out: straight up");
+    assert_eq(mixed(0xFF80DADA, 0xFF80DADA, HADA_NORMAL), 0xFF80DADA, "...and one direction stays itself");
+    # Occlusion 0 and 255, roughness 40 and 200, metalness 255 and 0.
+    assert_eq(mixed(0xFFFF2800, 0xFF00C8FF, HADA_ORM), 0xFF807880, "numbers: plain averages, 128, 120, 128");
+    assert_eq(mixed(0xFFFF2800, 0xFF00C8FF, HADA_COLOR), 0xFFBC95BC, "...as colors they would be far too large");
+    assert_eq(mixed(0xFF000000, 0xFF0000FF, HADA_HEIGHT), 0xFF000080, "half as high is 128");
+    assert_eq(mixed(0xFF000000, 0xFF0000FF, HADA_MASK), 0xFF000080, "...and so is half of any number");
+    # Only colors are transparent.
+    assert_eq(mixed(0x00000000, 0xFF0000FF, HADA_MASK), 0xFF000080, "a number has no opacity: it counts all the same");
+    assert_eq(mixed(0x00000000, 0xFF0000FF, HADA_COLOR), 0x800000FF, "...as a color it would not count at all");
+    hada_image_new(&im, 2, 2);
+    for (var i = 0; i < 4; i = i + 1) { put(&im, i & 1, i / 2, 10 * i, 20, 30, 60 * i); }
+    hada_mipmaps(&im, HADA_ORM, &m);
+    var top: *HadaLevel = hada_level(&m, 0);
+    assert(m.opaque == 1 && load32(top.pixels + 8) == 0xFF1E1414, "the first level is opaque too");
+    assert_eq(load32(im.pixels + 8) & 0xFFFFFFFF, 0x781E1414, "...and the image itself is left alone");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+    hada_image_new(&im, 1, 1);
+    put(&im, 0, 0, 1, 2, 3, 4);
+    hada_mipmaps(&im, HADA_MASK, &m);
+    assert(m.count == 1 && corner(&m, 0) == 0xFF030201, "...even when it is the only one");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+
     test_group("against the plain calculation");
     var bad = 0;
+    var bent = 0;
+    var plain = 0;
     var round = 0;
     for (var h = 1; h <= 19; h = h + 1) {
         for (var w = 1; w <= 19; w = w + 1) {
@@ -242,23 +313,32 @@ fn main() {
             hada_mipmaps(&im, HADA_COLOR, &m);
             bad = bad + differences(&im, &m);
             hada_mipmaps_drop(&m);
+            hada_mipmaps(&im, HADA_NORMAL, &m);
+            bent = bent + differences(&im, &m);
+            hada_mipmaps_drop(&m);
+            hada_mipmaps(&im, HADA_ORM, &m);
+            plain = plain + differences(&im, &m);
+            hada_mipmaps_drop(&m);
             hada_image_drop(&im);
             round = round + 1;
         }
     }
     assert_eq(round, 361, "every size from 1 by 1 to 19 by 19, random texels");
-    assert_eq(bad, 0, "every byte of every level agrees");
+    assert_eq(bad, 0, "every byte of every level agrees, as colors");
+    assert_eq(bent, 0, "...as directions");
+    assert_eq(plain, 0, "...and as numbers");
 
     test_group("what is refused");
     assert_eq(hada_mipmaps(&im, HADA_COLOR, &m), HADA_ERR_SIZE, "an image without pixels");
     hada_image_new(&im, 7, 9);
     assert_eq(hada_mipmaps(&im, 0, &m), HADA_ERR_KIND, "no kind");
+    assert_eq(hada_mipmaps(&im, HADA_MASK + 1, &m), HADA_ERR_KIND, "one too many");
     var steps = 0;
     var clean = 1;
     while (steps < 50) {
         var before = fl_live_count();
         fl_fail_after(steps);
-        var code = hada_mipmaps(&im, HADA_COLOR, &m);
+        var code = hada_mipmaps(&im, HADA_NORMAL, &m);
         fl_fail_after(-1);
         if (code == HADA_ERR_NONE) { break; }
         if (code != HADA_ERR_MEMORY || m.count != 0 || fl_live_count() != before) { clean = 0; }

@@ -2,8 +2,8 @@
 
 include "src/lib.cyr"
 
-# Mipmaps of an image of w by h texels, opaque or not.
-fn chain(name: cstring, w, h, alpha, rounds) {
+# Mipmaps of an image of w by h texels, taken for `kind`, opaque or not.
+fn chain(name: cstring, kind, w, h, alpha, rounds) {
     var im: HadaImage;
     var m: HadaMipmaps;
     hada_image_init(&im);
@@ -17,7 +17,7 @@ fn chain(name: cstring, w, h, alpha, rounds) {
     var b = bench_new(name);
     for (var i = 0; i < rounds; i = i + 1) {
         bench_start(b);
-        hada_mipmaps(&im, HADA_COLOR, &m);
+        hada_mipmaps(&im, kind, &m);
         bench_stop(b);
         hada_mipmaps_drop(&m);
     }
@@ -28,11 +28,13 @@ fn chain(name: cstring, w, h, alpha, rounds) {
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
-    chain("mipmaps_256", 256, 256, 255, 50);
-    chain("mipmaps_1024", 1024, 1024, 255, 5);
-    chain("mipmaps_1024_alpha", 1024, 1024, 0, 5);
-    chain("mipmaps_1023", 1023, 1023, 255, 5);
-    chain("mipmaps_4096", 4096, 4096, 255, 2);
+    chain("mipmaps_256", HADA_COLOR, 256, 256, 255, 50);
+    chain("mipmaps_1024", HADA_COLOR, 1024, 1024, 255, 5);
+    chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);
+    chain("mipmaps_1023", HADA_COLOR, 1023, 1023, 255, 5);
+    chain("mipmaps_1024_normal", HADA_NORMAL, 1024, 1024, 255, 5);
+    chain("mipmaps_1024_orm", HADA_ORM, 1024, 1024, 255, 5);
+    chain("mipmaps_4096", HADA_COLOR, 4096, 4096, 255, 2);
     return 0;
 }
 

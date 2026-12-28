@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([ADR 0009](docs/adr/0009-a-mipmap-is-an-exact-average.md)).
 - **blocks**, **ktx2** — KTX2 files with every mipmap, in BC1, BC3, BC4, BC5 or BC7. An image whose sides are no multiples of 4 is refused, as nothing could
   load it ([note 004](docs/architecture/004-sides-are-multiples-of-four.md)).
+- **kinds** — besides colors: `normal` (averaged as directions, BC5), `orm` (occlusion, roughness and metalness as glTF packs them, BC7), `height` and `mask`
+  (one number, BC4). A format that can't hold the kind is refused ([ADR 0008](docs/adr/0008-the-kind-decides.md)).
 - **hada convert** — from an image to a KTX2 file, in three efforts: `draft` in BC1 or BC3, `normal` with the few modes of BC7 that matter most, five to seven
   times faster than `best` for 0.4 to 0.8 dB ([ADR 0004](docs/adr/0004-bc-formats-and-three-efforts.md)). Several processes share the work, and the bytes
   don't show how many.

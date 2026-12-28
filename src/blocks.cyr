@@ -79,6 +79,16 @@ enum HadaEffort {
 # How a chain is to be compressed: the format, the effort, and how many processes share the work, 1 being none but this.
 struct HadaOptions { format; effort; processes; }
 
+# 1 when `format` can hold images of `kind`. BC4 has one channel and BC5 two, from which a game works out the third of a
+# direction. BC1 and BC3 are too coarse for directions.
+#must_use
+fn hada_suits(kind, format): i64 {
+    if (kind == HADA_COLOR) { return format == HADA_BC1 || format == HADA_BC3 || format == HADA_BC7; }
+    if (kind == HADA_NORMAL) { return format == HADA_BC5 || format == HADA_BC7; }
+    if (kind == HADA_ORM) { return format == HADA_BC1 || format == HADA_BC7; }
+    return format == HADA_BC4 && (kind == HADA_HEIGHT || kind == HADA_MASK);
+}
+
 # Fills `o` with what suits the chain `m` at `effort`, in this process alone.
 fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
     o.format = HADA_BC7;
@@ -86,6 +96,8 @@ fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
         o.format = HADA_BC3;
         if (m.opaque == 1) { o.format = HADA_BC1; }
     }
+    if (m.kind == HADA_NORMAL) { o.format = HADA_BC5; }
+    if (m.kind == HADA_HEIGHT || m.kind == HADA_MASK) { o.format = HADA_BC4; }
     o.effort = effort;
     o.processes = 1;
     return 0;

@@ -13,7 +13,8 @@
 
 - **M0 is done**: the repository, the decisions, and the probes' answers.
 - **M1 is done** (phases 1.1 to 1.3): `hada convert` turns a color image into a KTX2 file with every mipmap, in three efforts, over several processes.
-- **Next is phase 2.1**, the other kinds of images.
+- **Phase 2.1 is done**: normal maps, packed roughness and metalness, heights and single channels, each averaged and compressed as its kind needs.
+- **Next is phase 2.2**, normal maps from heights, and several maps packed into one.
 
 ## Toolchain
 
@@ -21,10 +22,10 @@
 
 ## Tests
 
-- 5 suites with 244 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- the mipmaps of 44 images and 11 KTX2 files, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
-- the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images
-- limits in dB for each effort, on six computed images
+- 5 suites with 346 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
+- the mipmaps of 64 images and 15 KTX2 files, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
+- the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
+- limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses
 - a fuzzer under poisoned memory: 20,000 damaged or invented images a run
 - `bash scripts/gates.sh` runs all of it. In CI a missing target is a failure, not a skipped part
@@ -33,6 +34,9 @@
 
 `cyrius bench tests` on a Ryzen 7 5800H with other work (a load of 13 on 16 threads), 2026-12-27. Every mipmap of an opaque image: 5 ms for 256 × 256, 84 ms for
 1024 × 1024, 1.3 s for 4096 × 4096. Transparency and odd sizes take about twice as long.
+
+On 2026-12-28 at a load of 4, for 1024 × 1024 and in turns with phase 1.3: opaque colors 37.8 ms (36.3 in 1.3), with transparency 62 ms (66), 1023 × 1023 78 ms
+(78). Normals take 39 ms, three plain numbers 30 ms.
 
 `hada convert` with a photo of 768 × 512 and eight processes: 0.3 s as a draft, 0.7 s normal, 4.9 s best.
 

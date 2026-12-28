@@ -103,3 +103,36 @@ fn stripes(im: *HadaImage, n, clear): i64 {
     }
     return HADA_ERR_NONE;
 }
+
+# One number as a byte in place `k` of a texel.
+fn part(x: f64, k): i64 { return f64_to(x + 0.5) << (8 * k); }
+
+# Fills a new image of w by h texels with what an image of `kind` holds. Directions: those of a bumpy surface. Three
+# numbers: occlusion and roughness that change softly, and metal on one side of a slanted edge. One number: a soft one
+# in red, and others in green and blue that must not matter. `clear` 1 gives it an opacity, which must not matter
+# either.
+fn surface(im: *HadaImage, w, h, kind, clear): i64 {
+    var bad = hada_image_new(im, w, h);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    for (var y = 0; y < h; y = y + 1) {
+        for (var x = 0; x < w; x = x + 1) {
+            var here: f64 = smooth(16 * x, 16 * y, 64);
+            var c = part(255.0 * here, 0) | ((y & 255) << 8) | ((x * 7 & 255) << 16);
+            if (kind == HADA_NORMAL) {
+                var dx: f64 = 6.0 * (here - smooth(16 * x + 32, 16 * y, 64));
+                var dy: f64 = 6.0 * (smooth(16 * x, 16 * y + 32, 64) - here);      # y points up, and rows go down
+                var long: f64 = f64_sqrt(dx * dx + dy * dy + 1.0);
+                c = part(127.5 * (dx / long + 1.0), 0) | part(127.5 * (dy / long + 1.0), 1);
+                c = c | part(127.5 * (1.0 / long + 1.0), 2);
+            }
+            if (kind == HADA_ORM) {
+                var metal: f64 = f64_from(3 * x + 2 * y - w - h) * 24.0;
+                if (metal < 0.0) { metal = 0.0; }
+                if (metal > 255.0) { metal = 255.0; }
+                c = part(160.0 + 95.0 * smooth(8 * x, 8 * y, 64), 0) | part(40.0 + 180.0 * here, 1) | part(metal, 2);
+            }
+            store32(im.pixels + 4 * (y * w + x), c | ((255 - clear * (x * 9 & 127)) << 24));
+        }
+    }
+    return HADA_ERR_NONE;
+}

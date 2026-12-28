@@ -24,7 +24,7 @@ The kiran port keeps priority over all of this.
 - [x] **1.2 KTX2** (2026-12-28). The writer, with every BC format that mabda has. Each file accepted by `ktx validate`, and drawn by a graphics
       card as it went in.
 - [x] **1.3 `hada convert`** (2026-12-28), the three efforts, several processes, and limits in dB in the gate.
-- [ ] **2.1 Kinds.** Color, normal, roughness with metalness, height, one channel; BC4 and BC5.
+- [x] **2.1 Kinds** (2026-12-28). Color, normal, occlusion with roughness and metalness, height, one channel; BC4 and BC5.
 - [ ] **2.2 Normal maps from heights**, and several maps packed into one.
 - [ ] **2.3 `hada check`**: wrong sizes, images that look like another kind, seams where a texture should repeat.
 - [ ] **3.1 Patterns** that repeat without a seam: noise, grain, rings, bricks.

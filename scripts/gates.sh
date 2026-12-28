@@ -118,6 +118,11 @@ part_command() {
         cmp "$d/one.ktx2" "$d/other.ktx2" || bad "other bytes with $i"
     done
     "$hada" convert tests/images/plain.jpg "$d/draft.ktx2" --effort draft --kind color | grep -q ' BC1, ' || bad "a draft"
+    for i in "color BC7" "normal BC5" "orm BC7" "height BC4" "mask BC4" "orm BC1 --effort draft" "normal BC7 --format bc7"; do
+        # shellcheck disable=SC2086 # the words of $i are the kind, the format to expect, and options
+        set -- $i
+        "$hada" convert tests/images/ramp.png "$d/$1.ktx2" --kind "$1" ${3:+$3 $4} | grep -q " $2, " || bad "the kind: $i"
+    done
     rm -f "$d/none.ktx2"
     for i in nothing.png tests/images/huge.png tests/images/make.py "tests/images/ramp.png --format bc1"; do
         # shellcheck disable=SC2086 # an image, and perhaps options
@@ -127,7 +132,8 @@ part_command() {
     for i in "" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.png --kind color" \
         "convert a.png b.ktx2 --kind colour" "convert a.png b.ktx2 --kind color --jobs 0" "convert a.png b.ktx2 --kind" \
         "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
-        "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4"; do
+        "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4" \
+        "convert a.png b.ktx2 --kind mask --format bc7" "convert a.png b.ktx2 --kind orm --format bc6"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
@@ -141,7 +147,7 @@ part_command() {
     echo "the same bytes from hada.exe"
 }
 
-# The same files on a graphics card, and once broken on purpose: it has to notice the seven that are large enough.
+# The same files on a graphics card, and once broken on purpose: it has to notice the ten that are large enough.
 part_load() {
     local r
     if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip "mabda with wgpu-native"; return; fi
@@ -151,8 +157,8 @@ part_load() {
     [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
     [ $r -eq 0 ] || { cat "$OUT/load.told"; tail -5 "$OUT/load.err"; bad "loading the files"; }
     ./build/hada-load broken > "$OUT/broken.told" 2> /dev/null
-    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 7 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
-    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 7 that lie about sRGB noticed"
+    [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 10 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
+    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 10 that lie about sRGB noticed"
 }
 
 part_fuzz() {

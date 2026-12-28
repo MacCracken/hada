@@ -1,24 +1,29 @@
-# samples.cyr — the images whose files the gate looks at: every format, transparency, narrow and tiny ones. Include it
-# after tests/pictures.cyr.
+# samples.cyr — the images whose files the gate looks at: every format and kind, transparency, narrow and tiny ones.
+# Include it after tests/pictures.cyr.
 
-const SAMPLES = 11;
+const SAMPLES = 15;
 
-struct Sample { name; w; h; clear; format; effort; }
+struct Sample { name; w; h; clear; kind; format; effort; }
 
 # Fills `s` with sample `i`.
 fn sample(i, s: *Sample): i64 {
     s.w = 64;
     s.h = 64;
     s.clear = 0;
+    s.kind = HADA_COLOR;
     s.effort = HADA_NORMAL;
     if (i == 0) { s.name = "bc1"; s.format = HADA_BC1; }
     if (i == 1) { s.name = "bc3"; s.format = HADA_BC3; s.h = 32; s.clear = 1; }
-    if (i == 2) { s.name = "bc4"; s.format = HADA_BC4; }
-    if (i == 3) { s.name = "bc5"; s.format = HADA_BC5; }
+    if (i == 2) { s.name = "bc4"; s.format = HADA_BC4; s.kind = HADA_MASK; }
+    if (i == 3) { s.name = "bc5"; s.format = HADA_BC5; s.kind = HADA_NORMAL; }
     if (i == 4) { s.name = "bc7"; s.format = HADA_BC7; }
     if (i == 5) { s.name = "clear"; s.format = HADA_BC7; s.w = 32; s.clear = 1; }
     if (i == 6) { s.name = "wide"; s.format = HADA_BC7; s.w = 44; s.h = 12; }
     if (i == 7) { s.name = "line"; s.format = HADA_BC3; s.w = 4; s.h = 60; s.clear = 1; }
+    if (i == 11) { s.name = "orm"; s.format = HADA_BC7; s.kind = HADA_ORM; s.clear = 1; }
+    if (i == 12) { s.name = "rough"; s.format = HADA_BC1; s.kind = HADA_ORM; s.effort = HADA_DRAFT; }
+    if (i == 13) { s.name = "bumps"; s.format = HADA_BC7; s.kind = HADA_NORMAL; }
+    if (i == 14) { s.name = "height"; s.format = HADA_BC4; s.kind = HADA_HEIGHT; s.w = 20; s.h = 48; s.clear = 1; }
     if (i == 9) { s.name = "best"; s.format = HADA_BC7; s.effort = HADA_BEST; }
     if (i == 10) { s.name = "draft"; s.format = HADA_BC7; s.effort = HADA_DRAFT; }
     if (i == 8) { s.name = "dot"; s.format = HADA_BC1; s.w = 4; s.h = 4; }
@@ -30,8 +35,10 @@ fn make(s: *Sample, im: *HadaImage, m: *HadaMipmaps, out: *HadaBytes): i64 {
     hada_image_init(im);
     hada_mipmaps_init(m);
     hada_bytes_init(out);
-    var bad = picture(im, s.w, s.h, s.clear);
-    if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(im, HADA_COLOR, m); }
+    var bad = HADA_ERR_NONE;
+    if (s.kind == HADA_COLOR) { bad = picture(im, s.w, s.h, s.clear); }
+    else { bad = surface(im, s.w, s.h, s.kind, s.clear); }
+    if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(im, s.kind, m); }
     if (bad == HADA_ERR_NONE) {
         var o: HadaOptions;
         hada_options(&o, m, s.effort);
