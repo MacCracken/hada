@@ -1,0 +1,83 @@
+# stone.cyr — a wall of field stones in mortar: no two of one shape, each a little askew and of a color of its own, with
+# dirt in the corners and moss where little light comes.
+#
+# Build it:   cyrius build examples/stone.cyr build/stone
+# Use it:     build/stone params
+#             build/stone build out/ --set stones=7 --set moss=0.8
+
+include "src/lib.cyr"
+
+# What a texel needs to know.
+struct Stone { seed; stones; joint: f64; uneven: f64; moss: f64; }
+
+# Its parameters.
+fn declare(p: *HadaParams) {
+    hada_whole(p, "stones", 5, 2, 40, "how many stones lie side by side");
+    hada_number(p, "joint", 0.016, 0.0, 0.1, "how wide the joints are, as a part of the width");
+    hada_number(p, "uneven", 0.85, 0.0, 1.0, "from squares to stones of every shape");
+    hada_number(p, "moss", 0.3, 0.0, 1.0, "how much moss grows in the joints");
+    hada_number(p, "depth", 0.022, 0.0, 0.1, "how far the stones stand out, as a part of the width");
+    return 0;
+}
+
+# Which stone lies at the place of `t`, with edges that are not quite straight.
+fn stone_at(t: *HadaTexel, s: *Stone, c: *HadaCell) {
+    var du: f64 = 0.012 * hada_layers(t.u, t.v, 9, 9, 3, s.seed + 10);
+    var dv: f64 = 0.012 * hada_layers(t.u, t.v, 9, 9, 3, s.seed + 20);
+    return hada_cells(t.u + du, t.v + dv, s.stones, s.stones + s.stones / 3, s.uneven, s.seed, c);
+}
+
+# How high it is.
+fn shape(t: *HadaTexel, s: *Stone) {
+    var c: HadaCell;
+    stone_at(t, s, &c);
+    var rough: f64 = hada_layers(t.u, t.v, 24, 24, 5, s.seed + 30);
+    var round: f64 = hada_smooth((c.edge - 0.5 * s.joint) * f64_from(s.stones) / 0.16);
+    # Each stone leans to another side, and stands out by another height.
+    var lean: f64 = c.x * (hada_random(c.number, s.seed + 1) - 0.5) + c.y * (hada_random(c.number, s.seed + 2) - 0.5);
+    var top: f64 = 0.72 + 0.2 * hada_random(c.number, s.seed + 3) + 0.8 * lean * f64_from(s.stones) + 0.1 * rough;
+    var mortar: f64 = 0.16 + 0.1 * hada_layers(t.u, t.v, 60, 60, 3, s.seed + 40);
+    t.height = mortar + round * (top - mortar);
+    return 0;
+}
+
+# What it looks like.
+fn texel(t: *HadaTexel, s: *Stone) {
+    var c: HadaCell;
+    stone_at(t, s, &c);
+    var stone: f64 = hada_smooth((c.edge - 0.5 * s.joint) * f64_from(s.stones) / 0.06);
+    var cloud: f64 = hada_layers(t.u, t.v, 6, 6, 5, s.seed + 50);
+    var fine: f64 = hada_layers(t.u, t.v, 50, 50, 4, s.seed + 60);
+
+    hada_paint(t, 0x9A9284);                         # the stone: from warm to cold grey, some of it ochre
+    hada_blend(t, 0x6E7276, hada_random(c.number, s.seed + 4));
+    hada_blend(t, 0x9C7B52, 0.7 * hada_smooth((hada_random(c.number, s.seed + 5) - 0.6) / 0.4));
+    hada_shade(t, 0.75 + 0.5 * hada_random(c.number, s.seed + 6));
+    hada_blend(t, 0xB4ADA0, 1.0 - stone);            # the mortar
+    hada_shade(t, 1.0 + 0.35 * cloud + 0.45 * fine);
+    hada_blend(t, 0x3A332A, 1.6 * -t.bend + 0.25 * cloud);       # dirt in the corners
+    hada_blend(t, 0xC9C2B2, 0.7 * t.bend);           # and edges that rain and hands have kept clean
+    var moss: f64 = hada_smooth((1.2 * s.moss - 0.5 + 1.4 * (1.0 - t.open) - 0.7 * stone + 1.3 * cloud) / 0.4);
+    hada_blend(t, 0x55632A, 0.85 * moss);
+    hada_shade(t, 1.0 + 0.3 * moss * fine);
+
+    t.roughness = 0.88 + 0.1 * fine + 0.08 * moss - 0.12 * stone;
+    t.occlusion = t.open;
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var s: Stone;
+    s.seed = m.seed * 1000;
+    s.stones = hada_param_whole(p, "stones");
+    s.joint = hada_param(p, "joint");
+    s.uneven = hada_param(p, "uneven");
+    s.moss = hada_param(p, "moss");
+    m.depth = hada_param(p, "depth");
+    hada_shape(m, &shape, &s);
+    return hada_fill(m, &texel, &s);
+}
+
+var r = hada_main("stone", &declare, &build);
+sys_exit_group(r);

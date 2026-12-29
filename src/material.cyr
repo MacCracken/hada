@@ -3,16 +3,26 @@
 #
 # A function describes one texel. It gets the place and says what is there. The bumps come from the heights that it
 # gives, which are never rounded to bytes on the way.
+#
+# A texel doesn't know its neighbours. What needs them, such as light that doesn't reach into a corner, paint that is
+# worn off at an edge, or dirt that gathers in a joint, takes a second function: one that gives only the heights, and
+# goes through all of them first (ADR 0019).
 
 # One texel. The place is (u, v), from 0 to 1 across and down. The color is light, not bytes, each from 0 to 1.
 # `height` counts as in a height map: 1 lies the material's depth above 0. The rest is from 0 to 1.
+#
+# When the heights were made first, `height` is set already. `open` says how much of the light of an even sky reaches
+# the place, from 0 to 1, and `bend` how it lies among its surroundings: from -1 deep in a corner over 0 on a plane,
+# even a slanted one, to 1 on a sharp edge. Otherwise they are 1 and 0.
 struct HadaTexel { u: f64; v: f64; red: f64; green: f64; blue: f64; height: f64; occlusion: f64; roughness: f64;
-    metalness: f64; }
+    metalness: f64; open: f64; bend: f64; }
 
 # The maps, `side` texels wide and high. `depth` is how far a height of 1 lies above 0, as a part of the width (ADR
-# 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers. `error` is the first
-# thing that went wrong.
-struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; }
+# 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers, and so are those at
+# `shape`, which were made first, or 0. `reach` is how far a texel looks around in them, as a part of the width. `error`
+# is the first thing that went wrong.
+struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; shape;
+    reach: f64; }
 
 # The images in a material.
 fn hada_material_color(m: *HadaMaterial): *HadaImage { var p = m; return p + offsetof(HadaMaterial, color); }
@@ -26,16 +36,30 @@ fn hada_material_init(m: *HadaMaterial, side): i64 {
     m.side = side;
     m.seed = 1;
     m.processes = 1;
+    m.reach = 0.03;
     return 0;
 }
 
-# Frees what `m` holds and leaves it without anything on it.
-fn hada_material_drop(m: *HadaMaterial): i64 {
+# Frees the maps of `m`.
+fn _hada_maps_drop(m: *HadaMaterial): i64 {
     hada_image_drop(hada_material_color(m));
     hada_image_drop(hada_material_orm(m));
     if (m.heights != 0) { fl_free(m.heights); }
     m.heights = 0;
     return 0;
+}
+
+# Frees the heights that were made first.
+fn _hada_shape_drop(m: *HadaMaterial): i64 {
+    if (m.shape != 0) { fl_free(m.shape); }
+    m.shape = 0;
+    return 0;
+}
+
+# Frees what `m` holds and leaves it without anything on it.
+fn hada_material_drop(m: *HadaMaterial): i64 {
+    _hada_shape_drop(m);
+    return _hada_maps_drop(m);
 }
 
 # Gives the texel the color `rgb`, written 0xRRGGBB as everywhere, in sRGB.
@@ -72,27 +96,125 @@ fn _hada_part_byte(x: f64): i64 {
 }
 
 # Computing a material as the work of several processes. In memory the colors come first, then the other numbers, then
-# the heights.
-struct HadaTexelWork { side; texel; it; }
+# the heights. `shape` are the heights that were made first, or 0, and `sights` the texels to look at in them, none of
+# which is more than `reach` rows or columns away.
+struct HadaTexelWork { side; texel; it; shape; sights; reach; }
+
+const _HADA_STEPS = 14;                              # how many places it looks at in each of 16 directions
+const _HADA_STEP = 1.3;                              # each so many times as far as the one before
+
+# A texel to look at from every other: it lies `x` across and `y` down from there, and so `at` places on when no edge
+# lies between. A height of 1 more than here is a slope of `steep` up to it.
+struct HadaSight { x; y; at; steep: f64; }
+
+# The one at `p`.
+fn _hada_sight_at(p): *HadaSight { return p; }
+
+# Writes the texels that one looks at to `sights`, which has room for them all: direction by direction, and in each from
+# `reach` texels away inwards, but none nearer than the next texel. They are the same for every texel. In a texture of
+# `side` texels a height of 1 is `scale` texels high.
+fn _hada_sights(sights, side, scale: f64, reach: f64): i64 {
+    for (var k = 0; k < 8; k = k + 1) {
+        var far: f64 = reach;
+        for (var i = 0; i < _HADA_STEPS; i = i + 1) {
+            if (far < 1.0) { far = 1.0; }
+            var x = f64_to(f64_floor(far * _hada_ways[2 * k] + 0.5));
+            var y = f64_to(f64_floor(far * _hada_ways[2 * k + 1] + 0.5));
+            for (var back = 0; back < 2; back = back + 1) {      # and the same in the opposite direction
+                var s: *HadaSight = _hada_sight_at(sights + ((k + 8 * back) * _HADA_STEPS + i) * sizeof(HadaSight));
+                s.x = x;
+                s.y = y;
+                s.at = y * side + x;
+                s.steep = scale / f64_sqrt(f64_from(x * x + y * y));
+                x = -x;
+                y = -y;
+            }
+            far = far / _HADA_STEP;
+        }
+    }
+    return 0;
+}
+
+# Looks around from texel (x, y) in the heights that were made first, and tells `t` what it sees.
+#
+# In each direction the steepest way up to what is higher is where the sky begins (Max 1988). Of the light of an even
+# sky that would fall on a level place from there, 1 - sin² of that angle is left: 1 / (1 + s * s) for a slope of s.
+# How the place bends is the average of the slopes down from it in all directions: on a plane two that are opposite
+# cancel each other out. The same distances are looked at whatever the size of the texture is.
+fn _hada_look_around(w: *HadaTexelWork, x, y, t: *HadaTexel): i64 {
+    var side = w.side;
+    var reach = w.reach;
+    var first: *f64 = _hada_numbers(w.shape);
+    var i = y * side + x;
+    var here: f64 = first[i];
+    var inside = x >= reach && y >= reach && x + reach < side && y + reach < side;
+    var open: f64 = 0.0;
+    var up: f64 = 0.0;
+    var p = w.sights;
+    for (var k = 0; k < 16; k = k + 1) {
+        var most: f64 = 0.0;
+        for (var n = 0; n < _HADA_STEPS; n = n + 1) {
+            var s: *HadaSight = _hada_sight_at(p);
+            p = p + sizeof(HadaSight);
+            var j = i + s.at;
+            if (inside == 0) { j = _hada_around(y + s.y, side) * side + _hada_around(x + s.x, side); }
+            var rise: f64 = (first[j] - here) * s.steep;
+            if (rise > most) { most = rise; }
+            up = up + rise;
+        }
+        open = open + 1.0 / (1.0 + most * most);
+    }
+    up = up / f64_from(16 * _HADA_STEPS);
+    t.open = open / 16.0;
+    t.bend = -up / f64_sqrt(1.0 + up * up);
+    return 0;
+}
+
+# Puts `t` at texel (x, y) of a texture of `side` texels, with nothing on it.
+fn _hada_texel_begin(t: *HadaTexel, x, y, side): i64 {
+    t.u = (f64_from(x) + 0.5) / f64_from(side);
+    t.v = (f64_from(y) + 0.5) / f64_from(side);
+    t.red = 0.5;
+    t.green = 0.5;
+    t.blue = 0.5;
+    t.height = 0.0;
+    t.occlusion = 1.0;
+    t.roughness = 1.0;
+    t.metalness = 0.0;
+    t.open = 1.0;
+    t.bend = 0.0;
+    return 0;
+}
+
+# Computes only the heights of every `of`-th row, beginning with number `mine`.
+fn _hada_shape_work(w: *HadaTexelWork, memory, mine, of): i64 {
+    var heights: *f64 = _hada_numbers(memory);
+    var t: HadaTexel;
+    for (var y = mine; y < w.side; y = y + of) {
+        for (var x = 0; x < w.side; x = x + 1) {
+            _hada_texel_begin(&t, x, y, w.side);
+            fncall2(w.texel, &t, w.it);
+            heights[y * w.side + x] = t.height;
+        }
+    }
+    return HADA_ERR_NONE;
+}
 
 # Computes every `of`-th row, beginning with number `mine`.
 fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
     var n = w.side * w.side;
     var heights: *f64 = _hada_numbers(memory + 8 * n);
+    var first: *f64 = _hada_numbers(w.shape);
     var t: HadaTexel;
     for (var y = mine; y < w.side; y = y + of) {
         for (var x = 0; x < w.side; x = x + 1) {
-            t.u = (f64_from(x) + 0.5) / f64_from(w.side);
-            t.v = (f64_from(y) + 0.5) / f64_from(w.side);
-            t.red = 0.5;
-            t.green = 0.5;
-            t.blue = 0.5;
-            t.height = 0.0;
-            t.occlusion = 1.0;
-            t.roughness = 1.0;
-            t.metalness = 0.0;
-            fncall2(w.texel, &t, w.it);
             var i = y * w.side + x;
+            _hada_texel_begin(&t, x, y, w.side);
+            if (first != 0) {
+                t.height = first[i];
+                _hada_look_around(w, x, y, &t);
+            }
+            fncall2(w.texel, &t, w.it);
             store32(memory + 4 * i,
               _hada_to_byte(t.red) | (_hada_to_byte(t.green) << 8) | (_hada_to_byte(t.blue) << 16) | 0xFF000000);
             store32(memory + 4 * (n + i), _hada_part_byte(t.occlusion) | (_hada_part_byte(t.roughness) << 8)
@@ -103,16 +225,54 @@ fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
     return HADA_ERR_NONE;
 }
 
-# Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
-# there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
-# in several processes, so the function must not remember anything from one to the next. An error code.
-fn hada_fill(m: *HadaMaterial, texel, it): i64 {
+# Whether the size and the numbers of `m` can be, as its error.
+fn _hada_material_check(m: *HadaMaterial): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
-    hada_material_drop(m);
     if (m.side > _HADA_SIDE) { m.error = HADA_ERR_TOO_BIG; }
     if (m.side < 1) { m.error = HADA_ERR_SIZE; }
     if (m.depth != 0.0 && hada_depth_ok(m.depth) == 0) { m.error = HADA_ERR_DEPTH; }
+    if (!(m.reach > 0.0 && m.reach <= 0.5)) { m.error = HADA_ERR_REACH; }
+    return m.error;
+}
+
+# The work on `m` for its texels: its function, what that gets, and what it has to know of the material.
+fn _hada_material_work(m: *HadaMaterial, texel, it, w: *HadaTexelWork): i64 {
+    w.side = m.side;
+    w.texel = texel;
+    w.it = it;
+    w.shape = m.shape;
+    w.sights = 0;
+    w.reach = 1 + f64_to(m.reach * f64_from(m.side));
+    return 0;
+}
+
+# Computes the heights of `m` before anything else: shape(t, it) is called for each texel and gives its `height`, and
+# nothing else of it counts. hada_fill then knows for every texel how it lies among the others, as far as m.reach. Set
+# that and m.depth before. An error code.
+fn hada_shape(m: *HadaMaterial, shape, it): i64 {
+    if (_hada_material_check(m) != HADA_ERR_NONE) { return m.error; }
+    _hada_shape_drop(m);
+    var size = 8 * m.side * m.side;
+    var all = fl_alloc(size);
+    if (all == 0) {
+        m.error = HADA_ERR_MEMORY;
+        return m.error;
+    }
+    var w: HadaTexelWork;
+    _hada_material_work(m, shape, it, &w);
+    m.error = _hada_together(&_hada_shape_work, &w, m.processes, all, 0, size);
+    if (m.error == HADA_ERR_NONE) { m.shape = all; } else { fl_free(all); }
+    return m.error;
+}
+
+# Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
+# there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
+# in several processes, so the function must not remember anything from one to the next. Heights that hada_shape has
+# made are used once. An error code.
+fn hada_fill(m: *HadaMaterial, texel, it): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
+    _hada_maps_drop(m);
+    if (_hada_material_check(m) != HADA_ERR_NONE) { return m.error; }
     _hada_light_tables();
     var n = m.side * m.side;
     var all = fl_alloc(16 * n);
@@ -127,19 +287,24 @@ fn hada_fill(m: *HadaMaterial, texel, it): i64 {
     }
     if (bad == HADA_ERR_NONE) {
         var w: HadaTexelWork;
-        w.side = m.side;
-        w.texel = texel;
-        w.it = it;
-        bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n);
+        _hada_material_work(m, texel, it, &w);
+        if (m.shape != 0) {
+            w.sights = fl_alloc(16 * _HADA_STEPS * sizeof(HadaSight));
+            if (w.sights == 0) { bad = HADA_ERR_MEMORY; }
+            else { _hada_sights(w.sights, m.side, m.depth * f64_from(m.side), m.reach * f64_from(m.side)); }
+        }
+        if (bad == HADA_ERR_NONE) { bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n); }
+        if (w.sights != 0) { fl_free(w.sights); }
     }
     if (bad == HADA_ERR_NONE) {
         memcpy(color.pixels, all, 4 * n);
         memcpy(orm.pixels, all + 4 * n, 4 * n);
         memcpy(m.heights, all + 8 * n, 8 * n);
     } else {
-        hada_material_drop(m);
+        _hada_maps_drop(m);
         m.error = bad;
     }
+    _hada_shape_drop(m);
     if (all != 0) { fl_free(all); }
     return bad;
 }

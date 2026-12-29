@@ -90,12 +90,15 @@ fn _hada_hex(p, out): i64 {
 }
 
 # 1 when `file` is a path that stays in the folder it is seen from: names with one / between them, and none of them "."
-# or "..".
+# or "..". Windows takes \ for a / as well, and a : for the end of a drive's name: there neither may be in it.
 fn _hada_stays(file: cstring): i64 {
     var begin = 0;
     var i = 0;
     while (1 == 1) {
         var c = load8(file + i);
+        #ifdef CYRIUS_TARGET_WIN
+        if (c == 92 || c == 58) { return 0; }
+        #endif
         if (c == 47 || c == 0) {
             var n = i - begin;
             if (n == 0) { return 0; }

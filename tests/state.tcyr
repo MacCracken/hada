@@ -400,6 +400,14 @@ fn strange() {
     }
     assert_eq(wrong, 0, "a path that leads out of the folder makes it none: --prune would follow it");
     assert(_hada_stays("a/...") == 1 && _hada_stays(".a/..b/c.") == 1, "...while names may have points");
+    var other = _hada_stays("..\\a") + _hada_stays("a\\..\\..\\b") + _hada_stays("\\a") + _hada_stays("C:a")
+    + _hada_stays("a:b");
+    #ifdef CYRIUS_TARGET_WIN
+    assert_eq(other, 0, "Windows has another sign between folders, and drives");
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    assert_eq(other, 5, "elsewhere these are signs like any other");
+    #endif
     memcpy(&text, bytes.data, head + 130);
     memcpy(&text + head + 130, "b\n", 2);
     memcpy(&text + head + 132, bytes.data + head, 130);

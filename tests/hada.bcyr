@@ -45,10 +45,42 @@ fn cut() {
     return hada_image_drop(&im);
 }
 
+# The heights of a texture of 1024 by 1024 texels, one layer of noise.
+fn hill(t: *HadaTexel, none) {
+    t.height = hada_noise(t.u, t.v, 9, 9, 1);
+    return 0;
+}
+
+# A texel that says nothing.
+fn silent(t: *HadaTexel, none) { return 0; }
+
+# Looking around from every texel in those heights, which a texture can do without.
+fn around() {
+    var m: HadaMaterial;
+    hada_material_init(&m, 1024);
+    m.depth = 0.02;
+    var plain = bench_new("fill_1024");
+    var looks = bench_new("fill_1024_around");
+    for (var i = 0; i < 3; i = i + 1) {
+        bench_start(plain);
+        hada_fill(&m, &silent, 0);
+        bench_stop(plain);
+        hada_shape(&m, &hill, 0);
+        bench_start(looks);
+        hada_fill(&m, &silent, 0);
+        bench_stop(looks);
+    }
+    bench_report(plain);
+    bench_report(looks);
+    return hada_material_drop(&m);
+}
+
 # One pattern at each of 256 by 256 places.
 fn pattern(name: cstring, k) {
     var sum: f64 = 0.0;
     var wall: HadaBrick;
+    var cell: HadaCell;
+    var thread: HadaThread;
     var b = bench_new(name);
     for (var round = 0; round < 10; round = round + 1) {
         bench_start(b);
@@ -60,6 +92,10 @@ fn pattern(name: cstring, k) {
             if (k == 2) { sum = sum + hada_grain(u, v, 90, 7, 1); }
             if (k == 3) { sum = sum + hada_rings(u, v, 9, 1.0, 1, 0); }
             if (k == 4) { hada_bricks(u, v, 3, 8, 0.02, &wall); }
+            if (k == 5) { hada_cells(u, v, 8, 8, 0.9, 1, &cell); }
+            if (k == 6) { hada_weave(u, v, 8, 8, 2, 1, &thread); }
+            if (k == 7) { sum = sum + hada_scratches(u, v, 12, 0.2, 0.01, 1); }
+            if (k == 8) { hada_planks(u, v, 5, 2, 0.01, 1, &wall); }
         }
         bench_stop(b);
     }
@@ -75,10 +111,15 @@ fn main(): i64 {
     pattern("grain_256", 2);
     pattern("rings_256", 3);
     pattern("bricks_256", 4);
+    pattern("cells_256", 5);
+    pattern("weave_256", 6);
+    pattern("scratches_256", 7);
+    pattern("planks_256", 8);
     chain("mipmaps_256", HADA_COLOR, 256, 256, 255, 50);
     chain("mipmaps_1024", HADA_COLOR, 1024, 1024, 255, 5);
     chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);
     cut();
+    around();
     chain("mipmaps_1023", HADA_COLOR, 1023, 1023, 255, 5);
     chain("mipmaps_1024_normal", HADA_NORMAL, 1024, 1024, 255, 5);
     chain("mipmaps_1024_orm", HADA_ORM, 1024, 1024, 255, 5);

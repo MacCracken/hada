@@ -14,5 +14,7 @@ The methods that hada's code will follow. A function names its source in its com
 | Soft noise | Perlin (2002), *Improving Noise*, SIGGRAPH 02 | 3.1 |
 | Chance that repeats | Steele, Lea, Flood (2014), *Fast Splittable Pseudorandom Number Generators*, OOPSLA 14 | 3.1 |
 | Telling whether a file has changed | NIST, *FIPS 180-4, Secure Hash Standard* (SHA-256, by sigil) | 4.2 |
+| Cells | Worley (1996), *A Cellular Texture Basis Function*, SIGGRAPH 96 | 6.1 |
+| How much of the sky is open | Max (1988), *Horizon Mapping: Shadows for Bump-Mapped Surfaces*, The Visual Computer 4 | 6.2 |
 | Placing images in an atlas | Jylänki (2010), *A Thousand Ways to Pack the Bin* | 4.3 |
 | Maps as glTF has them | Khronos Group, *glTF 2.0 Specification* | 2.1 |

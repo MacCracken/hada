@@ -46,6 +46,26 @@ fn patterns() {
         memcpy(out + size, &t, 40);
         size = size + 40;
     }
+    for (var i = 0; i < 48 * 48; i = i + 1) {
+        var u: f64 = f64_from(i % 48) / 47.0 - 0.2;
+        var v: f64 = f64_from(i / 48) / 45.0 + 0.1;
+        var t: f64[7];
+        var c: HadaCell;
+        var w: HadaThread;
+        hada_cells(u, v, 7, 5, 0.8, 1, &c);
+        t[0] = c.edge + f64_from(c.number);
+        t[1] = c.far;
+        hada_weave(u, v, 3, 4, 2, 2, &w);
+        t[2] = w.height + f64_from(w.number);
+        t[3] = w.along;
+        t[4] = hada_scratches(u, v, 9, 0.3, 0.02, 1);
+        hada_planks(u, v, 5, 3, 0.01, 1, &b);
+        t[5] = b.edge + b.y;
+        hada_tiles(u, v, 4, 6, 0.01, &b);
+        t[6] = b.edge + b.x;
+        memcpy(out + size, &t, 56);
+        size = size + 56;
+    }
     return 0;
 }
 

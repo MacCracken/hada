@@ -1,0 +1,98 @@
+# steel.cyr — painted plates of steel, riveted: the paint is worn off at the edges and scratched, bare metal shines
+# there, and rust begins in the corners.
+#
+# Build it:   cyrius build examples/steel.cyr build/steel
+# Use it:     build/steel params
+#             build/steel build out/ --set worn=0.9 --set rust=0.6
+
+include "src/lib.cyr"
+
+# What a texel needs to know. A plate is `wide` wide, as a part of the texture.
+struct Steel { seed; plates; wide: f64; paint; worn: f64; scratched: f64; rust: f64; }
+
+# Its parameters.
+fn declare(p: *HadaParams) {
+    hada_whole(p, "plates", 2, 1, 12, "how many plates lie side by side");
+    hada_whole(p, "paint", 5207638, 0, 16777215, "the color of the paint: 65536 * red + 256 * green + blue");
+    hada_number(p, "worn", 0.5, 0.0, 1.0, "how much of the paint is worn off at the edges");
+    hada_number(p, "scratched", 0.5, 0.0, 1.0, "how much of it is scratched");
+    hada_number(p, "rust", 0.35, 0.0, 1.0, "how much rust there is");
+    hada_number(p, "depth", 0.012, 0.0, 0.1, "how far the plates and rivets stand out, as a part of the width");
+    return 0;
+}
+
+# How far the place is up a rivet: 0 beside it, 1 on top. Four sit on each plate, near its corners.
+fn rivet(b: *HadaBrick): f64 {
+    var x: f64 = b.x;
+    var y: f64 = b.y;
+    if (x > 0.5) { x = 1.0 - x; }
+    if (y > 0.5) { y = 1.0 - y; }
+    x = (x - 0.12) / 0.045;
+    y = (y - 0.12) / 0.045;
+    var far: f64 = x * x + y * y;
+    if (far >= 1.0) { return 0.0; }
+    return f64_sqrt(1.0 - far);
+}
+
+# How high it is.
+fn shape(t: *HadaTexel, s: *Steel) {
+    var b: HadaBrick;
+    hada_tiles(t.u, t.v, s.plates, s.plates, 0.012 * s.wide, &b);
+    var plate: f64 = hada_smooth(b.edge / (0.02 * s.wide));
+    var dents: f64 = hada_layers(t.u, t.v, 3 * s.plates, 3 * s.plates, 2, s.seed + 10);
+    t.height = 0.6 * plate + 0.05 * dents + 0.35 * rivet(&b);
+    return 0;
+}
+
+# What it looks like.
+fn texel(t: *HadaTexel, s: *Steel) {
+    var b: HadaBrick;
+    hada_tiles(t.u, t.v, s.plates, s.plates, 0.012 * s.wide, &b);
+    var cloud: f64 = hada_layers(t.u, t.v, 7, 7, 5, s.seed + 20);
+    var fine: f64 = hada_layers(t.u, t.v, 40, 40, 4, s.seed + 30);
+    var brushed: f64 = hada_layers(t.u, t.v, 12, 240, 2, s.seed + 40);
+    var scratch: f64 = hada_scratches(t.u, t.v, 9, 0.28, 0.0035, s.seed + 50);
+    var light: f64 = hada_scratches(t.u, t.v, 16, 0.12, 0.0025, s.seed + 60);
+    if (light > scratch) { scratch = light; }
+
+    # Bare metal: at the edges, more where the paint is thin by chance, and in deep scratches.
+    var bare: f64 = hada_smooth((4.5 * t.bend + 0.6 * fine + 0.5 * cloud + 0.9 * s.worn - 0.85) / 0.14);
+    var cut: f64 = hada_smooth((scratch - 1.0 + s.scratched) / 0.15);
+    if (cut > bare) { bare = cut; }
+    # Rust: where water stays, and here and there beside what is bare.
+    var rust: f64 = hada_smooth((2.5 * -t.bend + 0.8 * cloud + 0.55 * fine + 0.9 * s.rust - 0.66) / 0.3);
+
+    hada_paint(t, s.paint);
+    hada_shade(t, 0.9 + 0.12 * hada_random(b.number, s.seed) + 0.25 * cloud + 0.1 * fine);
+    hada_blend(t, 0x2B2A28, 0.5 * (1.0 - t.open) + 0.8 * -t.bend);
+    hada_blend(t, 0xB8BABC, bare);
+    hada_shade(t, 1.0 + 0.18 * bare * brushed);
+    hada_blend(t, 0x4A2A1C, 0.94 * rust);
+    hada_blend(t, 0x86502C, 0.75 * rust * hada_smooth(0.45 + 1.8 * fine));
+
+    t.height = t.height - 0.05 * cut + 0.03 * rust * fine - 0.015 * bare;
+    t.metalness = bare * (1.0 - rust);
+    t.roughness = 0.42 + 0.1 * fine - 0.1 * bare + 0.08 * bare * brushed;
+    t.roughness = t.roughness + rust * (0.92 - t.roughness);
+    t.occlusion = t.open;
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var s: Steel;
+    s.seed = m.seed * 1000;
+    s.plates = hada_param_whole(p, "plates");
+    s.wide = 1.0 / f64_from(s.plates);
+    s.paint = hada_param_whole(p, "paint");
+    s.worn = hada_param(p, "worn");
+    s.scratched = hada_param(p, "scratched");
+    s.rust = hada_param(p, "rust");
+    m.depth = hada_param(p, "depth");
+    m.reach = 0.02;
+    hada_shape(m, &shape, &s);
+    return hada_fill(m, &texel, &s);
+}
+
+var r = hada_main("steel", &declare, &build);
+sys_exit_group(r);

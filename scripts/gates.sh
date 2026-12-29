@@ -70,13 +70,13 @@ wine_ready() { # wine_ready <part>
 }
 part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
-# Writes the mipmaps of tests/chain.cyr, the files of tests/files.cyr and a small oak on one target, and prints their
+# Writes the mipmaps of tests/chain.cyr, the files of tests/files.cyr and small textures on one target, and prints their
 # digests:
 # digests <name> <how to run> [flags...]
 digests() {
     local name=$1 how=$2 what exe f
     shift 2
-    for what in tests/chain tests/files examples/oak; do
+    for what in tests/chain tests/files examples/oak examples/stone examples/steel examples/cloth; do
         exe="$OUT/${what#*/}-$name"
         [ "$how" != wine ] || exe="$exe.exe"
         cyrius build "$@" "$what.cyr" "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
@@ -90,10 +90,12 @@ digests() {
         # shellcheck disable=SC2086 # nothing, or a command
         $how "./$exe" >&2 || return 1
     done
-    exe="$OUT/oak-$name"
-    [ "$how" != wine ] || exe="$exe.exe"
-    # shellcheck disable=SC2086 # nothing, or a command
-    $how "./$exe" build "$OUT/files" --set size=64 --set rings=4 > /dev/null || return 1
+    for what in "oak --set rings=4" stone steel cloth; do
+        exe="$OUT/${what%% *}-$name"
+        [ "$how" != wine ] || exe="$exe.exe"
+        # shellcheck disable=SC2086 # nothing, or a command, and perhaps options
+        $how "./$exe" build "$OUT/files" --set size=64 ${what#"${what%% *}"} > /dev/null || return 1
+    done
     (cd "$OUT" && sha256sum chain.bin files/*)
 }
 part_bytes() { # one target after the other: they write the same files
@@ -392,7 +394,27 @@ art/a-height.png: seam-sides|art/b.gif: odd-sides|art/c.png: rules|art/c.png: un
     cyrius build examples/oak.cyr "$OUT/oak" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building oak"; }
     "$OUT/oak" build "$d/new/oak" --png --set size=512 > /dev/null || bad "oak, into a folder that isn't there yet"
     cmp "$d/new/oak/oak-color.png" docs/images/oak.png || bad "docs/images/oak.png is not what examples/oak.cyr makes"
-    echo "the examples draw the pictures in docs/images"
+    for i in stone steel cloth; do
+        (cyrius build examples/$i.cyr "$OUT/$i" > "$OUT/$i.log" 2>&1 && "$OUT/$i" build "$d/new" --png --set size=512 > /dev/null \
+            && "$OUT/$i" check --set size=256 > "$d/$i.told") &
+    done
+    wait
+    for i in stone steel cloth; do
+        cmp "$d/new/$i-color.png" docs/images/$i.png || bad "docs/images/$i.png is not what examples/$i.cyr makes"
+        [ "$(cat "$d/$i.told")" = "$i: 0 problems" ] || { cat "$d/$i.told"; bad "$i has a seam"; }
+    done
+    # At the ends of their parameters as well, and the same from one process as from several.
+    for i in "stone --set stones=2 --set joint=0.1 --set depth=0.1" "stone --set stones=30 --set uneven=0 --set joint=0" \
+        "steel --set plates=1 --set rust=1 --set worn=1 --set scratched=1" "steel --set plates=12 --set depth=0" \
+        "cloth --set ribs=1 --set over=1" "cloth --set ribs=60 --set over=8 --set under=8"; do
+        # shellcheck disable=SC2086 # the options are words
+        set -- $i
+        "$OUT/$1" check --set size=128 "${@:2}" | grep -q ": 0 problems" || bad "a seam: $i"
+    done
+    "$OUT/steel" build "$d/one" --set size=64 --jobs 1 > /dev/null && "$OUT/steel" build "$d/many" --set size=64 --jobs 7 > /dev/null
+    for i in color normal orm; do cmp "$d/one/steel-$i.ktx2" "$d/many/steel-$i.ktx2" || bad "steel is another one with seven processes"; done
+    rm -r "$d/one" "$d/many"
+    echo "the examples draw the pictures in docs/images, and none has a seam"
     # The oak of katachi's stool, as its examples/textures/README.md makes it.
     "$OUT/oak" build "$d/stool" --png --set size=512 --set rings=22 > /dev/null || bad "the stool's oak"
     (cd "$d/stool" && sha256sum --check --quiet -) < tests/golden/stool.sha256 || bad "katachi's stool would get another oak"
@@ -472,9 +494,20 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
         [ $? -eq 2 ] || bad "a wrong command line of a texture: $i"
     done
     # The wall in the guide, as it stands there.
-    sed -n '/^```cyrius$/,/^```$/p' docs/guides/writing-a-texture.md | sed '/^```/d' > "$OUT/wall.cyr"
-    cyrius build "$OUT/wall.cyr" "$OUT/wall" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the wall of the guide"; }
-    "$OUT/wall" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the wall of the guide"; }
+    # Then with its second function for the heights, and the lines that call it.
+    python3 - docs/guides/writing-a-texture.md "$OUT/wall.cyr" "$OUT/worn.cyr" <<'PY' || bad "the code in the guide"
+import re, sys
+whole, worn, calls = re.findall(r"^```cyrius\n(.*?)^```$", open(sys.argv[1]).read(), re.S | re.M)
+open(sys.argv[2], "w").write(whole)
+start, end = whole.index("fn texel("), whole.index("fn build(")
+other = whole[:start] + worn + "\n" + whole[end:]
+at = other.index("    m.depth = 0.01;")
+open(sys.argv[3], "w").write(other[:at] + calls + other[other.index("}", at):])
+PY
+    for i in wall worn; do
+        cyrius build "$OUT/$i.cyr" "$OUT/$i" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the $i.cyr of the guide"; }
+        "$OUT/$i" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the $i.cyr of the guide"; }
+    done
     echo "textures are made, checked and refused, the guide's works, and the stool's oak is the same"
     if ! have wine; then skip wine; return; fi
     wine_ready command
@@ -501,7 +534,20 @@ assert p[2]["help"].startswith("1 has a \"seam\", 2 reads"), p' || bad "params a
     rm -r "$d/packs/made"
     (cd "$d/packs" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "2 files made" || bad "packs on Windows"
     cmp "$d/steel.ktx2" "$d/packs/made/walls/steel-orm.ktx2" || bad "a pack has other bytes on Windows"
-    echo "the same bytes from hada.exe"
+    # Windows knows \ between folders as well. No name in rules or in a state may lead out of the folder by it.
+    mkdir -p "$d/out/game/art" "$d/out/game/made"
+    cp tests/images/ramp.png "$d/out/game/art/a.png"
+    echo precious > "$d/out/mine.txt"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[atlas]]' "file = '..\\..\\outside'" 'match = "*"' 'kind = "color"' > "$d/out/game/hada.toml"
+    (cd "$d/out/game" && wine ../../../hada.exe build 2>&1) | grep -q "atlas 1: file: it has to be a name that stays" \
+        || bad "a name that leads out of the folder on Windows"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/out/game/hada.toml"
+    i=$(sha256sum < "$d/out/mine.txt" | cut -c1-64)
+    printf 'hada.state 1\n%s %s ..\\..\\mine.txt\n' "$i" "$i" > "$d/out/game/made/hada.state"
+    (cd "$d/out/game" && wine ../../../hada.exe build --prune) > /dev/null 2>&1
+    [ -e "$d/out/mine.txt" ] && [ "$(find "$d/out" -name 'outside*' | wc -l)" -eq 0 ] && [ -e "$d/out/game/made/a.ktx2" ] \
+        || bad "--prune follows a state out of the folder on Windows"
+    echo "the same bytes from hada.exe, and no name leads it out of its folder"
 }
 
 # The same files on a graphics card, and once broken on purpose: it has to notice the twelve that are large enough.

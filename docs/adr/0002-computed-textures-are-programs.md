@@ -21,7 +21,8 @@ for seams.
 - **Positive** — One way of working for shapes and surfaces. Text can be compared, reviewed and changed by one number.
 - **Negative** — No preview while turning a number, until the frontend has one.
 - **Positive** — Texels don't know each other, so several processes share the work and the bytes stay the same.
-- **Negative** — A texel can't look at its neighbours. What needs them, such as blur or worn edges, has to come from a pattern.
+- **Negative** — A texel can't look at its neighbours. What needs them, such as blur or worn edges, has to come from a pattern. Since 0.4.0 it can know how it lies
+  among them ([ADR 0019](0019-heights-first.md)).
 - **Neutral** — A graph of nodes can come later as a second way in, and write such a program.
 
 ## Alternatives considered

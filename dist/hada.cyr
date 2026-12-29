@@ -51,6 +51,7 @@ enum HadaErrorCode {
     HADA_ERR_PROGRAM = 31;           # rules that name a program, and nobody has allowed to start it
     HADA_ERR_RAN = 32;               # a program that can't be started, or that failed
     HADA_ERR_MAPS = 33;              # a program that didn't make its three files
+    HADA_ERR_REACH = 34;             # a texel that would look around not at all, or farther than half the texture
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -90,6 +91,7 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_PROGRAM) { return "the rules want to start this program: --programs allows it"; }
     if (code == HADA_ERR_RAN) { return "the program can't be started, or it failed"; }
     if (code == HADA_ERR_MAPS) { return "the program didn't make a color, a normal and an orm file as it should"; }
+    if (code == HADA_ERR_REACH) { return "how far a texel looks around has to be above 0, and at most 0.5"; }
     return "unknown error";
 }
 
@@ -1986,27 +1988,244 @@ fn hada_rings(u: f64, v: f64, rings, wander: f64, seed, ring): f64 {
 # is below 0.
 struct HadaBrick { number; x: f64; y: f64; edge: f64; }
 
-# Which brick of a wall lies at (u, v): `rows` rows of `across` bricks, every other row shifted by half a brick.
-# `joint` is the joint's width, as a part of the texture's width; the texture is square. With an odd number of rows the
-# first and the last are not shifted against each other.
-fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+# Where (u, v) lies on a wall of `rows` rows of `across` bricks, of which every other is moved by `shift` bricks.
+fn _hada_wall(u: f64, v: f64, across, rows, shift: f64, joint: f64, b: *HadaBrick): i64 {
     var y: f64 = v * f64_from(rows);
     var top: f64 = f64_floor(y);
     var row = _hada_around(f64_to(top), rows);
-    var x: f64 = u * f64_from(across) + 0.5 * f64_from(row & 1);
+    var x: f64 = u * f64_from(across) + shift * f64_from(row & 1);
     var left: f64 = f64_floor(x);
     b.number = row * across + _hada_around(f64_to(left), across);
     b.x = x - left;
     b.y = y - top;
-    var side: f64 = b.x;                             # to the nearer end of the brick, and to the nearer long side
-    if (side > 0.5) { side = 1.0 - side; }
-    var end: f64 = b.y;
-    if (end > 0.5) { end = 1.0 - end; }
-    side = side / f64_from(across);
-    end = end / f64_from(rows);
-    if (end < side) { side = end; }
-    b.edge = side - 0.5 * joint;
+    b.edge = _hada_inside_by(b.x, b.y, f64_from(across), f64_from(rows)) - 0.5 * joint;
     return 0;
+}
+
+# How far the place (x, y), from 0 to 1 over a rectangle, is from its nearest side, as a part of the texture's width,
+# when `across` of them fit beside each other and `down` below each other.
+fn _hada_inside_by(x: f64, y: f64, across: f64, down: f64): f64 {
+    if (x > 0.5) { x = 1.0 - x; }
+    if (y > 0.5) { y = 1.0 - y; }
+    x = x / across;
+    y = y / down;
+    if (y < x) { return y; }
+    return x;
+}
+
+# Which brick of a wall lies at (u, v): `rows` rows of `across` bricks, every other row shifted by half a brick.
+# `joint` is the joint's width, as a part of the texture's width; the texture is square. With an odd number of rows the
+# first and the last are not shifted against each other.
+fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+    return _hada_wall(u, v, across, rows, 0.5, joint, b);
+}
+
+# Which tile lies at (u, v): the same without a shift, so that the joints cross.
+fn hada_tiles(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+    return _hada_wall(u, v, across, rows, 0.0, joint, b);
+}
+
+# Which plank of a floor lies at (u, v). They run down the texture, `across` side by side and in each of these `down`
+# one behind the other, from half to one and a half times as long as they are on average.
+fn hada_planks(u: f64, v: f64, across, down, joint: f64, seed, b: *HadaBrick): i64 {
+    var x: f64 = u * f64_from(across);
+    var left: f64 = f64_floor(x);
+    var column = _hada_around(f64_to(left), across);
+    seed = _hada_mix(seed) + 3 * column;
+    var y: f64 = v * f64_from(down) + hada_random(0, seed);
+    var n = f64_to(f64_floor(y));
+    var from: f64 = _hada_cut(n, down, seed);
+    var to: f64 = from;
+    if (y < from) {
+        n = n - 1;
+        from = _hada_cut(n, down, seed);
+    } else { to = _hada_cut(n + 1, down, seed); }
+    b.number = column * down + _hada_around(n, down);
+    b.x = x - left;
+    b.y = (y - from) / (to - from);
+    b.edge = _hada_inside_by(b.x, b.y, f64_from(across), f64_from(down) / (to - from)) - 0.5 * joint;
+    return 0;
+}
+
+# Where plank `n` of a row begins, when they are 1 long on average.
+fn _hada_cut(n, down, seed): f64 { return f64_from(n) + 0.5 * hada_random(1 + _hada_around(n, down), seed); }
+
+# A place among cells, such as stones or the grains of leather. `number` is the cell's, from 0. Its middle lies `x` to
+# the left of the place and `y` above it, so `far` away. `edge` is how far the border to the next cell is. All of them
+# are parts of the texture's width.
+struct HadaCell { number; x: f64; y: f64; far: f64; edge: f64; }
+
+# The middle of the cell in column `i` and row `j` of a grid that is `w` by `h` wide, seen from (u, v): into `at`. How
+# far it lies from the middle of its field, by chance, is up to `uneven` / 2 of it.
+fn _hada_middle(i, j, w: f64, h: f64, uneven: f64, chance, u: f64, v: f64, at: *f64): i64 {
+    var x: f64 = f64_from(chance & 0xFFFFFFFF) / 4294967296.0;
+    var y: f64 = f64_from(chance >> 32) / 4294967296.0;
+    at[0] = (f64_from(i) + 0.5 + uneven * (x - 0.5)) * w - u;
+    at[1] = (f64_from(j) + 0.5 + uneven * (y - 0.5)) * h - v;
+    return 0;
+}
+
+# How near a middle in field `k` can be, counted from the one that the place is in, at `part` of its width `w`.
+fn _hada_away(k, part: f64, uneven: f64, w: f64): f64 {
+    var from: f64 = f64_from(k) + 0.5 - 0.5 * uneven - part;
+    if (from > 0.0) { return from * w; }
+    from = -from - uneven;
+    if (from > 0.0) { return from * w; }
+    return 0.0;
+}
+
+# 0, 1, -1, 2, -2 and so on for 0, 1, 2, 3, 4.
+fn _hada_outwards(n): i64 {
+    if ((n & 1) == 1) { return (n + 1) >> 1; }
+    return -(n >> 1);
+}
+
+# Which cell lies at (u, v). There are `across` by `down` of them, and each place belongs to the nearest middle (Worley
+# 1996). `uneven` says how far the middles stand from an even grid: 0 gives tiles, 1 the most different shapes. Cells
+# that are nearly as wide as high are the quickest.
+fn hada_cells(u: f64, v: f64, across, down, uneven: f64, seed, c: *HadaCell): i64 {
+    var w: f64 = 1.0 / f64_from(across);
+    var h: f64 = 1.0 / f64_from(down);
+    var left = f64_to(f64_floor(u * f64_from(across)));
+    var top = f64_to(f64_floor(v * f64_from(down)));
+    var part_x: f64 = u * f64_from(across) - f64_from(left);
+    var part_y: f64 = v * f64_from(down) - f64_from(top);
+    seed = _hada_mix(seed);
+    # No place is farther from its own field's middle than this, and so none from the nearest one.
+    var reach: f64 = 1.001 * (0.5 + 0.5 * uneven) * f64_sqrt(w * w + h * h);
+    var wide = 3 + 2 * f64_to(2.0 * reach / w + 0.5 * uneven + 0.5);
+    var high = 3 + 2 * f64_to(2.0 * reach / h + 0.5 * uneven + 0.5);
+    var at: f64[2];
+    var x: f64 = 0.0;                                # the nearest middle
+    var y: f64 = 0.0;
+    var best_i = 0;
+    var best_j = 0;
+    var near: f64 = reach * reach;                   # squared, as all distances are at first
+    for (var a = 0; a < wide; a = a + 1) {
+        var i = _hada_outwards(a);
+        var aside: f64 = _hada_away(i, part_x, uneven, w);
+        if (aside * aside > near) { continue; }
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var b = 0; b < high; b = b + 1) {
+            var j = _hada_outwards(b);
+            var below: f64 = _hada_away(j, part_y, uneven, h);
+            if (aside * aside + below * below > near) { continue; }
+            var chance = _hada_mix(column + _hada_around(top + j, down));
+            _hada_middle(left + i, top + j, w, h, uneven, chance, u, v, &at);
+            var far: f64 = at[0] * at[0] + at[1] * at[1];
+            if (far >= near) { continue; }
+            near = far;
+            x = at[0];
+            y = at[1];
+            best_i = i;
+            best_j = j;
+        }
+    }
+    var inner: f64 = f64_sqrt(near);
+    c.number = _hada_around(top + best_j, down) * across + _hada_around(left + best_i, across);
+    c.x = -x;
+    c.y = -y;
+    c.far = inner;
+    # The border to another cell is the line that is as far from its middle as from this one. It lies at least half the
+    # difference of their distances away: that says how far one has to look. No cell reaches farther than `reach` from
+    # its middle, so there is a border before that.
+    var limit: f64 = 2.0 * reach - inner;
+    var edge: f64 = 2.0 * reach;
+    for (var a = 0; a < wide; a = a + 1) {
+        var i = _hada_outwards(a);
+        var aside: f64 = _hada_away(i, part_x, uneven, w);
+        if (aside > limit) { continue; }
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var b = 0; b < high; b = b + 1) {
+            var j = _hada_outwards(b);
+            var below: f64 = _hada_away(j, part_y, uneven, h);
+            if (aside * aside + below * below > limit * limit || (i == best_i && j == best_j)) { continue; }
+            var chance = _hada_mix(column + _hada_around(top + j, down));
+            _hada_middle(left + i, top + j, w, h, uneven, chance, u, v, &at);
+            var dx: f64 = at[0] - x;
+            var dy: f64 = at[1] - y;
+            var apart: f64 = f64_sqrt(dx * dx + dy * dy);
+            if (apart == 0.0) { continue; }
+            var border: f64 = (at[0] * at[0] + at[1] * at[1] - near) / (2.0 * apart);
+            if (border >= edge) { continue; }
+            edge = border;
+            if (inner + 2.002 * edge < limit) { limit = inner + 2.002 * edge; }
+        }
+    }
+    if (edge < 0.0) { edge = 0.0; }
+    c.edge = edge;
+    return 0;
+}
+
+# A place on cloth. `number` is that of the thread on top, from 0: first those that run down, then those that run
+# across. `runs` is 1 when it runs down, and 0 when across. `side` goes from -1 at one side of the thread to 1 at the
+# other, and `along` from 0, where it comes up, to 1, where it goes under again. `height` is 1 on top of it and 0 at
+# its rim.
+struct HadaThread { number; runs; side: f64; along: f64; height: f64; }
+
+# Which thread lies on top at (u, v) in cloth of which a pattern repeats `across` by `down` times. A thread that runs
+# down lies over `over` others and then under `under`: 1 and 1 is plain cloth, 2 and 1 or 3 and 1 a twill as in jeans,
+# with its slanted ribs. There are over + under threads in the pattern each way.
+fn hada_weave(u: f64, v: f64, across, down, over, under, t: *HadaThread): i64 {
+    var n = over + under;
+    var x: f64 = u * f64_from(across * n);
+    var y: f64 = v * f64_from(down * n);
+    var left: f64 = f64_floor(x);
+    var top: f64 = f64_floor(y);
+    x = x - left;
+    y = y - top;
+    var i = f64_to(left);
+    var j = f64_to(top);
+    var phase = _hada_around(i + j, n);
+    if (phase < over) {
+        t.number = _hada_around(i, across * n);
+        t.runs = 1;
+        t.side = 2.0 * x - 1.0;
+        t.along = (f64_from(phase) + y) / f64_from(over);
+    } else {
+        t.number = across * n + _hada_around(j, down * n);
+        t.runs = 0;
+        t.side = 2.0 * y - 1.0;
+        t.along = (f64_from(phase - over) + x) / f64_from(under);
+    }
+    var end: f64 = 2.0 * t.along - 1.0;
+    t.height = (1.0 - t.side * t.side) * (1.0 - end * end * end * end);
+    return 0;
+}
+
+# Scratches in every direction: 0 beside them, up to 1 in the middle of one. There are `across` by `across`, each at a
+# place, of a length and as deep as chance has it. None is longer than `long`, and all are `wide`, both as parts of the
+# texture's width. Short ones are quicker.
+#must_use
+fn hada_scratches(u: f64, v: f64, across, long: f64, wide: f64, seed): f64 {
+    var w: f64 = 1.0 / f64_from(across);
+    var left = f64_to(f64_floor(u * f64_from(across)));
+    var top = f64_to(f64_floor(v * f64_from(across)));
+    var reach: f64 = 0.5 * (long + wide);
+    var k = 1 + f64_to(reach * f64_from(across));
+    seed = _hada_mix(seed);
+    var at: f64[2];
+    var most: f64 = 0.0;
+    for (var i = -k; i <= k; i = i + 1) {
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var j = -k; j <= k; j = j + 1) {
+            var chance = _hada_mix(column + _hada_around(top + j, across));
+            _hada_middle(left + i, top + j, w, w, 1.0, chance, u, v, &at);
+            if (at[0] * at[0] + at[1] * at[1] >= reach * reach) { continue; }
+            chance = _hada_mix(chance);
+            # A point on the circle for a number from -1 to 1, without a sine: half the circle is enough for a line.
+            var t: f64 = f64_from(chance & 0xFFFFFFFF) / 2147483648.0 - 1.0;
+            var c: f64 = (1.0 - t * t) / (1.0 + t * t);
+            var s: f64 = 2.0 * t / (1.0 + t * t);
+            var a: f64 = 2.0 * (at[0] * c + at[1] * s) / (long * (0.3 + 0.7 * f64_from(chance >> 32) / 4294967296.0));
+            var b: f64 = 2.0 * (at[1] * c - at[0] * s) / wide;
+            if (!(f64_abs(a) < 1.0 && f64_abs(b) < 1.0)) { continue; }
+            var strong: f64 = 0.3 + 0.7 * f64_from(_hada_mix(chance) & 0xFFFFFFFF) / 4294967296.0;
+            strong = strong * (1.0 - b * b) * (1.0 - a * a * a * a);
+            if (strong > most) { most = strong; }
+        }
+    }
+    return most;
 }
 
 # --- source.cyr ---
@@ -3354,12 +3573,15 @@ fn _hada_hex(p, out): i64 {
 }
 
 # 1 when `file` is a path that stays in the folder it is seen from: names with one / between them, and none of them "."
-# or "..".
+# or "..". Windows takes \ for a / as well, and a : for the end of a drive's name: there neither may be in it.
 fn _hada_stays(file: cstring): i64 {
     var begin = 0;
     var i = 0;
     while (1 == 1) {
         var c = load8(file + i);
+        #ifdef CYRIUS_TARGET_WIN
+        if (c == 92 || c == 58) { return 0; }
+        #endif
         if (c == 47 || c == 0) {
             var n = i - begin;
             if (n == 0) { return 0; }
@@ -5091,16 +5313,26 @@ fn hada_set(p: *HadaParams, text: cstring): i64 {
 #
 # A function describes one texel. It gets the place and says what is there. The bumps come from the heights that it
 # gives, which are never rounded to bytes on the way.
+#
+# A texel doesn't know its neighbours. What needs them, such as light that doesn't reach into a corner, paint that is
+# worn off at an edge, or dirt that gathers in a joint, takes a second function: one that gives only the heights, and
+# goes through all of them first (ADR 0019).
 
 # One texel. The place is (u, v), from 0 to 1 across and down. The color is light, not bytes, each from 0 to 1.
 # `height` counts as in a height map: 1 lies the material's depth above 0. The rest is from 0 to 1.
+#
+# When the heights were made first, `height` is set already. `open` says how much of the light of an even sky reaches
+# the place, from 0 to 1, and `bend` how it lies among its surroundings: from -1 deep in a corner over 0 on a plane,
+# even a slanted one, to 1 on a sharp edge. Otherwise they are 1 and 0.
 struct HadaTexel { u: f64; v: f64; red: f64; green: f64; blue: f64; height: f64; occlusion: f64; roughness: f64;
-    metalness: f64; }
+    metalness: f64; open: f64; bend: f64; }
 
 # The maps, `side` texels wide and high. `depth` is how far a height of 1 lies above 0, as a part of the width (ADR
-# 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers. `error` is the first
-# thing that went wrong.
-struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; }
+# 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers, and so are those at
+# `shape`, which were made first, or 0. `reach` is how far a texel looks around in them, as a part of the width. `error`
+# is the first thing that went wrong.
+struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; shape;
+    reach: f64; }
 
 # The images in a material.
 fn hada_material_color(m: *HadaMaterial): *HadaImage { var p = m; return p + offsetof(HadaMaterial, color); }
@@ -5114,16 +5346,30 @@ fn hada_material_init(m: *HadaMaterial, side): i64 {
     m.side = side;
     m.seed = 1;
     m.processes = 1;
+    m.reach = 0.03;
     return 0;
 }
 
-# Frees what `m` holds and leaves it without anything on it.
-fn hada_material_drop(m: *HadaMaterial): i64 {
+# Frees the maps of `m`.
+fn _hada_maps_drop(m: *HadaMaterial): i64 {
     hada_image_drop(hada_material_color(m));
     hada_image_drop(hada_material_orm(m));
     if (m.heights != 0) { fl_free(m.heights); }
     m.heights = 0;
     return 0;
+}
+
+# Frees the heights that were made first.
+fn _hada_shape_drop(m: *HadaMaterial): i64 {
+    if (m.shape != 0) { fl_free(m.shape); }
+    m.shape = 0;
+    return 0;
+}
+
+# Frees what `m` holds and leaves it without anything on it.
+fn hada_material_drop(m: *HadaMaterial): i64 {
+    _hada_shape_drop(m);
+    return _hada_maps_drop(m);
 }
 
 # Gives the texel the color `rgb`, written 0xRRGGBB as everywhere, in sRGB.
@@ -5160,27 +5406,125 @@ fn _hada_part_byte(x: f64): i64 {
 }
 
 # Computing a material as the work of several processes. In memory the colors come first, then the other numbers, then
-# the heights.
-struct HadaTexelWork { side; texel; it; }
+# the heights. `shape` are the heights that were made first, or 0, and `sights` the texels to look at in them, none of
+# which is more than `reach` rows or columns away.
+struct HadaTexelWork { side; texel; it; shape; sights; reach; }
+
+const _HADA_STEPS = 14;                              # how many places it looks at in each of 16 directions
+const _HADA_STEP = 1.3;                              # each so many times as far as the one before
+
+# A texel to look at from every other: it lies `x` across and `y` down from there, and so `at` places on when no edge
+# lies between. A height of 1 more than here is a slope of `steep` up to it.
+struct HadaSight { x; y; at; steep: f64; }
+
+# The one at `p`.
+fn _hada_sight_at(p): *HadaSight { return p; }
+
+# Writes the texels that one looks at to `sights`, which has room for them all: direction by direction, and in each from
+# `reach` texels away inwards, but none nearer than the next texel. They are the same for every texel. In a texture of
+# `side` texels a height of 1 is `scale` texels high.
+fn _hada_sights(sights, side, scale: f64, reach: f64): i64 {
+    for (var k = 0; k < 8; k = k + 1) {
+        var far: f64 = reach;
+        for (var i = 0; i < _HADA_STEPS; i = i + 1) {
+            if (far < 1.0) { far = 1.0; }
+            var x = f64_to(f64_floor(far * _hada_ways[2 * k] + 0.5));
+            var y = f64_to(f64_floor(far * _hada_ways[2 * k + 1] + 0.5));
+            for (var back = 0; back < 2; back = back + 1) {      # and the same in the opposite direction
+                var s: *HadaSight = _hada_sight_at(sights + ((k + 8 * back) * _HADA_STEPS + i) * sizeof(HadaSight));
+                s.x = x;
+                s.y = y;
+                s.at = y * side + x;
+                s.steep = scale / f64_sqrt(f64_from(x * x + y * y));
+                x = -x;
+                y = -y;
+            }
+            far = far / _HADA_STEP;
+        }
+    }
+    return 0;
+}
+
+# Looks around from texel (x, y) in the heights that were made first, and tells `t` what it sees.
+#
+# In each direction the steepest way up to what is higher is where the sky begins (Max 1988). Of the light of an even
+# sky that would fall on a level place from there, 1 - sin² of that angle is left: 1 / (1 + s * s) for a slope of s.
+# How the place bends is the average of the slopes down from it in all directions: on a plane two that are opposite
+# cancel each other out. The same distances are looked at whatever the size of the texture is.
+fn _hada_look_around(w: *HadaTexelWork, x, y, t: *HadaTexel): i64 {
+    var side = w.side;
+    var reach = w.reach;
+    var first: *f64 = _hada_numbers(w.shape);
+    var i = y * side + x;
+    var here: f64 = first[i];
+    var inside = x >= reach && y >= reach && x + reach < side && y + reach < side;
+    var open: f64 = 0.0;
+    var up: f64 = 0.0;
+    var p = w.sights;
+    for (var k = 0; k < 16; k = k + 1) {
+        var most: f64 = 0.0;
+        for (var n = 0; n < _HADA_STEPS; n = n + 1) {
+            var s: *HadaSight = _hada_sight_at(p);
+            p = p + sizeof(HadaSight);
+            var j = i + s.at;
+            if (inside == 0) { j = _hada_around(y + s.y, side) * side + _hada_around(x + s.x, side); }
+            var rise: f64 = (first[j] - here) * s.steep;
+            if (rise > most) { most = rise; }
+            up = up + rise;
+        }
+        open = open + 1.0 / (1.0 + most * most);
+    }
+    up = up / f64_from(16 * _HADA_STEPS);
+    t.open = open / 16.0;
+    t.bend = -up / f64_sqrt(1.0 + up * up);
+    return 0;
+}
+
+# Puts `t` at texel (x, y) of a texture of `side` texels, with nothing on it.
+fn _hada_texel_begin(t: *HadaTexel, x, y, side): i64 {
+    t.u = (f64_from(x) + 0.5) / f64_from(side);
+    t.v = (f64_from(y) + 0.5) / f64_from(side);
+    t.red = 0.5;
+    t.green = 0.5;
+    t.blue = 0.5;
+    t.height = 0.0;
+    t.occlusion = 1.0;
+    t.roughness = 1.0;
+    t.metalness = 0.0;
+    t.open = 1.0;
+    t.bend = 0.0;
+    return 0;
+}
+
+# Computes only the heights of every `of`-th row, beginning with number `mine`.
+fn _hada_shape_work(w: *HadaTexelWork, memory, mine, of): i64 {
+    var heights: *f64 = _hada_numbers(memory);
+    var t: HadaTexel;
+    for (var y = mine; y < w.side; y = y + of) {
+        for (var x = 0; x < w.side; x = x + 1) {
+            _hada_texel_begin(&t, x, y, w.side);
+            fncall2(w.texel, &t, w.it);
+            heights[y * w.side + x] = t.height;
+        }
+    }
+    return HADA_ERR_NONE;
+}
 
 # Computes every `of`-th row, beginning with number `mine`.
 fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
     var n = w.side * w.side;
     var heights: *f64 = _hada_numbers(memory + 8 * n);
+    var first: *f64 = _hada_numbers(w.shape);
     var t: HadaTexel;
     for (var y = mine; y < w.side; y = y + of) {
         for (var x = 0; x < w.side; x = x + 1) {
-            t.u = (f64_from(x) + 0.5) / f64_from(w.side);
-            t.v = (f64_from(y) + 0.5) / f64_from(w.side);
-            t.red = 0.5;
-            t.green = 0.5;
-            t.blue = 0.5;
-            t.height = 0.0;
-            t.occlusion = 1.0;
-            t.roughness = 1.0;
-            t.metalness = 0.0;
-            fncall2(w.texel, &t, w.it);
             var i = y * w.side + x;
+            _hada_texel_begin(&t, x, y, w.side);
+            if (first != 0) {
+                t.height = first[i];
+                _hada_look_around(w, x, y, &t);
+            }
+            fncall2(w.texel, &t, w.it);
             store32(memory + 4 * i,
               _hada_to_byte(t.red) | (_hada_to_byte(t.green) << 8) | (_hada_to_byte(t.blue) << 16) | 0xFF000000);
             store32(memory + 4 * (n + i), _hada_part_byte(t.occlusion) | (_hada_part_byte(t.roughness) << 8)
@@ -5191,16 +5535,54 @@ fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
     return HADA_ERR_NONE;
 }
 
-# Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
-# there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
-# in several processes, so the function must not remember anything from one to the next. An error code.
-fn hada_fill(m: *HadaMaterial, texel, it): i64 {
+# Whether the size and the numbers of `m` can be, as its error.
+fn _hada_material_check(m: *HadaMaterial): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
-    hada_material_drop(m);
     if (m.side > _HADA_SIDE) { m.error = HADA_ERR_TOO_BIG; }
     if (m.side < 1) { m.error = HADA_ERR_SIZE; }
     if (m.depth != 0.0 && hada_depth_ok(m.depth) == 0) { m.error = HADA_ERR_DEPTH; }
+    if (!(m.reach > 0.0 && m.reach <= 0.5)) { m.error = HADA_ERR_REACH; }
+    return m.error;
+}
+
+# The work on `m` for its texels: its function, what that gets, and what it has to know of the material.
+fn _hada_material_work(m: *HadaMaterial, texel, it, w: *HadaTexelWork): i64 {
+    w.side = m.side;
+    w.texel = texel;
+    w.it = it;
+    w.shape = m.shape;
+    w.sights = 0;
+    w.reach = 1 + f64_to(m.reach * f64_from(m.side));
+    return 0;
+}
+
+# Computes the heights of `m` before anything else: shape(t, it) is called for each texel and gives its `height`, and
+# nothing else of it counts. hada_fill then knows for every texel how it lies among the others, as far as m.reach. Set
+# that and m.depth before. An error code.
+fn hada_shape(m: *HadaMaterial, shape, it): i64 {
+    if (_hada_material_check(m) != HADA_ERR_NONE) { return m.error; }
+    _hada_shape_drop(m);
+    var size = 8 * m.side * m.side;
+    var all = fl_alloc(size);
+    if (all == 0) {
+        m.error = HADA_ERR_MEMORY;
+        return m.error;
+    }
+    var w: HadaTexelWork;
+    _hada_material_work(m, shape, it, &w);
+    m.error = _hada_together(&_hada_shape_work, &w, m.processes, all, 0, size);
+    if (m.error == HADA_ERR_NONE) { m.shape = all; } else { fl_free(all); }
+    return m.error;
+}
+
+# Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
+# there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
+# in several processes, so the function must not remember anything from one to the next. Heights that hada_shape has
+# made are used once. An error code.
+fn hada_fill(m: *HadaMaterial, texel, it): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
+    _hada_maps_drop(m);
+    if (_hada_material_check(m) != HADA_ERR_NONE) { return m.error; }
     _hada_light_tables();
     var n = m.side * m.side;
     var all = fl_alloc(16 * n);
@@ -5215,19 +5597,24 @@ fn hada_fill(m: *HadaMaterial, texel, it): i64 {
     }
     if (bad == HADA_ERR_NONE) {
         var w: HadaTexelWork;
-        w.side = m.side;
-        w.texel = texel;
-        w.it = it;
-        bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n);
+        _hada_material_work(m, texel, it, &w);
+        if (m.shape != 0) {
+            w.sights = fl_alloc(16 * _HADA_STEPS * sizeof(HadaSight));
+            if (w.sights == 0) { bad = HADA_ERR_MEMORY; }
+            else { _hada_sights(w.sights, m.side, m.depth * f64_from(m.side), m.reach * f64_from(m.side)); }
+        }
+        if (bad == HADA_ERR_NONE) { bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n); }
+        if (w.sights != 0) { fl_free(w.sights); }
     }
     if (bad == HADA_ERR_NONE) {
         memcpy(color.pixels, all, 4 * n);
         memcpy(orm.pixels, all + 4 * n, 4 * n);
         memcpy(m.heights, all + 8 * n, 8 * n);
     } else {
-        hada_material_drop(m);
+        _hada_maps_drop(m);
         m.error = bad;
     }
+    _hada_shape_drop(m);
     if (all != 0) { fl_free(all); }
     return bad;
 }

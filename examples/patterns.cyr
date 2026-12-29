@@ -1,4 +1,5 @@
-# patterns.cyr — the patterns of src/pattern.cyr side by side: noise, layers of it, grain, rings, and a wall.
+# patterns.cyr — the patterns of src/pattern.cyr side by side: noise, layers of it, grain, rings and a wall, and below
+# them cells, cloth, scratches, planks and tiles.
 #
 # Build it:   cyrius build examples/patterns.cyr build/patterns
 # Use it:     build/patterns patterns.png
@@ -6,7 +7,8 @@
 include "src/lib.cyr"
 
 const SIDE = 256;
-const COUNT = 5;
+const ACROSS = 5;
+const DOWN = 2;
 
 # How bright pattern `k` is at (u, v), from 0 to 1.
 fn tone(k, u: f64, v: f64): f64 {
@@ -14,8 +16,21 @@ fn tone(k, u: f64, v: f64): f64 {
     if (k == 1) { return 0.5 + 0.7 * hada_layers(u, v, 4, 4, 6, 1); }
     if (k == 2) { return 1.0 - hada_grain(u, v, 40, 5, 1); }
     if (k == 3) { return 1.0 - 0.8 * hada_rings(u, v, 9, 1.6, 4, 0); }
+    if (k == 5) {
+        var c: HadaCell;
+        hada_cells(u, v, 6, 6, 0.9, 1, &c);
+        return hada_smooth(c.edge / 0.03) * (0.4 + 0.5 * hada_random(c.number, 1));
+    }
+    if (k == 6) {
+        var t: HadaThread;
+        hada_weave(u, v, 4, 4, 2, 1, &t);
+        return (0.45 + 0.45 * f64_from(t.runs)) * f64_sqrt(t.height);
+    }
+    if (k == 7) { return 1.0 - hada_scratches(u, v, 7, 0.5, 0.012, 1); }
     var b: HadaBrick;
-    hada_bricks(u, v, 3, 8, 0.02, &b);
+    if (k == 4) { hada_bricks(u, v, 3, 8, 0.02, &b); }
+    if (k == 8) { hada_planks(u, v, 5, 2, 0.012, 4, &b); }
+    if (k == 9) { hada_tiles(u, v, 4, 4, 0.025, &b); }
     if (b.edge < 0.0) { return 0.85; }
     return 0.25 + 0.4 * hada_random(b.number, 1);
 }
@@ -29,11 +44,12 @@ fn main(): i64 {
     var out: HadaBytes;
     hada_image_init(&im);
     hada_bytes_init(&out);
-    var bad = hada_image_new(&im, COUNT * SIDE, SIDE);
-    for (var i = 0; bad == HADA_ERR_NONE && i < COUNT * SIDE * SIDE; i = i + 1) {
-        var x = i % (COUNT * SIDE);
-        var y = i / (COUNT * SIDE);
-        var t: f64 = tone(x / SIDE, (f64_from(x % SIDE) + 0.5) / 256.0, (f64_from(y) + 0.5) / 256.0);
+    var bad = hada_image_new(&im, ACROSS * SIDE, DOWN * SIDE);
+    for (var i = 0; bad == HADA_ERR_NONE && i < im.width * im.height; i = i + 1) {
+        var x = i % im.width;
+        var y = i / im.width;
+        var k = y / SIDE * ACROSS + x / SIDE;
+        var t: f64 = tone(k, (f64_from(x % SIDE) + 0.5) / 256.0, (f64_from(y % SIDE) + 0.5) / 256.0);
         if (t < 0.0) { t = 0.0; }
         if (t > 1.0) { t = 1.0; }
         store32(im.pixels + 4 * i, f64_to(255.0 * t + 0.5) * 0x010101 | 0xFF000000);

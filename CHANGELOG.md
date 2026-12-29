@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **pattern** — cells for stone and leather, cloth in any weave, scratches, planks and tiles ([guide](docs/guides/patterns.md)). Each repeats without a seam, and is compared
+  with a second calculation.
+- **`hada_shape`** — a computed texture can give its heights first. Every texel then knows how open it is to the light, and whether it lies on an edge or in a corner: for
+  occlusion, worn paint and dirt ([guide](docs/guides/writing-a-texture.md), [ADR 0019](docs/adr/0019-heights-first.md)).
+- [examples/stone.cyr](examples/stone.cyr), [steel.cyr](examples/steel.cyr) and [cloth.cyr](examples/cloth.cyr), beside the oak.
+
+### Security
+- On Windows a name with `\` could lead out of the folder for the files: `file` in a `hada.toml`, and a path in a `hada.state`, whose file `hada build --prune` then took
+  away if it had the checksum that the state names. Such names are refused now, as those with `..` and `/` always were. 0.2.0 and 0.3.0 are affected, on Windows only.
+
 ## [0.3.0] - 2026-12-29
 
 Everything in one build: one file of rules makes painted images, packed maps and computed textures, and only what has changed.

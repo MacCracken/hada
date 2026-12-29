@@ -1,7 +1,8 @@
 # Writing a texture
 
 A computed texture is a Cyrius program with three functions. `declare` names its parameters, `build` reads them, and `texel` says what is at one place. `hada_main`
-does the rest. [examples/oak.cyr](../../examples/oak.cyr) is a complete one.
+does the rest. [examples/oak.cyr](../../examples/oak.cyr) is a complete one, and so are [stone](../../examples/stone.cyr), [steel](../../examples/steel.cyr) and
+[cloth](../../examples/cloth.cyr).
 
 ```sh
 cyrius build examples/oak.cyr build/oak
@@ -74,9 +75,50 @@ It gets the place, `t.u` across and `t.v` down, from 0 to 1. What it doesn't set
 
 What there is to compute with is in [Patterns](patterns.md).
 
+## Edges, corners, and light that doesn't reach them
+
+A texel doesn't know its neighbours. But paint is worn off where an edge stands out, dirt gathers in corners, and less light reaches a joint. For that, give the heights
+first, in a function of their own:
+
+```cyrius
+fn shape(t: *HadaTexel, w: *Wall) {
+    var b: HadaBrick;
+    hada_bricks(t.u, t.v, 3, w.rows, w.joint, &b);
+    t.height = hada_smooth(b.edge / 0.01);
+    return 0;
+}
+
+fn texel(t: *HadaTexel, w: *Wall) {
+    hada_paint(t, 0x9A4A32);
+    hada_blend(t, 0x2A2420, -2.0 * t.bend);          # dirt in the corners
+    hada_blend(t, 0xD8B8A0, 2.0 * t.bend);           # edges that are worn
+    t.occlusion = t.open;
+    return 0;
+}
+```
+
+and in `build`:
+
+```cyrius
+    m.depth = 0.01;
+    hada_shape(m, &shape, &w);
+    return hada_fill(m, &texel, &w);
+```
+
+| In `texel` | Is |
+|---|---|
+| `t.height` | what `shape` gave. It may be changed a little, for a scratch, say |
+| `t.open` | how much of the light of an even sky reaches the place: 1 on level ground, about 0.5 beside a high wall. It is just what occlusion means |
+| `t.bend` | 0 on a plane, even a slanted one, up to 1 on a sharp edge, down to −1 in a corner |
+
+`m.reach` is how far it looks around, 0.03 of the width unless told otherwise. Set it and `m.depth` before `hada_shape`: how open a place is follows from both. It looks the
+same at every size of the texture. It costs about 0.6 s more for 1024 × 1024 texels, with eight processes.
+
+Break up what follows an edge with some noise, or it looks drawn: `hada_smooth((4.0 * t.bend + 0.5 * noise - 0.3) / 0.2)`.
+
 ## To keep in mind
 
-- **A texel knows only its own place.** They are computed in any order and by several processes, so nothing can be remembered from one to the next. What all of
+- **A texel knows only its own place**, but for `t.open` and `t.bend`. They are computed in any order and by several processes, so nothing can be remembered from one to the next. What all of
   them need goes into the record that `build` passes on.
 - **Give the bumps through `t.height`.** The normal map comes from the numbers themselves, never rounded to bytes, so gentle slopes have no steps.
 - **Let the maps belong together.** A pore is dark, deep, rough and less open to the light. That is what makes a surface believable, and why all maps come from

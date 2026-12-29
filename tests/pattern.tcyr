@@ -15,6 +15,30 @@ var grain_is: f64[5] = { 0.0, 0.0, 0.501433719305276, 0.448377186240818, 0.08448
 var rings_are: f64[5] = { 0.012947239453272, 0.551879286001113, 0.603119179661621, 0.475536908771151,
     0.008234618607198 };
 var ring_is: i64[5] = { 1, 2, 5, 4, 3 };
+var cells_are: f64[20] = { 0.113578678935633, 0.135512284454631, 0.176815427909661, 0.010524537036916,
+    0.014988616355272, -0.100897807387474, 0.102005030051686, 0.000378860860779, -0.060528463921510,
+    -0.071084937767591, 0.093363608125007, 0.000836176336289, 0.031234293342568, 0.027243586059194,
+    0.041446279229556, 0.103653671701636, -0.045389500763267, 0.031133014896962, 0.055040634045341,
+    0.072147260063862 };
+var cell_is: i64[5] = { 0, 2, 0, 13, 8 };
+var flat_cells_are: f64[20] = { -0.120607922367367, -0.101350746725479, 0.157538074126812, 0.001568688377076,
+    -0.010487319297167, -0.064438090820868, 0.065285920493466, 0.005547711040873, -0.190208970491464,
+    -0.047096117748879, 0.195952792178215, 0.032231485993238, 0.032394075993862, -0.085604512784630,
+    0.091528731929324, 0.048025891759880, 0.008337747678161, -0.170280208733554, 0.170484214878350,
+    0.029425200510737 };
+var flat_cell_is: i64[5] = { 2, 13, 1, 15, 14 };
+var weave_is: f64[15] = { -0.333333333333333, 0.285714285714286, 0.858901383682725, -0.818181818181818,
+    0.269230769230769, 0.315577995885854, -0.812500000000000, 0.718750000000000, 0.327393114566803,
+    -0.400000000000000, 0.600000000000000, 0.838656000000000, -0.200000000000000, 0.500000000000000,
+    0.960000000000000 };
+var thread_is: i64[10] = { 10, 0, 4, 1, 9, 0, 6, 1, 5, 1 };
+var scratches_are: f64[5] = { 0.640613251256592, 0.583601937186025, 0.333341568849456, 0.382365740348470,
+    0.456947666629241 };
+var planks_are: f64[15] = { 0.571428571428571, 0.151290682537827, 0.026766097263728, 0.818181818181818,
+    0.803698374001120, 0.040454545454545, 0.875000000000000, 0.548891248975946, 0.026250000000000,
+    0.800000000000000, 0.982111486199038, -0.000319364347859, 0.400000000000000, 0.655371516345360,
+    0.095000000000000 };
+var plank_is: i64[5] = { 1, 5, 9, 7, 6 };
 
 # 1 when a and b are the same to twelve places.
 fn near(a: f64, b: f64): i64 { return f64_abs(a - b) < 0.000000000001; }
@@ -26,7 +50,20 @@ fn pattern(k, u: f64, v: f64, n): f64 {
     if (k == 2) { return hada_grain(u, v, 1 + n % 23, 1 + n % 6, n); }
     if (k == 3) { return hada_rings(u, v, 1 + n % 9, 0.3 * f64_from(n % 8), n, 0); }
     var b: HadaBrick;
-    hada_bricks(u, v, 1 + n % 5, 1 + n % 9, 0.01, &b);
+    if (k == 4) { hada_bricks(u, v, 1 + n % 5, 1 + n % 9, 0.01, &b); }
+    if (k == 5) { hada_tiles(u, v, 1 + n % 5, 1 + n % 9, 0.01, &b); }
+    if (k == 6) { hada_planks(u, v, 1 + n % 5, 1 + n % 9, 0.01, n, &b); }
+    if (k == 7) {
+        var c: HadaCell;
+        hada_cells(u, v, 1 + n % 5, 1 + n % 9, 0.25 * f64_from(n % 5), n, &c);
+        return c.edge + f64_from(c.number);
+    }
+    if (k == 8) {
+        var t: HadaThread;
+        hada_weave(u, v, 1 + n % 4, 1 + n % 3, 1 + n % 5, 1 + n % 2, &t);
+        return t.height;
+    }
+    if (k == 9) { return hada_scratches(u, v, 1 + n % 9, 0.1 * f64_from(1 + n % 6), 0.04, n); }
     return b.edge + f64_from(b.number);
 }
 
@@ -43,7 +80,7 @@ fn seams(k): i64 {
             var v: f64 = f64_from(i / 128 + 17 * n + 3) / 128.0;
             var t: f64 = pattern(k, u, v, n);
             if (k < 2) { t = 0.5 + 0.5 * t; }
-            if (k == 4) { t = t / 60.0 + 0.1; }
+            if (k > 3 && k < 8) { t = t / 60.0 + 0.1; }
             store32(im.pixels + 4 * i, f64_to(255.0 * t) * 0x010101 | 0xFF000000);
         }
         if (hada_check(&im, HADA_HEIGHT, 1) != 0) { bad = bad + 1; }
@@ -169,6 +206,142 @@ fn shapes() {
     return 0;
 }
 
+# Tiles, planks, cells, cloth and scratches against the reference.
+fn reference() {
+    test_group("the others against the reference");
+    var bad = 0;
+    var c: HadaCell;
+    var t: HadaThread;
+    var b: HadaBrick;
+    for (var i = 0; i < 5; i = i + 1) {
+        var u: f64 = places_u[i];
+        var v: f64 = places_v[i];
+        hada_cells(u, v, 5, 4, 0.9, 3, &c);
+        var p = 4 * i;
+        if (near(c.x, cells_are[p]) == 0 || near(c.y, cells_are[p + 1]) == 0) { bad = bad + 1; }
+        if (near(c.far, cells_are[p + 2]) == 0 || near(c.edge, cells_are[p + 3]) == 0) { bad = bad + 1; }
+        if (c.number != cell_is[i]) { bad = bad + 1; }
+        hada_cells(u, v, 9, 2, 1.0, 8, &c);
+        if (near(c.x, flat_cells_are[p]) == 0 || near(c.y, flat_cells_are[p + 1]) == 0) { bad = bad + 10; }
+        if (near(c.far, flat_cells_are[p + 2]) == 0 || near(c.edge, flat_cells_are[p + 3]) == 0) { bad = bad + 10; }
+        if (c.number != flat_cell_is[i]) { bad = bad + 10; }
+        hada_weave(u, v, 3, 2, 2, 1, &t);
+        if (t.number != thread_is[2 * i] || t.runs != thread_is[2 * i + 1]) { bad = bad + 100; }
+        p = 3 * i;
+        if (near(t.side, weave_is[p]) == 0 || near(t.along, weave_is[p + 1]) == 0) { bad = bad + 100; }
+        if (near(t.height, weave_is[p + 2]) == 0) { bad = bad + 100; }
+        if (near(hada_scratches(u, v, 9, 0.5, 0.08, 5), scratches_are[i]) == 0) { bad = bad + 1000; }
+        hada_planks(u, v, 4, 3, 0.01, 6, &b);
+        if (near(b.x, planks_are[p]) == 0 || near(b.y, planks_are[p + 1]) == 0) { bad = bad + 10000; }
+        if (near(b.edge, planks_are[p + 2]) == 0 || b.number != plank_is[i]) { bad = bad + 10000; }
+    }
+    assert_eq(bad, 0, "cells, cloth, scratches and planks at five places");
+    return 0;
+}
+
+# 1 when a and b differ by no more than `most`, and a little for rounding.
+fn within(a: f64, b: f64, most: f64): i64 { return f64_abs(a - b) <= most + 0.000000000001; }
+
+# What the edge of a cell means, tried on pairs of places: it can't change faster than the place, and a place in
+# another cell lies beyond it. Then what else holds for cells.
+fn cells() {
+    test_group("cells");
+    var a: HadaCell;
+    var b: HadaCell;
+    var wrong = 0;
+    var others = 0;
+    for (var n = 0; n < 20000; n = n + 1) {
+        var across = 1 + n % 11;
+        var down = 1 + n / 11 % 7;
+        var uneven: f64 = 0.25 * f64_from(n % 5);
+        var u: f64 = f64_from(below(4096)) / 4096.0;
+        var v: f64 = f64_from(below(4096)) / 4096.0;
+        var du: f64 = (f64_from(below(4096)) / 4096.0 - 0.5) / f64_from(across);
+        var dv: f64 = (f64_from(below(4096)) / 4096.0 - 0.5) / f64_from(down);
+        var far: f64 = f64_sqrt(du * du + dv * dv);
+        hada_cells(u, v, across, down, uneven, n % 50, &a);
+        hada_cells(u + du, v + dv, across, down, uneven, n % 50, &b);
+        # The same number can be the same cell a texture further on: it is the same one when its middle is.
+        var same = within(u - a.x, u + du - b.x, 0.0) == 1 && within(v - a.y, v + dv - b.y, 0.0) == 1;
+        if (same == 1) { if (within(a.edge, b.edge, far) == 0 || a.number != b.number) { wrong = wrong + 1; } }
+        else {
+            others = others + 1;
+            if (within(a.edge, 0.0, far) == 0 || within(b.edge, 0.0, far) == 0) { wrong = wrong + 1; }
+        }
+        if (within(a.far, f64_sqrt(a.x * a.x + a.y * a.y), 0.0) == 0 || a.edge < 0.0) { wrong = wrong + 1; }
+        if (a.number < 0 || a.number >= across * down) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "20,000 pairs: the edge is as far as the next cell");
+    assert(others > 5000 && others < 15000, "...which many of them reach");
+    for (var i = 0; i < 400; i = i + 1) {            # without chance they are tiles
+        var u: f64 = (f64_from(i % 20) + 0.5) / 20.0;
+        var v: f64 = (f64_from(i / 20) + 0.5) / 20.0;
+        var tile: HadaBrick;
+        hada_cells(u, v, 4, 5, 0.0, 9, &a);
+        hada_tiles(u, v, 4, 5, 0.0, &tile);
+        if (a.number != tile.number || within(a.edge, tile.edge, 0.0) == 0) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "on an even grid they are tiles");
+    return 0;
+}
+
+# Cloth, scratches, planks and tiles.
+fn others() {
+    test_group("cloth");
+    var t: HadaThread;
+    var down = 0;
+    var bad = 0;
+    var last: f64 = 0.0;
+    for (var i = 0; i < 90000; i = i + 1) {
+        hada_weave((f64_from(i % 300) + 0.5) / 300.0, (f64_from(i / 300) + 0.5) / 300.0, 5, 5, 3, 1, &t);
+        down = down + t.runs;
+        if (t.number < 0 || t.number >= 40 || (t.number < 20) != (t.runs == 1)) { bad = bad + 1; }
+    }
+    assert_eq(down, 67500, "three over one: three quarters of it are threads that run down");
+    assert_eq(bad, 0, "20 of them, and then 20 that run across");
+    var steps = 0;
+    for (var i = 0; i < 40000; i = i + 1) {          # along a slanted line, 1/40 of a thread at a time
+        hada_weave(f64_from(i) / 800.0, f64_from(i) * 0.37 / 800.0, 5, 5, 3, 1, &t);
+        # At the end of a thread it falls by 8 for a whole one, and at its side by 4.
+        if (i > 0 && f64_abs(t.height - last) > (8.0 + 0.37 * 4.0) / 40.0) { steps = steps + 1; }
+        last = t.height;
+    }
+    assert_eq(steps, 0, "its height has no steps, from one thread to the next either");
+    hada_weave(0.25, 0.25, 1, 1, 1, 1, &t);
+    assert(t.runs == 1 && t.side == 0.0 && t.along == 0.5 && t.height == 1.0, "the top of the first thread");
+
+    test_group("scratches");
+    var on = 0;
+    var most: f64 = 0.0;
+    for (var i = 0; i < 40000; i = i + 1) {
+        var x: f64 = hada_scratches(f64_from(i % 200) / 200.0, f64_from(i / 200) / 200.0, 6, 0.2, 0.01, 3);
+        if (x > 0.0) { on = on + 1; }
+        if (x > most) { most = x; }
+    }
+    # 36 of them, 0.13 long on average and 0.01 wide: 0.047 of the area, less where they cross.
+    assert(on > 1500 && on < 1900 && most > 0.9, "as much of the surface as they are long and wide");
+
+    test_group("planks and tiles");
+    var b: HadaBrick;
+    var seen: i64[12];
+    for (var i = 0; i < 12; i = i + 1) { seen[i] = 0; }
+    for (var i = 0; i < 160000; i = i + 1) {
+        hada_planks((f64_from(i % 400) + 0.5) / 400.0, (f64_from(i / 400) + 0.5) / 400.0, 4, 3, 0.0, 2, &b);
+        seen[b.number] = seen[b.number] + 1;
+        if (b.y < 0.0 || b.y > 1.0) { bad = bad + 1; }
+    }
+    var alike = 0;
+    for (var i = 0; i < 12; i = i + 1) {             # 13,333 on average, from half to one and a half times that
+        if (seen[i] < 6600 || seen[i] > 20100) { bad = bad + 1; }
+        for (var k = 0; k < i; k = k + 1) { if (seen[i] == seen[k]) { alike = alike + 1; } }
+    }
+    assert(bad == 0 && alike < 3, "twelve planks, none shorter than half and none longer than one and a half");
+    assert_eq(seen[0] + seen[1] + seen[2], 40000, "three of them fill a row");
+    hada_tiles(0.25, 0.1875, 4, 8, 0.02, &b);
+    assert(b.number == 5 && near(b.edge, -0.01) == 1, "tiles are not shifted: their joints cross");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     begin();
@@ -179,6 +352,14 @@ fn main() {
     promises(2, 0.0, 1.0, "grain");
     promises(3, 0.0, 1.0, "rings");
     promises(4, -0.005, 45.5, "bricks, with odd rows too");
+    reference();
+    cells();
+    others();
+    promises(5, -0.005, 45.5, "tiles");
+    promises(6, -0.005, 45.5, "planks");
+    promises(7, 0.0, 45.5, "cells");
+    promises(8, 0.0, 1.0, "cloth");
+    promises(9, 0.0, 1.0, "scratches");
     return done();
 }
 

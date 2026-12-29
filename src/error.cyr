@@ -38,6 +38,7 @@ enum HadaErrorCode {
     HADA_ERR_PROGRAM = 31;           # rules that name a program, and nobody has allowed to start it
     HADA_ERR_RAN = 32;               # a program that can't be started, or that failed
     HADA_ERR_MAPS = 33;              # a program that didn't make its three files
+    HADA_ERR_REACH = 34;             # a texel that would look around not at all, or farther than half the texture
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -77,5 +78,6 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_PROGRAM) { return "the rules want to start this program: --programs allows it"; }
     if (code == HADA_ERR_RAN) { return "the program can't be started, or it failed"; }
     if (code == HADA_ERR_MAPS) { return "the program didn't make a color, a normal and an orm file as it should"; }
+    if (code == HADA_ERR_REACH) { return "how far a texel looks around has to be above 0, and at most 0.5"; }
     return "unknown error";
 }

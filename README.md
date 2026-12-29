@@ -76,7 +76,9 @@ build/oak params
 build/oak build out/ --set rings=20               # oak-color.ktx2, oak-normal.ktx2, oak-orm.ktx2
 ```
 
-![Oak](docs/images/oak.png)
+| ![Oak](docs/images/oak.png) | ![Stone](docs/images/stone.png) | ![Steel](docs/images/steel.png) | ![Cloth](docs/images/cloth.png) |
+|---|---|---|---|
+| [oak](examples/oak.cyr) | [stone](examples/stone.cyr) | [steel](examples/steel.cyr) | [cloth](examples/cloth.cyr) |
 
 [Writing a texture](docs/guides/writing-a-texture.md) shows how, and [Patterns](docs/guides/patterns.md) what there is to compute with. These textures sit beside
 the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is the first thing made of this oak.

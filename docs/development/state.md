@@ -30,7 +30,9 @@
 - **Phase 5.4 is done**: with `cutoff` a leaf keeps its size in every level.
 - **Phase 5.5 is done**: small images are made side by side.
 - **M5 is done** with that: one build makes painted, packed and computed textures.
-- **Next: 0.4.0, more surfaces**: stone, steel and cloth beside the oak ([roadmap](roadmap.md)).
+- **Phases 6.1 to 6.3 are done**, not released: cells, cloth, scratches, planks and tiles; what a texel knows of its neighbours; stone, steel and cloth.
+- **6.4 waits for chitra**, which gives 8 bits of a PNG with 16. 1.4.2 is the newest and the one that is pinned.
+- **To finish M6** a model of katachi has to wear one of the three ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -38,12 +40,12 @@
 
 ## Tests
 
-- 16 suites with 1003 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
-- the mipmaps of 64 images, 20 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
+- 16 suites with 1046 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses
-- computed textures: oak, the wall in the guide, and one that is wrong on purpose
+- computed textures: oak, stone, steel and cloth, the walls in the guide, and one that is wrong on purpose
 - a fuzzer under poisoned memory: 20,000 damaged or invented images a run
 - `bash scripts/gates.sh` runs all of it. In CI a missing target is a failure, not a skipped part
 
@@ -60,6 +62,9 @@ On 2026-12-28 at a load of 4, for 1024 × 1024 and in turns with phase 1.3: opaq
 Keeping the size of a cut-out adds 7 ms to 139 ms for the mipmaps of 1024 × 1024 texels with transparency, at a load of 19 (2026-12-28).
 
 A pattern at 256 × 256 places on one core: noise 6 ms, five layers of it 32 ms, grain 5 ms, rings 21 ms, bricks 2 ms.
+
+Since 0.4.0, on 2026-12-29 at a load of about 20: cells 68 ms, scratches 57 ms, planks 8 ms, cloth 3 ms. A texture that knows its neighbours takes 4.2 s more for
+1024 × 1024 on one core, 0.6 s with eight processes. As PNG with eight processes stone took 4.8 s, steel 3.0 s, cloth 3.3 s and the oak 1.9 s, at a load of 26.
 
 Oak with all its maps at 1024 × 1024, at a load of 14: 1.4 s as PNG, 4.4 s as KTX2 with eight processes; 3.2 s and 27 s with one. A draft takes 2.5 s and 15 s,
 nearly all of it for the normal map, as BC5 knows no efforts.

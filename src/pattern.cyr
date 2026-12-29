@@ -126,25 +126,242 @@ fn hada_rings(u: f64, v: f64, rings, wander: f64, seed, ring): f64 {
 # is below 0.
 struct HadaBrick { number; x: f64; y: f64; edge: f64; }
 
-# Which brick of a wall lies at (u, v): `rows` rows of `across` bricks, every other row shifted by half a brick.
-# `joint` is the joint's width, as a part of the texture's width; the texture is square. With an odd number of rows the
-# first and the last are not shifted against each other.
-fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+# Where (u, v) lies on a wall of `rows` rows of `across` bricks, of which every other is moved by `shift` bricks.
+fn _hada_wall(u: f64, v: f64, across, rows, shift: f64, joint: f64, b: *HadaBrick): i64 {
     var y: f64 = v * f64_from(rows);
     var top: f64 = f64_floor(y);
     var row = _hada_around(f64_to(top), rows);
-    var x: f64 = u * f64_from(across) + 0.5 * f64_from(row & 1);
+    var x: f64 = u * f64_from(across) + shift * f64_from(row & 1);
     var left: f64 = f64_floor(x);
     b.number = row * across + _hada_around(f64_to(left), across);
     b.x = x - left;
     b.y = y - top;
-    var side: f64 = b.x;                             # to the nearer end of the brick, and to the nearer long side
-    if (side > 0.5) { side = 1.0 - side; }
-    var end: f64 = b.y;
-    if (end > 0.5) { end = 1.0 - end; }
-    side = side / f64_from(across);
-    end = end / f64_from(rows);
-    if (end < side) { side = end; }
-    b.edge = side - 0.5 * joint;
+    b.edge = _hada_inside_by(b.x, b.y, f64_from(across), f64_from(rows)) - 0.5 * joint;
     return 0;
+}
+
+# How far the place (x, y), from 0 to 1 over a rectangle, is from its nearest side, as a part of the texture's width,
+# when `across` of them fit beside each other and `down` below each other.
+fn _hada_inside_by(x: f64, y: f64, across: f64, down: f64): f64 {
+    if (x > 0.5) { x = 1.0 - x; }
+    if (y > 0.5) { y = 1.0 - y; }
+    x = x / across;
+    y = y / down;
+    if (y < x) { return y; }
+    return x;
+}
+
+# Which brick of a wall lies at (u, v): `rows` rows of `across` bricks, every other row shifted by half a brick.
+# `joint` is the joint's width, as a part of the texture's width; the texture is square. With an odd number of rows the
+# first and the last are not shifted against each other.
+fn hada_bricks(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+    return _hada_wall(u, v, across, rows, 0.5, joint, b);
+}
+
+# Which tile lies at (u, v): the same without a shift, so that the joints cross.
+fn hada_tiles(u: f64, v: f64, across, rows, joint: f64, b: *HadaBrick): i64 {
+    return _hada_wall(u, v, across, rows, 0.0, joint, b);
+}
+
+# Which plank of a floor lies at (u, v). They run down the texture, `across` side by side and in each of these `down`
+# one behind the other, from half to one and a half times as long as they are on average.
+fn hada_planks(u: f64, v: f64, across, down, joint: f64, seed, b: *HadaBrick): i64 {
+    var x: f64 = u * f64_from(across);
+    var left: f64 = f64_floor(x);
+    var column = _hada_around(f64_to(left), across);
+    seed = _hada_mix(seed) + 3 * column;
+    var y: f64 = v * f64_from(down) + hada_random(0, seed);
+    var n = f64_to(f64_floor(y));
+    var from: f64 = _hada_cut(n, down, seed);
+    var to: f64 = from;
+    if (y < from) {
+        n = n - 1;
+        from = _hada_cut(n, down, seed);
+    } else { to = _hada_cut(n + 1, down, seed); }
+    b.number = column * down + _hada_around(n, down);
+    b.x = x - left;
+    b.y = (y - from) / (to - from);
+    b.edge = _hada_inside_by(b.x, b.y, f64_from(across), f64_from(down) / (to - from)) - 0.5 * joint;
+    return 0;
+}
+
+# Where plank `n` of a row begins, when they are 1 long on average.
+fn _hada_cut(n, down, seed): f64 { return f64_from(n) + 0.5 * hada_random(1 + _hada_around(n, down), seed); }
+
+# A place among cells, such as stones or the grains of leather. `number` is the cell's, from 0. Its middle lies `x` to
+# the left of the place and `y` above it, so `far` away. `edge` is how far the border to the next cell is. All of them
+# are parts of the texture's width.
+struct HadaCell { number; x: f64; y: f64; far: f64; edge: f64; }
+
+# The middle of the cell in column `i` and row `j` of a grid that is `w` by `h` wide, seen from (u, v): into `at`. How
+# far it lies from the middle of its field, by chance, is up to `uneven` / 2 of it.
+fn _hada_middle(i, j, w: f64, h: f64, uneven: f64, chance, u: f64, v: f64, at: *f64): i64 {
+    var x: f64 = f64_from(chance & 0xFFFFFFFF) / 4294967296.0;
+    var y: f64 = f64_from(chance >> 32) / 4294967296.0;
+    at[0] = (f64_from(i) + 0.5 + uneven * (x - 0.5)) * w - u;
+    at[1] = (f64_from(j) + 0.5 + uneven * (y - 0.5)) * h - v;
+    return 0;
+}
+
+# How near a middle in field `k` can be, counted from the one that the place is in, at `part` of its width `w`.
+fn _hada_away(k, part: f64, uneven: f64, w: f64): f64 {
+    var from: f64 = f64_from(k) + 0.5 - 0.5 * uneven - part;
+    if (from > 0.0) { return from * w; }
+    from = -from - uneven;
+    if (from > 0.0) { return from * w; }
+    return 0.0;
+}
+
+# 0, 1, -1, 2, -2 and so on for 0, 1, 2, 3, 4.
+fn _hada_outwards(n): i64 {
+    if ((n & 1) == 1) { return (n + 1) >> 1; }
+    return -(n >> 1);
+}
+
+# Which cell lies at (u, v). There are `across` by `down` of them, and each place belongs to the nearest middle (Worley
+# 1996). `uneven` says how far the middles stand from an even grid: 0 gives tiles, 1 the most different shapes. Cells
+# that are nearly as wide as high are the quickest.
+fn hada_cells(u: f64, v: f64, across, down, uneven: f64, seed, c: *HadaCell): i64 {
+    var w: f64 = 1.0 / f64_from(across);
+    var h: f64 = 1.0 / f64_from(down);
+    var left = f64_to(f64_floor(u * f64_from(across)));
+    var top = f64_to(f64_floor(v * f64_from(down)));
+    var part_x: f64 = u * f64_from(across) - f64_from(left);
+    var part_y: f64 = v * f64_from(down) - f64_from(top);
+    seed = _hada_mix(seed);
+    # No place is farther from its own field's middle than this, and so none from the nearest one.
+    var reach: f64 = 1.001 * (0.5 + 0.5 * uneven) * f64_sqrt(w * w + h * h);
+    var wide = 3 + 2 * f64_to(2.0 * reach / w + 0.5 * uneven + 0.5);
+    var high = 3 + 2 * f64_to(2.0 * reach / h + 0.5 * uneven + 0.5);
+    var at: f64[2];
+    var x: f64 = 0.0;                                # the nearest middle
+    var y: f64 = 0.0;
+    var best_i = 0;
+    var best_j = 0;
+    var near: f64 = reach * reach;                   # squared, as all distances are at first
+    for (var a = 0; a < wide; a = a + 1) {
+        var i = _hada_outwards(a);
+        var aside: f64 = _hada_away(i, part_x, uneven, w);
+        if (aside * aside > near) { continue; }
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var b = 0; b < high; b = b + 1) {
+            var j = _hada_outwards(b);
+            var below: f64 = _hada_away(j, part_y, uneven, h);
+            if (aside * aside + below * below > near) { continue; }
+            var chance = _hada_mix(column + _hada_around(top + j, down));
+            _hada_middle(left + i, top + j, w, h, uneven, chance, u, v, &at);
+            var far: f64 = at[0] * at[0] + at[1] * at[1];
+            if (far >= near) { continue; }
+            near = far;
+            x = at[0];
+            y = at[1];
+            best_i = i;
+            best_j = j;
+        }
+    }
+    var inner: f64 = f64_sqrt(near);
+    c.number = _hada_around(top + best_j, down) * across + _hada_around(left + best_i, across);
+    c.x = -x;
+    c.y = -y;
+    c.far = inner;
+    # The border to another cell is the line that is as far from its middle as from this one. It lies at least half the
+    # difference of their distances away: that says how far one has to look. No cell reaches farther than `reach` from
+    # its middle, so there is a border before that.
+    var limit: f64 = 2.0 * reach - inner;
+    var edge: f64 = 2.0 * reach;
+    for (var a = 0; a < wide; a = a + 1) {
+        var i = _hada_outwards(a);
+        var aside: f64 = _hada_away(i, part_x, uneven, w);
+        if (aside > limit) { continue; }
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var b = 0; b < high; b = b + 1) {
+            var j = _hada_outwards(b);
+            var below: f64 = _hada_away(j, part_y, uneven, h);
+            if (aside * aside + below * below > limit * limit || (i == best_i && j == best_j)) { continue; }
+            var chance = _hada_mix(column + _hada_around(top + j, down));
+            _hada_middle(left + i, top + j, w, h, uneven, chance, u, v, &at);
+            var dx: f64 = at[0] - x;
+            var dy: f64 = at[1] - y;
+            var apart: f64 = f64_sqrt(dx * dx + dy * dy);
+            if (apart == 0.0) { continue; }
+            var border: f64 = (at[0] * at[0] + at[1] * at[1] - near) / (2.0 * apart);
+            if (border >= edge) { continue; }
+            edge = border;
+            if (inner + 2.002 * edge < limit) { limit = inner + 2.002 * edge; }
+        }
+    }
+    if (edge < 0.0) { edge = 0.0; }
+    c.edge = edge;
+    return 0;
+}
+
+# A place on cloth. `number` is that of the thread on top, from 0: first those that run down, then those that run
+# across. `runs` is 1 when it runs down, and 0 when across. `side` goes from -1 at one side of the thread to 1 at the
+# other, and `along` from 0, where it comes up, to 1, where it goes under again. `height` is 1 on top of it and 0 at
+# its rim.
+struct HadaThread { number; runs; side: f64; along: f64; height: f64; }
+
+# Which thread lies on top at (u, v) in cloth of which a pattern repeats `across` by `down` times. A thread that runs
+# down lies over `over` others and then under `under`: 1 and 1 is plain cloth, 2 and 1 or 3 and 1 a twill as in jeans,
+# with its slanted ribs. There are over + under threads in the pattern each way.
+fn hada_weave(u: f64, v: f64, across, down, over, under, t: *HadaThread): i64 {
+    var n = over + under;
+    var x: f64 = u * f64_from(across * n);
+    var y: f64 = v * f64_from(down * n);
+    var left: f64 = f64_floor(x);
+    var top: f64 = f64_floor(y);
+    x = x - left;
+    y = y - top;
+    var i = f64_to(left);
+    var j = f64_to(top);
+    var phase = _hada_around(i + j, n);
+    if (phase < over) {
+        t.number = _hada_around(i, across * n);
+        t.runs = 1;
+        t.side = 2.0 * x - 1.0;
+        t.along = (f64_from(phase) + y) / f64_from(over);
+    } else {
+        t.number = across * n + _hada_around(j, down * n);
+        t.runs = 0;
+        t.side = 2.0 * y - 1.0;
+        t.along = (f64_from(phase - over) + x) / f64_from(under);
+    }
+    var end: f64 = 2.0 * t.along - 1.0;
+    t.height = (1.0 - t.side * t.side) * (1.0 - end * end * end * end);
+    return 0;
+}
+
+# Scratches in every direction: 0 beside them, up to 1 in the middle of one. There are `across` by `across`, each at a
+# place, of a length and as deep as chance has it. None is longer than `long`, and all are `wide`, both as parts of the
+# texture's width. Short ones are quicker.
+#must_use
+fn hada_scratches(u: f64, v: f64, across, long: f64, wide: f64, seed): f64 {
+    var w: f64 = 1.0 / f64_from(across);
+    var left = f64_to(f64_floor(u * f64_from(across)));
+    var top = f64_to(f64_floor(v * f64_from(across)));
+    var reach: f64 = 0.5 * (long + wide);
+    var k = 1 + f64_to(reach * f64_from(across));
+    seed = _hada_mix(seed);
+    var at: f64[2];
+    var most: f64 = 0.0;
+    for (var i = -k; i <= k; i = i + 1) {
+        var column = _hada_mix(seed + _hada_around(left + i, across));
+        for (var j = -k; j <= k; j = j + 1) {
+            var chance = _hada_mix(column + _hada_around(top + j, across));
+            _hada_middle(left + i, top + j, w, w, 1.0, chance, u, v, &at);
+            if (at[0] * at[0] + at[1] * at[1] >= reach * reach) { continue; }
+            chance = _hada_mix(chance);
+            # A point on the circle for a number from -1 to 1, without a sine: half the circle is enough for a line.
+            var t: f64 = f64_from(chance & 0xFFFFFFFF) / 2147483648.0 - 1.0;
+            var c: f64 = (1.0 - t * t) / (1.0 + t * t);
+            var s: f64 = 2.0 * t / (1.0 + t * t);
+            var a: f64 = 2.0 * (at[0] * c + at[1] * s) / (long * (0.3 + 0.7 * f64_from(chance >> 32) / 4294967296.0));
+            var b: f64 = 2.0 * (at[1] * c - at[0] * s) / wide;
+            if (!(f64_abs(a) < 1.0 && f64_abs(b) < 1.0)) { continue; }
+            var strong: f64 = 0.3 + 0.7 * f64_from(_hada_mix(chance) & 0xFFFFFFFF) / 4294967296.0;
+            strong = strong * (1.0 - b * b) * (1.0 - a * a * a * a);
+            if (strong > most) { most = strong; }
+        }
+    }
+    return most;
 }

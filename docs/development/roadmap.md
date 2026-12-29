@@ -67,12 +67,14 @@ oak again.
 
 *Done when* stone, steel and cloth stand beside the oak, each with all its maps and without a seam, and a model of katachi wears one of them.
 
-- [ ] **6.1 More patterns**: cells for stone and leather, threads for cloth, scratches, planks and tiles. Each repeats without a seam and is compared with a second
+- [x] **6.0 Names stay in their folder on Windows too** (2026-12-29). A `\` in a name led out of it, and `--prune` followed a made-up state there.
+- [x] **6.1 More patterns** (2026-12-29): cells for stone and leather, threads for cloth, scratches, planks and tiles. Each repeats without a seam and is compared with a second
       calculation, as the first ones are.
-- [ ] **6.2 What needs its neighbours.** A texel knows only its own place ([ADR 0002](../adr/0002-computed-textures-are-programs.md)). A second pass over the finished
-      heights gives what it can't know: how open a place is to the light, worn edges, dirt in the corners.
-- [ ] **6.3 Stone, steel and cloth** as examples with parameters and pictures.
-- [ ] **6.4 Heights with 16 bits.** They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5).
+- [x] **6.2 What needs its neighbours** (2026-12-29). A texel knows only its own place ([ADR 0002](../adr/0002-computed-textures-are-programs.md)). A pass over the
+      heights gives what it can't know: how open a place is to the light, worn edges, dirt in the corners ([ADR 0019](../adr/0019-heights-first.md)).
+- [x] **6.3 Stone, steel and cloth** (2026-12-29) as examples with parameters and pictures. A model of katachi that wears one is still to come, in its repository.
+- [ ] **6.4 Heights with 16 bits.** They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and
+      it is the newest (2026-12-29).
 - [ ] **Release 0.4.0**
 
 ## 0.5.0 — Ready for the frontend (M7, hada's half)

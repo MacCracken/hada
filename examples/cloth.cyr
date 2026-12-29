@@ -1,0 +1,84 @@
+# cloth.cyr — denim: dyed threads run down and lie over pale ones that run across, twisted, each a little different, and
+# paler where they stand out and are rubbed.
+#
+# Build it:   cyrius build examples/cloth.cyr build/cloth
+# Use it:     build/cloth params
+#             build/cloth build out/ --set over=1 --set under=1
+
+include "src/lib.cyr"
+
+# What a texel needs to know.
+struct Cloth { seed; ribs; over; under; dye; worn: f64; }
+
+# Its parameters.
+fn declare(p: *HadaParams) {
+    hada_whole(p, "ribs", 12, 1, 200, "how often the weave repeats across and down");
+    hada_whole(p, "over", 3, 1, 8, "how many threads each dyed one lies over; 3 and 1 is denim, 1 and 1 linen");
+    hada_whole(p, "under", 1, 1, 8, "how many it then lies under");
+    hada_whole(p, "dye", 3099758, 0, 16777215, "the color of the dyed threads: 65536 * red + 256 * green + blue");
+    hada_number(p, "worn", 0.4, 0.0, 1.0, "how much of the dye is rubbed off");
+    hada_number(p, "depth", 0.01, 0.0, 0.1, "how thick the threads are, as a part of the width");
+    return 0;
+}
+
+# How high it is.
+fn shape(t: *HadaTexel, c: *Cloth) {
+    var w: HadaThread;
+    # No thread runs quite straight.
+    var du: f64 = 0.0015 * hada_noise(t.u, t.v, c.ribs, 3, c.seed + 10);
+    var dv: f64 = 0.0015 * hada_noise(t.u, t.v, 3, c.ribs, c.seed + 20);
+    hada_weave(t.u + du, t.v + dv, c.ribs, c.ribs, c.over, c.under, &w);
+    # The yarn is twisted: slanted ridges, two for each thread that it crosses.
+    var many: f64 = f64_from(c.under);
+    if (w.runs == 1) { many = f64_from(c.over); }
+    var turn: f64 = 2.0 * many * w.along + 0.5 * w.side;
+    turn = turn - f64_floor(turn);
+    turn = 4.0 * turn * (1.0 - turn);
+    var thick: f64 = 0.85 + 0.15 * hada_random(w.number, c.seed);
+    t.height = thick * f64_sqrt(w.height) * (0.82 + 0.18 * turn);
+    return 0;
+}
+
+# What it looks like.
+fn texel(t: *HadaTexel, c: *Cloth) {
+    var w: HadaThread;
+    var du: f64 = 0.0015 * hada_noise(t.u, t.v, c.ribs, 3, c.seed + 10);
+    var dv: f64 = 0.0015 * hada_noise(t.u, t.v, 3, c.ribs, c.seed + 20);
+    hada_weave(t.u + du, t.v + dv, c.ribs, c.ribs, c.over, c.under, &w);
+    var cloud: f64 = hada_layers(t.u, t.v, 4, 4, 4, c.seed + 30);
+    var fibre: f64 = hada_noise(t.u, t.v, 40 * c.ribs / 4, 40 * c.ribs / 4, c.seed + 40);
+
+    if (w.runs == 1) {
+        hada_paint(t, c.dye);
+        hada_shade(t, 0.75 + 0.5 * hada_random(w.number, c.seed + 1));
+        var rubbed: f64 = hada_smooth(1.6 * t.bend + 0.7 * t.height - 0.55 + 0.6 * cloud + 0.25 * fibre);
+        hada_blend(t, 0xB9C4D2, 0.9 * c.worn * rubbed);
+    } else {
+        hada_paint(t, 0xD8D3C4);
+        hada_shade(t, 0.85 + 0.2 * hada_random(w.number, c.seed + 2));
+        hada_blend(t, c.dye, 0.18);                  # some of the dye has run
+    }
+    hada_shade(t, (1.0 + 0.12 * fibre + 0.12 * cloud) * (0.55 + 0.45 * t.open));
+
+    t.roughness = 0.9 + 0.08 * fibre;
+    t.occlusion = t.open;
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var c: Cloth;
+    c.seed = m.seed * 1000;
+    c.ribs = hada_param_whole(p, "ribs");
+    c.over = hada_param_whole(p, "over");
+    c.under = hada_param_whole(p, "under");
+    c.dye = hada_param_whole(p, "dye");
+    c.worn = hada_param(p, "worn");
+    m.depth = hada_param(p, "depth");
+    m.reach = 0.02;
+    hada_shape(m, &shape, &c);
+    return hada_fill(m, &texel, &c);
+}
+
+var r = hada_main("cloth", &declare, &build);
+sys_exit_group(r);
