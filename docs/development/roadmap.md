@@ -13,7 +13,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | **0.2.0** | A whole folder | M4 | released 2026-12-28 |
 | **0.3.0** | Everything in one build | M5 | released 2026-12-29 |
 | **0.4.0** | More surfaces | M6 | released 2026-12-29 |
-| **0.5.0** | Ready for the frontend | M7, hada's half | next |
+| **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
 | **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -75,12 +75,13 @@ oak again.
 - [x] **6.3 Stone, steel and cloth** (2026-12-29) as examples with parameters and pictures. The stool of katachi has a cushion of the cloth.
 - [x] **Release 0.4.0** (2026-12-29)
 
-## 0.5.0 — Ready for the frontend (M7, hada's half)
+## 0.5.0 — Ready for the frontend (M7, hada's half) ✅
 
 The window is the first step of the frontend, in a repository of its own, and katachi has [its own half](https://github.com/MacCracken/katachi/blob/main/docs/development/roadmap.md)
 of the same release. This is what the frontend needs from hada.
 
-*Done when* the frontend shows a slider for each parameter of the oak, and the surface on the model follows while it is moved.
+*Done when* the frontend shows a slider for each parameter of the oak, and the surface on the model follows while it is moved. **hada's half is there; the frontend isn't yet**, so the
+window itself is still to show it. Until then a program without a window stands in for it: the maps follow, and katachi's stool takes them from memory.
 
 - [x] **7.1 A texture without a program of its own** (2026-12-29). Another program includes it, asks for its parameters and gets its maps in memory, without a file and
       without a command line ([ADR 0020](../adr/0020-a-texture-inside-another-program.md)). They go straight onto a material of katachi: its stool with maps from memory
@@ -94,7 +95,7 @@ of the same release. This is what the frontend needs from hada.
       phase 7.2 ([ADR 0023](../adr/0023-programs-and-lists.md)).
 - [x] **6.4 Heights with 16 bits** (2026-12-29), moved here from 0.4.0. A PNG with 16 bits gives them all to its normal map, so gentle slopes have no steps. chitra 1.5.0 keeps
       them (T5).
-- [ ] **Release 0.5.0**
+- [x] **Release 0.5.0** (2026-12-29)
 
 Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the
 window does.

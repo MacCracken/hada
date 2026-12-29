@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+Ready for a window: another program can have a texture with a slider for each parameter, and build a folder while it goes on drawing. Heights keep all of their 16 bits.
+Whoever writes textures should look at Changed: their functions now run in several threads.
+
 ### Added
 - **`HadaTexture`** — another program can include a computed texture, ask for its parameters, change them and get the maps in memory, without a file or a command line
   ([guide](docs/guides/in-another-program.md), [ADR 0020](docs/adr/0020-a-texture-inside-another-program.md)). The bytes are those that the texture's own program writes.
@@ -23,6 +28,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Threads compute the texels of a texture, where processes did. On Windows that is about six times as fast as before, as there was only one. The bytes are the same.
   **The functions of a texture must not write to global variables.**
 - `hada_usual_processes` knows how many processors Windows has. It said 1.
+- `HadaOptions`, `HadaHow` and `HadaJob` have one more field, `stop`. `hada_options` sets it, and so does `memset`. Whoever fills such a record by hand has to set it to 0.
 - `hada_fill` and `hada_shape` refuse `m.processes` below 1 or above 64. More than 64 wrote past the end of a list. The commands never let such a number through.
 
 ## [0.4.0] - 2026-12-29

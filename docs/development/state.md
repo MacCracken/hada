@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.4.0**, released on 2026-12-29, as 0.3.0 was. 0.1.0 and 0.2.0 are from the day before.
+**0.5.0**, released on 2026-12-29, as 0.4.0 and 0.3.0 were. 0.1.0 and 0.2.0 are from the day before.
 
 ## Where it stands
 
@@ -32,12 +32,13 @@
 - **M5 is done** with that: one build makes painted, packed and computed textures.
 - **Phases 6.1 to 6.3 are done**: cells, cloth, scratches, planks and tiles; what a texel knows of its neighbours; stone, steel and cloth.
 - **M6 is done** with that: the stool of katachi 0.1.2 has a cushion of the cloth.
-- **Phase 7.1 is done**, not released yet: another program includes a texture and gets its maps in memory ([guide](../guides/in-another-program.md)).
-- **Phase 7.2 is done**, not released yet: the maps follow a slider, small ones first, made by threads while the window goes on drawing.
-- **Phase 7.3 is done**, not released yet: a whole build is one call, which a window can follow and stop ([guide](../guides/a-whole-folder.md#from-another-program)).
+- **Phase 7.1 is done**: another program includes a texture and gets its maps in memory ([guide](../guides/in-another-program.md)).
+- **Phase 7.2 is done**: the maps follow a slider, small ones first, made by threads while the window goes on drawing.
+- **Phase 7.3 is done**: a whole build is one call, which a window can follow and stop ([guide](../guides/a-whole-folder.md#from-another-program)).
 - **7.4 is decided**: what is made in the window is saved as a list of steps, beside the programs ([ADR 0023](../adr/0023-programs-and-lists.md)).
 - **Phase 6.4 is done**: a normal map from a PNG with 16 bits a channel uses them all.
-- **Next: the release 0.5.0**, with 6.4 and 7.1 to 7.4 ([roadmap](roadmap.md)).
+- **M7 is done**, hada's half of it. That the surface follows on the model is for the frontend to show.
+- **Next: 0.6.0, in the engine**, once kiran's port is done. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
 
 ## Toolchain
 
