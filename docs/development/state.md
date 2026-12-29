@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.3.0**, released on 2026-12-29. 0.1.0 and 0.2.0 are from the day before.
+**0.4.0**, released on 2026-12-29, as 0.3.0 was. 0.1.0 and 0.2.0 are from the day before.
 
 ## Where it stands
 
@@ -30,9 +30,10 @@
 - **Phase 5.4 is done**: with `cutoff` a leaf keeps its size in every level.
 - **Phase 5.5 is done**: small images are made side by side.
 - **M5 is done** with that: one build makes painted, packed and computed textures.
-- **Phases 6.1 to 6.3 are done**, not released: cells, cloth, scratches, planks and tiles; what a texel knows of its neighbours; stone, steel and cloth.
-- **6.4 waits for chitra**, which gives 8 bits of a PNG with 16. 1.4.2 is the newest and the one that is pinned.
-- **To finish M6** a model of katachi has to wear one of the three ([roadmap](roadmap.md)).
+- **Phases 6.1 to 6.3 are done**: cells, cloth, scratches, planks and tiles; what a texel knows of its neighbours; stone, steel and cloth.
+- **M6 is done** with that: the stool of katachi 0.1.2 has a cushion of the cloth.
+- **6.4 waits for chitra**, which gives 8 bits of a PNG with 16. 1.4.2 is the newest and the one that is pinned. It has moved to 0.5.0.
+- **Next: 0.5.0, ready for the frontend**: textures in memory, small previews, the build as one call ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -82,5 +83,5 @@ nearly all of it for the normal map, as BC5 knows no efforts.
 
 ## Users
 
-- katachi: the oak of its stool, as three PNG files in its `examples/textures/` ([ADR 0007](../adr/0007-katachi-first.md)). It holds the files and doesn't
+- katachi: the oak and the cloth of its stool, as six PNG files in its `examples/textures/` ([ADR 0007](../adr/0007-katachi-first.md)). It holds the files and doesn't
   depend on hada. The gate keeps their digests, so a change to them shows here

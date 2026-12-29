@@ -2,14 +2,21 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
+
+More surfaces: stone, steel and cloth stand beside the oak, and a texture can know its edges and corners. Whoever uses `hada build --prune` on Windows should update.
 
 ### Added
-- **pattern** — cells for stone and leather, cloth in any weave, scratches, planks and tiles ([guide](docs/guides/patterns.md)). Each repeats without a seam, and is compared
-  with a second calculation.
+- **pattern** — cells for stone and leather, cloth in any weave, scratches, planks and tiles ([guide](docs/guides/patterns.md)). Each repeats without a seam. All but
+  the tiles, which are bricks without a shift, are compared with a second calculation.
 - **`hada_shape`** — a computed texture can give its heights first. Every texel then knows how open it is to the light, and whether it lies on an edge or in a corner: for
   occlusion, worn paint and dirt ([guide](docs/guides/writing-a-texture.md), [ADR 0019](docs/adr/0019-heights-first.md)).
-- [examples/stone.cyr](examples/stone.cyr), [steel.cyr](examples/steel.cyr) and [cloth.cyr](examples/cloth.cyr), beside the oak.
+- [examples/stone.cyr](examples/stone.cyr), [steel.cyr](examples/steel.cyr) and [cloth.cyr](examples/cloth.cyr), beside the oak. The stool of
+  [katachi](https://github.com/MacCracken/katachi) 0.1.2 has a cushion of the cloth.
+
+### Changed
+- Heights with 16 bits (6.4) move to 0.5.0: chitra 1.4.2 gives 8 of them.
+- The gate fails when `cyrius lint` can't read a file. It said nothing before.
 
 ### Security
 - On Windows a name with `\` could lead out of the folder for the files: `file` in a `hada.toml`, and a path in a `hada.state`, whose file `hada build --prune` then took

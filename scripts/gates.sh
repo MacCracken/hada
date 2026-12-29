@@ -30,7 +30,7 @@ part_hygiene() {
     done
     # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
     for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr; do
-        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! cyrius lint "$f" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $f"
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     grep -q "^fn hada_version(): cstring { return \"$(tr -d '[:space:]' < VERSION)\"; }$" src/state.cyr \
@@ -260,7 +260,7 @@ assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || 
     "$hada" atlas "$d/sheet.cyr" "$d/pair" --kind color > /dev/null || bad "an atlas as a source file"
     for i in ramp-1 bytes sheet; do
         cyrius fmt --check "$d/$i.cyr" > /dev/null || bad "the format of $i.cyr"
-        ! cyrius lint "$d/$i.cyr" 2>&1 | grep 'warn line' || bad "lint of $i.cyr"
+        ! cyrius lint "$d/$i.cyr" 2>&1 | grep -E 'warn line|NOT run' || bad "lint of $i.cyr"
     done
     cat > "$d/reader.cyr" <<CYR
 include "src/lib.cyr"
@@ -415,9 +415,10 @@ art/a-height.png: seam-sides|art/b.gif: odd-sides|art/c.png: rules|art/c.png: un
     for i in color normal orm; do cmp "$d/one/steel-$i.ktx2" "$d/many/steel-$i.ktx2" || bad "steel is another one with seven processes"; done
     rm -r "$d/one" "$d/many"
     echo "the examples draw the pictures in docs/images, and none has a seam"
-    # The oak of katachi's stool, as its examples/textures/README.md makes it.
+    # The oak and the cloth of katachi's stool, as its examples/textures/README.md makes them.
     "$OUT/oak" build "$d/stool" --png --set size=512 --set rings=22 > /dev/null || bad "the stool's oak"
-    (cd "$d/stool" && sha256sum --check --quiet -) < tests/golden/stool.sha256 || bad "katachi's stool would get another oak"
+    "$OUT/cloth" build "$d/stool" --png --set size=256 --set ribs=6 > /dev/null || bad "the stool's cloth"
+    (cd "$d/stool" && sha256sum --check --quiet -) < tests/golden/stool.sha256 || bad "katachi's stool would get another oak or cloth"
     "$OUT/oak" check --set size=256 > "$d/told" && [ "$(cat "$d/told")" = "oak: 0 problems" ] || bad "oak has a seam"
     "$OUT/oak" build "$d/one" --set size=64 --jobs 1 > /dev/null && "$OUT/oak" build "$d/many/" --set size=64 --jobs 7 > /dev/null \
         && diff -r "$d/one" "$d/many" || bad "oak is another one with seven processes"
@@ -508,7 +509,7 @@ PY
         cyrius build "$OUT/$i.cyr" "$OUT/$i" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the $i.cyr of the guide"; }
         "$OUT/$i" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the $i.cyr of the guide"; }
     done
-    echo "textures are made, checked and refused, the guide's works, and the stool's oak is the same"
+    echo "textures are made, checked and refused, the guide's works, and the stool's oak and cloth are the same"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }

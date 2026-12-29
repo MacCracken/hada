@@ -12,8 +12,8 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | **0.1.0** | From an image to a texture | M1 to M3 | released 2026-12-28 |
 | **0.2.0** | A whole folder | M4 | released 2026-12-28 |
 | **0.3.0** | Everything in one build | M5 | released 2026-12-29 |
-| **0.4.0** | More surfaces | M6 | next |
-| **0.5.0** | Ready for the frontend | M7, hada's half | |
+| **0.4.0** | More surfaces | M6 | released 2026-12-29 |
+| **0.5.0** | Ready for the frontend | M7, hada's half | next |
 | **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -63,7 +63,7 @@ oak again.
       began. Several at a time take about half as long.
 - [x] **Release 0.3.0** (2026-12-29)
 
-## 0.4.0 — More surfaces (M6)
+## 0.4.0 — More surfaces (M6) ✅
 
 *Done when* stone, steel and cloth stand beside the oak, each with all its maps and without a seam, and a model of katachi wears one of them.
 
@@ -72,10 +72,8 @@ oak again.
       calculation, as the first ones are.
 - [x] **6.2 What needs its neighbours** (2026-12-29). A texel knows only its own place ([ADR 0002](../adr/0002-computed-textures-are-programs.md)). A pass over the
       heights gives what it can't know: how open a place is to the light, worn edges, dirt in the corners ([ADR 0019](../adr/0019-heights-first.md)).
-- [x] **6.3 Stone, steel and cloth** (2026-12-29) as examples with parameters and pictures. A model of katachi that wears one is still to come, in its repository.
-- [ ] **6.4 Heights with 16 bits.** They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and
-      it is the newest (2026-12-29).
-- [ ] **Release 0.4.0**
+- [x] **6.3 Stone, steel and cloth** (2026-12-29) as examples with parameters and pictures. The stool of katachi has a cushion of the cloth.
+- [x] **Release 0.4.0** (2026-12-29)
 
 ## 0.5.0 — Ready for the frontend (M7, hada's half)
 
@@ -92,6 +90,8 @@ of the same release. This is what the frontend needs from hada.
       whoever builds a folder has to write it again.
 - [ ] **7.4 A decision**: is a texture from the window a program, a graph of nodes, or both? katachi has the same question about models (its phase 7.2), and there should
       be one answer.
+- [ ] **6.4 Heights with 16 bits**, moved here from 0.4.0. They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and
+      it is the newest (2026-12-29).
 - [ ] **Release 0.5.0**
 
 ## 0.6.0 — In the engine (M8)
