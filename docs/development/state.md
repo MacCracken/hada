@@ -38,7 +38,7 @@
 - **7.4 is decided**: what is made in the window is saved as a list of steps, beside the programs ([ADR 0023](../adr/0023-programs-and-lists.md)).
 - **Phase 6.4 is done**: a normal map from a PNG with 16 bits a channel uses them all.
 - **M7 is done**, hada's half of it. That the surface follows on the model is for the frontend to show.
-- **The rules are CYML** since 0.5.1: `hada.cyml`, read with `bayan_cyml_split`. TOML is gone.
+- **The rules are CYML or TOML** since 0.5.1: `hada.cyml`, or `hada.toml` when there is none.
 - **Next: 0.6.0, in the engine**, once kiran's port is done. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
 
 ## Toolchain

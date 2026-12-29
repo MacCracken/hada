@@ -37,7 +37,7 @@ build/hada build game/hada.cyml --effort draft    # another one, and everything 
 
 `textures/ui/button.png` becomes `build/textures/ui/button.ktx2`.
 
-The name of the file has to end in `.cyml`.
+The file can be TOML as well: `hada build` takes `hada.toml` when there is no `hada.cyml`. The keys are the same.
 
 ### Notes
 

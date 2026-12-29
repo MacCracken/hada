@@ -2865,7 +2865,7 @@ fn _hada_write(title: cstring, im: *HadaImage, kind, from: cstring, to: cstring,
 
 # --- rules.cyr ---
 
-# rules.cyr — which image is to be treated how: a CYML file with rules by name or folder.
+# rules.cyr — which image is to be treated how: a file in CYML or TOML with rules by name or folder.
 #
 #     from = "textures"          # where the images are, seen from this file
 #     to = "build/textures"      # where the files go
@@ -3572,11 +3572,11 @@ fn hada_rules_parse(r: *HadaRules, bytes, len): i64 {
     memset(&state, 0, 256);
     var bad = HADA_ERR_NONE;
     var head = _hada_rules_head(bytes, len);
-    # bayan's reader for the keys and tables of a CYML file has its name from the older format.
+    # The keys and tables of a CYML file are those of TOML, so one reader does for both.
     var root = bayan_toml_v_parse_ctx_a(a, &state, bytes, head);
     if (root != 0) { bad = _hada_rules_take(r, root); }
     else {
-        bad = _hada_rules_fail(r, "this is no CYML", 0, 0);
+        bad = _hada_rules_fail(r, "this is neither CYML nor TOML", 0, 0);
         r.line = 1;
         for (var i = 0; i < bayan_toml_v_state_error_pos(&state) && i < head; i = i + 1) {
             if (load8(bytes + i) == 10) { r.line = r.line + 1; }

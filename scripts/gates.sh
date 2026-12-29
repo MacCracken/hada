@@ -384,13 +384,22 @@ assert r["failed"] == 1 and len(f["images"]) == 2 and f["at"] == f["images"][0] 
     cp tests/images/ramp.png "$d/packs/art/walls/steel-rough.png"
     for i in "atlas" "atlas a.ktx2" "atlas a.ktx2 b.png" "atlas a.jpg b.png --kind color" "atlas a.ktx2 b.png --kind color --gap 3" \
         "atlas a.ktx2 b.png --kind color --gap x" "atlas a.ktx2 b.png --kind color --format bc5" "atlas --kind color a.ktx2" \
-        "build a.cyml b.cyml" "build rules.txt" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
+        "build a.cyml b.cyml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
     "$hada" check nothing.png > /dev/null
     [ $? -eq 1 ] || bad "check, of a file that isn't there"
+    # The same rules in TOML: by name, and where build finds no hada.cyml. With both it takes hada.cyml.
+    mkdir -p "$d/both/art"
+    cp tests/images/ramp.png "$d/both/art"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/both/hada.toml"
+    (cd "$d/both" && ../../hada build) | tail -1 | grep -qx "1 file made" || bad "a hada.toml without being told"
+    "$hada" build "$d/both/hada.toml" | tail -1 | grep -qx "0 files made, 1 unchanged" || bad "a hada.toml by name"
+    "$hada" check "$d/both/hada.toml" | tail -1 | grep -q '^1 image, ' || bad "check, by a hada.toml"
+    sed 's/made/other/' "$d/both/hada.toml" > "$d/both/hada.cyml"
+    (cd "$d/both" && ../../hada build) | grep -q '^other/ramp.ktx2: ' || bad "hada.cyml before hada.toml"
     # By rules: as what they make of each image, and what the plan lacks. ramp.png is colored and partly transparent.
     mkdir -p "$d/look/art"
     cp tests/images/ramp.png "$d/look/art/a-height.png"

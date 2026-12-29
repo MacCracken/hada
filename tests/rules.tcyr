@@ -302,9 +302,9 @@ fn mistakes(r: *HadaRules) {
     refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\ncutoff = true\n", "cutoff", 1, "from 0 to 1");
     refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nrepeats = true\nonce = false\n", 0, 1,
       "opposites");
-    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "no CYML at all");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "neither CYML nor TOML");
     assert_eq(r.line, 4, "...in its fourth line");
-    assert(strstr(r.why, "no CYML") >= 0, "...and says so");
+    assert(strstr(r.why, "neither CYML nor TOML") >= 0, "...and says so");
     assert_eq(hada_rules_read(r, "no such file.cyml"), HADA_ERR_FILE, "no file");
     hada_rules_drop(r);
 

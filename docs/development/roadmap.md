@@ -14,7 +14,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | **0.3.0** | Everything in one build | M5 | released 2026-12-29 |
 | **0.4.0** | More surfaces | M6 | released 2026-12-29 |
 | **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
-| **0.5.1** | Rules in CYML | | released 2026-12-29 |
+| **0.5.1** | Rules in CYML too | | released 2026-12-29 |
 | **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -97,7 +97,7 @@ window itself is still to show it. Until then a program without a window stands 
 - [x] **6.4 Heights with 16 bits** (2026-12-29), moved here from 0.4.0. A PNG with 16 bits gives them all to its normal map, so gentle slopes have no steps. chitra 1.5.0 keeps
       them (T5).
 - [x] **Release 0.5.0** (2026-12-29)
-- [x] **Release 0.5.1** (2026-12-29): the rules of a folder are a CYML file, `hada.cyml`, and no longer TOML.
+- [x] **Release 0.5.1** (2026-12-29): the rules of a folder are a CYML file, `hada.cyml`, or a TOML file as before.
 
 Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the
 window does.

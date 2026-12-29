@@ -6,13 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.5.1] - 2026-12-29
 
-The rules of a folder are a CYML file, as everything else in Cyrius is. They were in TOML, which was a mistake. **Rename `hada.toml` to `hada.cyml`**: what stands in it stays as it is.
+The rules of a folder can be a CYML file, as everything else in Cyrius is, and that is now the usual form. TOML goes on working: a `hada.toml` needs no change.
 
 ### Changed
-- `hada build` looks for `hada.cyml`, and `hada build` and `hada check` take rules only from a file whose name ends in `.cyml`. A `hada.toml` isn't read any more.
-- When a file of rules can't be understood, the message is "this is no CYML".
+- `hada build` looks for `hada.cyml` first, and for `hada.toml` when there is none.
+- When a file of rules can't be understood, the message is "this is neither CYML nor TOML".
 
 ### Added
+- **`hada.cyml`** — `hada check` knows a file of rules by `.cyml` as well as by `.toml`.
 - Notes in the file of rules: below a line `---` is room for Markdown, which hada doesn't read ([guide](docs/guides/a-whole-folder.md#notes)).
 
 ## [0.5.0] - 2026-12-29

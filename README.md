@@ -55,7 +55,7 @@ meet. Without `--kind` it looks at sizes and edges only.
 
 **Many small images in one**: `hada atlas icons.ktx2 icons/ --kind color`. Beside it, `icons.json` says where each lies. No texel mixes two of them, at any level.
 
-**A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.cyml` say: what kind an image is by its name or folder, how large it may be,
+**A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.cyml` or `hada.toml` say: what kind an image is by its name or folder, how large it may be,
 with how much effort, and which images are packed into one. Computed textures go along with `--programs`. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
 
 | Option, for `.ktx2` | Does |
