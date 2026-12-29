@@ -1,0 +1,223 @@
+# texture.tcyr — computed textures inside another program: that it learns their parameters and changes them, that the
+# maps are those of the functions themselves, that several don't disturb each other, and that nothing is lost on an
+# error.
+
+#define HADA_NO_COMMANDS
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "examples/oak.cyr"
+include "examples/cloth.cyr"
+
+# The parameters of a plain texture.
+fn declare(p: *HadaParams) {
+    hada_whole(p, "grey", 128, 0, 255, "its color as a byte");
+    hada_number(p, "rough", 0.5, 0.0, 1.0, "how rough it is");
+    hada_whole(p, "fault", 0, 0, 3, "1 reads what isn't declared, 2 is too deep, 3 has no texels");
+    return 0;
+}
+
+# What a texel of it needs.
+struct Even { grey; rough: f64; }
+
+# One texel: the same everywhere, and rising to the right.
+fn texel(t: *HadaTexel, e: *Even) {
+    hada_paint(t, 0x010101 * e.grey);
+    t.roughness = e.rough;
+    t.height = t.u;
+    return 0;
+}
+
+# All of it.
+fn build(m: *HadaMaterial, p: *HadaParams) {
+    var e: Even;
+    var fault = hada_param_whole(p, "fault");
+    e.grey = hada_param_whole(p, "grey");
+    e.rough = hada_param(p, "rough");
+    if (fault == 1) { hada_param(p, "colour"); }
+    if (fault == 2) { m.depth = 2.0; }
+    if (fault == 3) { return 0; }
+    return hada_fill(m, &texel, &e);
+}
+
+# One that declares the same name twice.
+fn twice(p: *HadaParams) {
+    hada_whole(p, "size", 8, 4, 16, "there is one already");
+    return 0;
+}
+
+# The parameters of `t`.
+fn of(t: *HadaTexture): *HadaParams { return hada_texture_params(t); }
+
+# Number `i` of them.
+fn about(t: *HadaTexture, i): *HadaParam { return hada_param_about(of(t), i); }
+
+# 1 when each texel of map `kind` is `rgba`, written 0xAABBGGRR, and there are side by side of them.
+fn all_are(t: *HadaTexture, kind, side, rgba): i64 {
+    var im: *HadaImage = hada_texture_map(t, kind);
+    if (im == 0) { return 0; }
+    if (im.width != side || im.height != side) { return 0; }
+    for (var i = 0; i < side * side; i = i + 1) {
+        if ((load32(im.pixels + 4 * i) & 0xFFFFFFFF) != rgba) { return 0; }
+    }
+    return 1;
+}
+
+# 1 when the maps `kind` of the two have the same bytes.
+fn same(t: *HadaTexture, kind, im: *HadaImage): i64 {
+    var a: *HadaImage = hada_texture_map(t, kind);
+    if (a == 0 || a.width != im.width || a.height != im.height) { return 0; }
+    return memeq(a.pixels, im.pixels, 4 * a.width * a.height);
+}
+
+# What a window needs for its sliders.
+fn parameters() {
+    test_group("the parameters, for a window");
+    var t: HadaTexture;
+    assert_eq(hada_texture(&t, "even", &declare, &build), HADA_ERR_NONE, "a texture");
+    var p: *HadaParams = of(&t);
+    assert(p.count == 5 && streq(t.title, "even") == 1, "its two, those of every texture, and its title");
+    var a: *HadaParam = about(&t, 0);
+    assert(streq(a.name, "size") == 1 && a.value == 1024.0 && a.low == 4.0 && a.high == 8192.0, "the size comes first");
+    a = about(&t, 1);
+    assert(streq(a.name, "seed") == 1 && a.whole == 1, "then the seed");
+    a = about(&t, 3);
+    assert(streq(a.name, "rough") == 1 && streq(a.help, "how rough it is") == 1, "then its own, in their order");
+    assert(a.whole == 0 && a.initial == 0.5 && a.low == 0.0 && a.high == 1.0, "...with their ranges");
+    assert(about(&t, 5) == 0 && about(&t, -1) == 0, "and no others");
+    assert_eq(hada_param_set(p, "rough", 0.25), HADA_ERR_NONE, "a number is set");
+    assert(a.value == 0.25 && a.initial == 0.5, "...which leaves the default");
+    assert_eq(hada_param_set(p, "rough", 1.5), HADA_ERR_PARAM_RANGE, "too much");
+    assert_eq(hada_param_set(p, "rough", 0.0 / 0.0), HADA_ERR_PARAM_RANGE, "no number at all");
+    assert_eq(hada_param_set(p, "grey", 0.5), HADA_ERR_PARAM_VALUE, "half of a whole one");
+    assert_eq(hada_param_set(p, "gray", 1.0), HADA_ERR_PARAM_UNKNOWN, "another name");
+    assert(a.value == 0.25 && hada_param_whole(p, "grey") == 128 && p.error == 0, "and nothing has changed");
+    hada_texture_drop(&t);
+    assert(p.count == 0 && about(&t, 0) == 0, "none are left afterwards");
+    assert_eq(hada_texture_make(&t), HADA_ERR_SIZE, "...and nothing to make");
+    assert_eq(hada_texture(&t, "twice", &twice, &build), HADA_ERR_PARAM_TWICE, "a texture that declares wrongly");
+    assert_eq(hada_texture(&t, "bare", 0, &build), HADA_ERR_NONE, "one without parameters of its own");
+    assert(p.count == 2 && hada_texture_make(&t) == HADA_ERR_PARAM_UNKNOWN, "...which reads some all the same");
+    hada_texture_drop(&t);
+    return 0;
+}
+
+# The maps of a texture whose bytes are known.
+fn maps() {
+    test_group("maps in memory");
+    var t: HadaTexture;
+    hada_texture(&t, "even", &declare, &build);
+    var p: *HadaParams = of(&t);
+    assert(hada_texture_map(&t, HADA_COLOR) == 0, "none before it is made");
+    hada_param_set(p, "size", 8.0);
+    hada_param_set(p, "rough", 1.0);
+    assert_eq(hada_texture_make(&t), HADA_ERR_NONE, "made");
+    assert(all_are(&t, HADA_COLOR, 8, 0xFF808080) == 1, "the color");
+    # No occlusion, all rough, no metal. Without a depth it is flat: 128 is what 0 rounds to (ADR 0010).
+    assert(all_are(&t, HADA_ORM, 8, 0xFF00FFFF) == 1 && all_are(&t, HADA_NORMAL, 8, 0xFFFF8080) == 1, "and the others");
+    assert(hada_texture_map(&t, HADA_HEIGHT) == 0 && hada_texture_map(&t, 0) == 0, "it has no other maps");
+    hada_param_set(p, "grey", 7.0);
+    assert(all_are(&t, HADA_COLOR, 8, 0xFF808080) == 1, "a slider alone changes no map");
+    hada_param_set(p, "size", 12.0);
+    assert_eq(hada_texture_make(&t), HADA_ERR_NONE, "made again");
+    assert(all_are(&t, HADA_COLOR, 12, 0xFF070707) == 1, "...with another color, and larger");
+
+    test_group("what fails leaves the maps");
+    hada_param_set(p, "grey", 9.0);
+    hada_param_set(p, "fault", 1.0);
+    assert_eq(hada_texture_make(&t), HADA_ERR_PARAM_UNKNOWN, "it reads what it never declared");
+    assert_eq(streq(p.missing, "colour"), 1, "...which is named");
+    hada_param_set(p, "fault", 2.0);
+    assert(hada_texture_make(&t) == HADA_ERR_DEPTH && p.missing == 0, "it is too deep, which is another error");
+    hada_param_set(p, "fault", 3.0);
+    assert_eq(hada_texture_make(&t), HADA_ERR_SIZE, "it computes nothing");
+    hada_param_set(p, "fault", 0.0);
+    t.processes = 65;
+    assert_eq(hada_texture_make(&t), HADA_ERR_NO_FORMAT, "more processes than there may be");
+    t.processes = -1;
+    assert_eq(hada_texture_make(&t), HADA_ERR_NO_FORMAT, "...or fewer than none");
+    t.processes = 1;
+    assert(all_are(&t, HADA_COLOR, 12, 0xFF070707) == 1, "the last good ones are still there");
+    var steps = 0;
+    var clean = 1;
+    var live = fl_live_count();
+    while (steps < 40) {
+        fl_fail_after(steps);
+        var code = hada_texture_make(&t);
+        fl_fail_after(-1);
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY || fl_live_count() != live) { clean = 0; }
+        if (all_are(&t, HADA_COLOR, 12, 0xFF070707) == 0) { clean = 0; }
+        steps = steps + 1;
+    }
+    # All texels, two images and the heights; three rows for the normals, and their image.
+    assert_eq(steps, 6, "memory was refused at each of six steps");
+    assert_eq(clean, 1, "each time with that error, the same maps, and nothing left allocated");
+    assert(all_are(&t, HADA_COLOR, 12, 0xFF090909) == 1 && fl_live_count() == live, "then it works, in no more memory");
+    hada_texture_drop(&t);
+    return 0;
+}
+
+# The examples, both in this program, against the same functions called by hand.
+fn several() {
+    test_group("several textures in one program");
+    var oak: HadaTexture;
+    var cloth: HadaTexture;
+    assert(oak_texture(&oak) == HADA_ERR_NONE && cloth_texture(&cloth) == HADA_ERR_NONE, "oak and cloth");
+    assert(streq(oak.title, "oak") == 1 && streq(cloth.title, "cloth") == 1, "...each with its own functions");
+    assert(hada_param_set(of(&oak), "rings", 5.0) == 0 && hada_param_set(of(&cloth), "ribs", 4.0) == 0, "and numbers");
+    assert_eq(hada_param_set(of(&cloth), "rings", 5.0), HADA_ERR_PARAM_UNKNOWN, "...cloth has no rings");
+    hada_param_set(of(&oak), "size", 64.0);
+    hada_param_set(of(&cloth), "size", 32.0);
+    assert(hada_texture_make(&oak) == HADA_ERR_NONE && hada_texture_make(&cloth) == HADA_ERR_NONE, "made in turns");
+    # Another oak of the same numbers, after the cloth and with another number of processes.
+    var again: HadaTexture;
+    oak_texture(&again);
+    again.processes = 3;
+    hada_param_set(of(&again), "size", 64.0);
+    hada_param_set(of(&again), "rings", 9.0);
+    hada_texture_make(&again);
+    assert_eq(same(&oak, HADA_COLOR, hada_texture_map(&again, HADA_COLOR)), 0, "other rings are another oak");
+    hada_param_set(of(&again), "rings", 5.0);
+    assert_eq(hada_texture_make(&again), HADA_ERR_NONE, "...and the same rings again");
+    var alike = same(&oak, HADA_COLOR, hada_texture_map(&again, HADA_COLOR));
+    alike = alike + same(&oak, HADA_NORMAL, hada_texture_map(&again, HADA_NORMAL));
+    alike = alike + same(&oak, HADA_ORM, hada_texture_map(&again, HADA_ORM));
+    assert_eq(alike, 3, "...the same oak, whatever was made before");
+    hada_texture_drop(&again);
+    assert_eq(hada_check(hada_texture_map(&cloth, HADA_COLOR), HADA_COLOR, 1), 0, "a map can be checked");
+
+    # As katachi takes it: the bytes of a PNG, which chitra reads back.
+    var file: HadaBytes;
+    var back: HadaImage;
+    hada_bytes_init(&file);
+    hada_image_init(&back);
+    assert_eq(hada_png(hada_texture_map(&oak, HADA_NORMAL), &file), HADA_ERR_NONE, "as a PNG in memory");
+    assert_eq(hada_decode(&back, file.data, file.size, 0), HADA_ERR_NONE, "...which another library reads");
+    assert_eq(same(&oak, HADA_NORMAL, &back), 1, "...texel by texel");
+    hada_image_drop(&back);
+    hada_bytes_drop(&file);
+    # As the graphics card takes it: a KTX2 file, which begins with its name.
+    var how: HadaHow;
+    var told: HadaMade;
+    memset(&how, 0, sizeof(HadaHow));
+    how.effort = HADA_DRAFT;
+    how.jobs = 1;
+    var bad = hada_make(hada_texture_map(&oak, HADA_COLOR), HADA_COLOR, HADA_AS_KTX2, &how, &file, &told);
+    assert(bad == HADA_ERR_NONE && memeq(file.data + 1, "KTX 20", 6) == 1 && told.levels == 7, "as KTX2 in memory");
+    hada_bytes_drop(&file);
+    hada_texture_drop(&oak);
+    hada_texture_drop(&cloth);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    parameters();
+    maps();
+    several();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

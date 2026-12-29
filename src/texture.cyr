@@ -1,0 +1,97 @@
+# texture.cyr — a computed texture inside another program, such as a window with a slider for each parameter. It asks
+# which parameters there are, changes them, and gets the maps in memory: no file, no command line, and nothing printed
+# (ADR 0020).
+#
+#     var t: HadaTexture;
+#     var bad = oak_texture(&t);                         # of the file oak.cyr
+#     if (bad == HADA_ERR_NONE) { bad = hada_param_set(hada_texture_params(&t), "rings", 20.0); }
+#     if (bad == HADA_ERR_NONE) { bad = hada_texture_make(&t); }
+#     ... hada_texture_map(&t, HADA_COLOR) ...
+#     hada_texture_drop(&t);
+#
+# The commands of a texture's own program work in the same way (src/run.cyr), so both get the same bytes.
+
+# A texture called `title`. `processes` is how many share the work, from 1 to HADA_MAX_PROCESSES, or 0 for as many as
+# usual. Its maps are those of the last time that it was made.
+struct HadaTexture { title: cstring; build; processes; params: HadaParams; color: HadaImage; normal: HadaImage;
+    orm: HadaImage; }
+
+# The parameters of `t`: `count` of them, to be looked at with hada_param_about and changed with hada_param_set.
+fn hada_texture_params(t: *HadaTexture): *HadaParams { var p = t; return p + offsetof(HadaTexture, params); }
+
+# One map of `t`: HADA_COLOR, HADA_NORMAL, or HADA_ORM for occlusion, roughness and metalness. It stays with the
+# texture, and the next time that this is made there is another one. 0 for another kind, and before the first time.
+fn hada_texture_map(t: *HadaTexture, kind): *HadaImage {
+    var at = offsetof(HadaTexture, color);
+    if (kind == HADA_NORMAL) { at = offsetof(HadaTexture, normal); }
+    elif (kind == HADA_ORM) { at = offsetof(HadaTexture, orm); }
+    elif (kind != HADA_COLOR) { return 0; }
+    var p = t;
+    var im: *HadaImage = _hada_image_at(p + at);
+    if (im.pixels == 0) { return 0; }
+    return im;
+}
+
+# Frees the maps of `t`.
+fn _hada_texture_clear(t: *HadaTexture): i64 {
+    for (var kind = HADA_COLOR; kind <= HADA_ORM; kind = kind + 1) {
+        var im: *HadaImage = hada_texture_map(t, kind);
+        if (im != 0) { hada_image_drop(im); }
+    }
+    return 0;
+}
+
+# Frees what `t` holds, and leaves it without parameters and maps.
+fn hada_texture_drop(t: *HadaTexture): i64 {
+    _hada_texture_clear(t);
+    hada_params_drop(hada_texture_params(t));
+    t.build = 0;
+    return 0;
+}
+
+# Makes `t`, a new record, the texture of these two functions: declare(p) declares its parameters, and may be 0;
+# build(m, p) reads them and fills the material. `title` has to stay. Nothing is computed yet. An error code; on an
+# error `t` holds nothing.
+fn hada_texture(t: *HadaTexture, title: cstring, declare, build): i64 {
+    memset(t, 0, sizeof(HadaTexture));
+    t.title = title;
+    t.build = build;
+    var p: *HadaParams = hada_texture_params(t);
+    hada_whole(p, "size", 1024, 4, _HADA_SIDE, "width and height in texels, a multiple of 4 for .ktx2 files");
+    hada_whole(p, "seed", 1, 0, 1000000, "another number gives another texture of the same sort");
+    if (declare != 0) { fncall1(declare, p); }
+    var bad = p.error;
+    if (bad != HADA_ERR_NONE) { hada_texture_drop(t); }
+    return bad;
+}
+
+# Computes the maps of `t` with its parameters as they are now. An error code; on an error the maps of the last time
+# stay. With HADA_ERR_PARAM_UNKNOWN, `missing` of the parameters is the name that the texture reads and never declared.
+fn hada_texture_make(t: *HadaTexture): i64 {
+    if (t.build == 0) { return HADA_ERR_SIZE; }
+    var p: *HadaParams = hada_texture_params(t);
+    var m: HadaMaterial;
+    var normal: HadaImage;
+    hada_material_init(&m, hada_param_whole(p, "size"));
+    hada_image_init(&normal);
+    m.seed = hada_param_whole(p, "seed");
+    m.processes = t.processes;
+    if (t.processes == 0) { m.processes = hada_usual_processes(); }
+    p.missing = 0;
+    fncall2(t.build, &m, p);
+    # What went wrong with the parameters is of this time only: with others it may not read the one that is missing.
+    var bad = p.error;
+    p.error = HADA_ERR_NONE;
+    if (bad == HADA_ERR_NONE) { bad = hada_material_normals(&m, &normal); }
+    if (bad == HADA_ERR_NONE) {
+        _hada_texture_clear(t);
+        var to = t;
+        memcpy(to + offsetof(HadaTexture, color), hada_material_color(&m), sizeof(HadaImage));
+        memcpy(to + offsetof(HadaTexture, normal), &normal, sizeof(HadaImage));
+        memcpy(to + offsetof(HadaTexture, orm), hada_material_orm(&m), sizeof(HadaImage));
+        hada_image_init(hada_material_color(&m));    # they are the texture's now
+        hada_image_init(hada_material_orm(&m));
+    }
+    hada_material_drop(&m);
+    return bad;
+}
