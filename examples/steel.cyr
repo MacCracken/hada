@@ -7,6 +7,8 @@
 
 include "src/lib.cyr"
 
+private                                              # so that several textures fit into one program
+
 # What a texel needs to know. A plate is `wide` wide, as a part of the texture.
 struct Steel { seed; plates; wide: f64; paint; worn: f64; scratched: f64; rust: f64; }
 
@@ -94,5 +96,10 @@ fn build(m: *HadaMaterial, p: *HadaParams) {
     return hada_fill(m, &texel, &s);
 }
 
+# The steel for another program, which includes this file (docs/guides/in-another-program.md).
+public fn steel_texture(t: *HadaTexture): i64 { return hada_texture(t, "steel", &declare, &build); }
+
+#ifndef HADA_NO_COMMANDS
 var r = hada_main("steel", &declare, &build);
 sys_exit_group(r);
+#endif

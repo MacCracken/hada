@@ -112,13 +112,14 @@ and in `build`:
 | `t.bend` | 0 on a plane, even a slanted one, up to 1 on a sharp edge, down to −1 in a corner |
 
 `m.reach` is how far it looks around, 0.03 of the width unless told otherwise. Set it and `m.depth` before `hada_shape`: how open a place is follows from both. It looks the
-same at every size of the texture. It costs about 0.6 s more for 1024 × 1024 texels, with eight processes.
+same at every size of the texture. It costs about 0.6 s more for 1024 × 1024 texels, with eight threads.
 
 Break up what follows an edge with some noise, or it looks drawn: `hada_smooth((4.0 * t.bend + 0.5 * noise - 0.3) / 0.2)`.
 
 ## To keep in mind
 
-- **A texel knows only its own place**, but for `t.open` and `t.bend`. They are computed in any order and by several processes, so nothing can be remembered from one to the next. What all of
+- **A texel knows only its own place**, but for `t.open` and `t.bend`. They are computed in any order and by several threads, so nothing can be remembered from one to the next, and no
+  global variable may be written to. What all of
   them need goes into the record that `build` passes on.
 - **Give the bumps through `t.height`.** The normal map comes from the numbers themselves, never rounded to bytes, so gentle slopes have no steps.
 - **Let the maps belong together.** A pore is dark, deep, rough and less open to the light. That is what makes a surface believable, and why all maps come from
@@ -127,5 +128,6 @@ Break up what follows an edge with some noise, or it looks drawn: `hada_smooth((
 - **`check` it** after every change to a pattern. It finds a seam in any of the three maps.
 - **Let the build make it.** With a [`[[texture]]`](a-whole-folder.md#computed-textures) in `hada.toml` it is made together with the painted ones, whenever it has
   changed.
+- **It can live in another program**, with a slider for each parameter. For that its file needs [three more lines](in-another-program.md), which the examples have.
 - **Look at drafts.** `--png --set size=512` takes a third of a second for the oak. In `.ktx2` a draft is fast for colors, and no faster for the normal map: BC5
   knows no efforts.

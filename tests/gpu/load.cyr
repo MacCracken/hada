@@ -4,10 +4,15 @@
 # graphics card.
 #
 # It draws each level without filtering into a picture of 64 by 64 texels, so no sample may be larger.
+#
+# In the meantime threads make a texture, as in a window with sliders. This program is linked with C and with the
+# graphics card's own threads, and theirs mustn't get into each other's way.
 
+#define HADA_NO_COMMANDS
 include "src/lib.cyr"
 include "tests/pictures.cyr"
 include "tests/samples.cyr"
+include "examples/oak.cyr"
 
 const SIDE = 64;
 
@@ -182,6 +187,36 @@ fn check(i): i64 {
     return bad;
 }
 
+# Makes `t` an oak of 512 by 512 texels that is yet to be made.
+fn wood(t: *HadaTexture): i64 {
+    oak_texture(t);
+    return hada_param_set(hada_texture_params(t), "size", 512.0);
+}
+
+# Lets `t` follow until it has all its maps, and compares them with those that one thread makes: 1 when they differ.
+fn other_wood(t: *HadaTexture): i64 {
+    var plain: HadaTexture;
+    wood(&plain);
+    plain.processes = 1;
+    hada_texture_make(&plain);
+    for (var i = 0; i < 60000 && hada_texture_busy(t) == 1; i = i + 1) {
+        hada_texture_follow(t);
+        sleep_ms(1);
+    }
+    var other = 0;
+    for (var kind = HADA_COLOR; kind <= HADA_ORM; kind = kind + 1) {
+        var a: *HadaImage = hada_texture_map(t, kind);
+        var b: *HadaImage = hada_texture_map(&plain, kind);
+        if (a == 0 || b == 0 || a.width != 512) { other = 1; }
+        elif (memeq(a.pixels, b.pixels, 4 * 512 * 512) == 0) { other = 1; }
+    }
+    hada_texture_drop(&plain);
+    hada_texture_drop(t);
+    if (other == 1) { println("the oak that was made in the meantime is another one"); }
+    else { println("the oak was made in the meantime"); }
+    return other;
+}
+
 # Called by mabda's launcher with the graphics card's functions.
 fn mabda_main(table, gpu): i64 {
     alloc_init();
@@ -201,6 +236,11 @@ fn mabda_main(table, gpu): i64 {
     if (target == 0) { println("no target to draw to"); return 1; }
     var wrong = 0;
     broken = argc() > 1;
-    for (var i = 0; i < SAMPLES; i = i + 1) { wrong = wrong + check(i); }
-    return wrong > 0;
+    var oak: HadaTexture;
+    wood(&oak);
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        hada_texture_follow(&oak);
+        wrong = wrong + check(i);
+    }
+    return wrong + other_wood(&oak) > 0;
 }

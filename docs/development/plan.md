@@ -147,7 +147,7 @@ All of it works today. A repair that needs another version of a library waits un
 |---|---|---|---|
 | W1 | **sigil stays at 3.14.9**, the version that cyrius 6.7.24 ships; 0.2.0 was released with 3.16.2, which belongs to cyrius 6.8. On Windows, 3.14.9's SHA-256 changes registers (rdi, rsi, xmm6, xmm7) that a caller written in C expects back. The command never meets that. A Windows program that calls hada from a callback, such as a window's, may | `cyrius.cyml` | the pins move; sigil repaired it in 3.14.10 |
 | W2 | **Four functions from the inside of mabda** make BC7 fast: `_bc7_init`, `_bc7_cand`, `_bc7_part_errs`, `_bc7_top_parts` | `src/bc7.cyr`, `src/blocks.cyr` | T1, phase 9.2 |
-| W3 | **Processes in place of threads**, as mabda's BC7 keeps its state in globals. Windows has no such processes, so one does all the work there | `src/share.cyr` | T1b |
+| W3 | **Processes in place of threads** for compressing, as mabda's BC7 keeps its state in globals. Windows has no such processes, so one does all of that there. Computed textures have threads since 7.2 | `src/share.cyr` | T1b |
 | W4 | **All of mabda is built in** for its compressors. The gate leaves out its warnings about graphics calls that Windows doesn't have | `cyrius.cyml`, `scripts/gates.sh` | T2 |
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
 | W6 | **Heights are read with 8 bits**, so gentle slopes come in steps | `src/image.cyr` | T5, phase 6.4 |

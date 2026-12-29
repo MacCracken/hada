@@ -40,3 +40,5 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0017](0017-a-cut-out-keeps-its-size.md) | A cut-out keeps its size when it is known where it is cut | — |
 | [0018](0018-programs-start-only-when-allowed.md) | Rules start a program only when whoever builds allows it | — |
 | [0019](0019-heights-first.md) | What needs its neighbours gets the heights first | — |
+| [0020](0020-a-texture-inside-another-program.md) | A texture is built into the program that shows it | — |
+| [0021](0021-small-first-in-threads.md) | Maps follow a slider: small first, made by threads | — |

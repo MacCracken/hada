@@ -41,8 +41,9 @@ fn _hada_normal_row(up: *f64, mid: *f64, low: *f64, w, out): i64 {
     return 0;
 }
 
-# The directions of w by h heights, in `field` or in `im`, into `out`, which holds nothing yet. An error code.
-fn _hada_normals_of(im: *HadaImage, field: *f64, w, h, scale: f64, once, out: *HadaImage): i64 {
+# The directions of w by h heights, in `field` or in `im`, into `out`, which holds nothing yet. `stop` is as in a
+# HadaMaterial. An error code.
+fn _hada_normals_of(im: *HadaImage, field: *f64, w, h, scale: f64, once, stop, out: *HadaImage): i64 {
     var rows = fl_alloc(8 * 3 * (w + 2));
     if (rows == 0) { return HADA_ERR_MEMORY; }
     var bad = hada_image_new(out, w, h);
@@ -58,6 +59,11 @@ fn _hada_normals_of(im: *HadaImage, field: *f64, w, h, scale: f64, once, out: *H
     if (once == 0 || h == 1) { _hada_height_row(im, field, scale, w, h - 1, once, up); }
     else { for (var x = 0; x < w + 2; x = x + 1) { up[x] = 2.0 * mid[x] - low[x]; } }
     for (var y = 0; y < h; y = y + 1) {
+        if (_hada_stopped(stop) == 1) {
+            hada_image_drop(out);
+            bad = HADA_ERR_STOPPED;
+            break;
+        }
         _hada_normal_row(up, mid, low, w, out.pixels + 4 * y * w);
         var spare: *f64 = up;
         up = mid;
@@ -67,7 +73,7 @@ fn _hada_normals_of(im: *HadaImage, field: *f64, w, h, scale: f64, once, out: *H
         else { for (var x = 0; x < w + 2; x = x + 1) { low[x] = 2.0 * mid[x] - up[x]; } }
     }
     fl_free(rows);
-    return HADA_ERR_NONE;
+    return bad;
 }
 
 # 1 when `depth` is one that hada_normals takes.
@@ -81,7 +87,7 @@ fn hada_depth_ok(depth: f64): i64 { return depth >= -1.0 && depth <= 1.0 && dept
 fn hada_normals(im: *HadaImage, depth: f64, once, out: *HadaImage): i64 {
     if (im.pixels == 0 || im.width < 1 || im.height < 1) { return HADA_ERR_SIZE; }
     if (hada_depth_ok(depth) == 0) { return HADA_ERR_DEPTH; }
-    return _hada_normals_of(im, 0, im.width, im.height, depth * f64_from(im.width), once, out);
+    return _hada_normals_of(im, 0, im.width, im.height, depth * f64_from(im.width), once, 0, out);
 }
 
 # Turns `im` itself from heights into directions. An error code; on an error it stays as it was.

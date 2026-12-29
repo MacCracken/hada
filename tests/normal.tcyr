@@ -106,7 +106,7 @@ fn slopes() {
     }
     var waves: HadaImage;
     hada_image_init(&waves);
-    assert_eq(_hada_normals_of(0, number, 128, 128, 16.0, 0, &waves), HADA_ERR_NONE, "heights as numbers");
+    assert_eq(_hada_normals_of(0, number, 128, 128, 16.0, 0, 0, &waves), HADA_ERR_NONE, "heights as numbers");
     var most = 0;
     for (var i = 0; i < 128 * 128; i = i + 1) {
         var a: f64 = turn * f64_from(i % 128);

@@ -10,3 +10,7 @@ Blocks don't depend on each other, so an image can be cut into strips whose heig
 
 `src/share.cyr` does this with rows of blocks: each child takes every n-th row and writes it into shared memory. Rows of a child that was stopped are made again
 by the parent. On Windows there is no such child, and one process does all of it.
+
+Texels of a computed texture never come near mabda, so threads compute them, on Windows too ([ADR 0021](../adr/0021-small-first-in-threads.md)). A program can have such a thread at
+work while it compresses. The children are therefore begun with `fork_safe`, which holds the allocator's locks in the meantime: a child that begins while another thread has one
+would wait for it forever.

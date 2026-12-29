@@ -20,9 +20,11 @@ struct HadaTexel { u: f64; v: f64; red: f64; green: f64; blue: f64; height: f64;
 # The maps, `side` texels wide and high. `depth` is how far a height of 1 lies above 0, as a part of the width (ADR
 # 0010); 0 is a flat surface. `seed` and `side` come from the parameters. `heights` are numbers, and so are those at
 # `shape`, which were made first, or 0. `reach` is how far a texel looks around in them, as a part of the width. `error`
-# is the first thing that went wrong.
+# is the first thing that went wrong. `processes` is how many threads share the work, from 1 to HADA_MAX_PROCESSES.
+# `stop` is 0, or the address of a number that another thread sets to 1 when nobody waits for the maps any more; the
+# error is HADA_ERR_STOPPED then.
 struct HadaMaterial { side; seed; depth: f64; processes; error; color: HadaImage; orm: HadaImage; heights; shape;
-    reach: f64; }
+    reach: f64; stop; }
 
 # The images in a material.
 fn hada_material_color(m: *HadaMaterial): *HadaImage { var p = m; return p + offsetof(HadaMaterial, color); }
@@ -95,10 +97,12 @@ fn _hada_part_byte(x: f64): i64 {
     return f64_to(255.0 * x + 0.5);
 }
 
-# Computing a material as the work of several processes. In memory the colors come first, then the other numbers, then
-# the heights. `shape` are the heights that were made first, or 0, and `sights` the texels to look at in them, none of
-# which is more than `reach` rows or columns away.
-struct HadaTexelWork { side; texel; it; shape; sights; reach; }
+# Computing a material as the work of several threads. In memory the colors come first, then the other numbers, then the
+# heights. `shape` are the heights that were made first, or 0, and `sights` the texels to look at in them, none of which
+# is more than `reach` rows or columns away. `stop` is the material's.
+struct HadaTexelWork { side; texel; it; shape; sights; reach; stop; }
+
+const _HADA_LOOKS_UP = 63;                           # after so many texels and one more it looks whether to stop
 
 const _HADA_STEPS = 14;                              # how many places it looks at in each of 16 directions
 const _HADA_STEP = 1.3;                              # each so many times as far as the one before
@@ -192,6 +196,7 @@ fn _hada_shape_work(w: *HadaTexelWork, memory, mine, of): i64 {
     var t: HadaTexel;
     for (var y = mine; y < w.side; y = y + of) {
         for (var x = 0; x < w.side; x = x + 1) {
+            if ((x & _HADA_LOOKS_UP) == 0) { if (_hada_stopped(w.stop) == 1) { return HADA_ERR_STOPPED; } }
             _hada_texel_begin(&t, x, y, w.side);
             fncall2(w.texel, &t, w.it);
             heights[y * w.side + x] = t.height;
@@ -208,6 +213,7 @@ fn _hada_texel_work(w: *HadaTexelWork, memory, mine, of): i64 {
     var t: HadaTexel;
     for (var y = mine; y < w.side; y = y + of) {
         for (var x = 0; x < w.side; x = x + 1) {
+            if ((x & _HADA_LOOKS_UP) == 0) { if (_hada_stopped(w.stop) == 1) { return HADA_ERR_STOPPED; } }
             var i = y * w.side + x;
             _hada_texel_begin(&t, x, y, w.side);
             if (first != 0) {
@@ -232,6 +238,7 @@ fn _hada_material_check(m: *HadaMaterial): i64 {
     if (m.side < 1) { m.error = HADA_ERR_SIZE; }
     if (m.depth != 0.0 && hada_depth_ok(m.depth) == 0) { m.error = HADA_ERR_DEPTH; }
     if (!(m.reach > 0.0 && m.reach <= 0.5)) { m.error = HADA_ERR_REACH; }
+    if (m.processes < 1 || m.processes > HADA_MAX_PROCESSES) { m.error = HADA_ERR_NO_FORMAT; }
     return m.error;
 }
 
@@ -243,6 +250,7 @@ fn _hada_material_work(m: *HadaMaterial, texel, it, w: *HadaTexelWork): i64 {
     w.shape = m.shape;
     w.sights = 0;
     w.reach = 1 + f64_to(m.reach * f64_from(m.side));
+    w.stop = m.stop;
     return 0;
 }
 
@@ -260,15 +268,15 @@ fn hada_shape(m: *HadaMaterial, shape, it): i64 {
     }
     var w: HadaTexelWork;
     _hada_material_work(m, shape, it, &w);
-    m.error = _hada_together(&_hada_shape_work, &w, m.processes, all, 0, size);
+    m.error = _hada_side_by_side(&_hada_shape_work, &w, m.processes, all);
     if (m.error == HADA_ERR_NONE) { m.shape = all; } else { fl_free(all); }
     return m.error;
 }
 
 # Computes every texel of `m`: texel(t, it) is called for each with its place in `t`, a HadaTexel, and says what is
 # there. `it` is what the caller passes on, such as the address of its parameters. Texels are computed in any order and
-# in several processes, so the function must not remember anything from one to the next. Heights that hada_shape has
-# made are used once. An error code.
+# in several threads, so the function must not remember anything from one to the next, nor write to anything but `t`.
+# Heights that hada_shape has made are used once. An error code.
 fn hada_fill(m: *HadaMaterial, texel, it): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
     _hada_maps_drop(m);
@@ -293,7 +301,7 @@ fn hada_fill(m: *HadaMaterial, texel, it): i64 {
             if (w.sights == 0) { bad = HADA_ERR_MEMORY; }
             else { _hada_sights(w.sights, m.side, m.depth * f64_from(m.side), m.reach * f64_from(m.side)); }
         }
-        if (bad == HADA_ERR_NONE) { bad = _hada_together(&_hada_texel_work, &w, m.processes, all, 0, 16 * n); }
+        if (bad == HADA_ERR_NONE) { bad = _hada_side_by_side(&_hada_texel_work, &w, m.processes, all); }
         if (w.sights != 0) { fl_free(w.sights); }
     }
     if (bad == HADA_ERR_NONE) {
@@ -313,5 +321,5 @@ fn hada_fill(m: *HadaMaterial, texel, it): i64 {
 fn hada_material_normals(m: *HadaMaterial, out: *HadaImage): i64 {
     if (m.error != HADA_ERR_NONE) { return m.error; }
     if (m.heights == 0) { return HADA_ERR_SIZE; }
-    return _hada_normals_of(0, _hada_numbers(m.heights), m.side, m.side, m.depth * f64_from(m.side), 0, out);
+    return _hada_normals_of(0, _hada_numbers(m.heights), m.side, m.side, m.depth * f64_from(m.side), 0, m.stop, out);
 }

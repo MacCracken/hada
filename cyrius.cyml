@@ -38,13 +38,14 @@ modules = [
     "src/folder.cyr",
     "src/params.cyr",
     "src/material.cyr",
+    "src/texture.cyr",
     "src/run.cyr",
 ]
 
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "result", "tagged",
     "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process", "random",
-    "heap", "fs", "sort", "sys", "sync"]
+    "heap", "fs", "sort", "sys", "sync", "thread"]
 
 # chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
 [deps.chitra]

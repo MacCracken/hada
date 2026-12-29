@@ -131,7 +131,7 @@ fn maps() {
     hada_image_init(&normals);
     hada_image_init(&same);
     assert_eq(hada_material_normals(&m, &normals), HADA_ERR_NONE, "its bumps");
-    _hada_normals_of(0, heights, 256, 256, 12.8, 0, &same);
+    _hada_normals_of(0, heights, 256, 256, 12.8, 0, 0, &same);
     assert_eq(memeq(normals.pixels, same.pixels, 262144), 1, "...are as deep as a twentieth of its width, 12.8 texels");
     assert_eq(hada_check(&normals, HADA_NORMAL, 1), 0, "...and nothing is wrong with them");
     hada_image_drop(&same);

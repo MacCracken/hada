@@ -87,15 +87,25 @@ fn _hada_processors_in(t, n): i64 {
     return sum;
 }
 
-# How many processes share the work when nobody says: as many as Linux has processors at work, up to 8; 1 elsewhere.
+var _hada_usual = 0;                                 # what hada_usual_processes found out, or 0
+
+# How many processes or threads share the work when nobody says: as many as there are processors at work, up to 8, or 1
+# where nothing tells how many there are. Linux and Windows do.
 #must_use
 fn hada_usual_processes(): i64 {
+    if (_hada_usual > 0) { return _hada_usual; }
     var t: u8[256];
-    var n = file_read_all("/sys/devices/system/cpu/online", &t, 255);
-    if (n <= 0) { return 1; }
-    n = _hada_processors_in(&t, n);
-    if (n < 1) { return 1; }
-    if (n > 8) { return 8; }
+    var n = 0;
+    #ifdef CYRIUS_TARGET_WIN
+    var told = getenv("NUMBER_OF_PROCESSORS");
+    if (told != 0) { n = _hada_whole(told, 65536); }
+    #else
+    n = file_read_all("/sys/devices/system/cpu/online", &t, 255);
+    if (n > 0) { n = _hada_processors_in(&t, n); }
+    #endif
+    if (n < 1) { n = 1; }
+    if (n > 8) { n = 8; }
+    _hada_usual = n;
     return n;
 }
 

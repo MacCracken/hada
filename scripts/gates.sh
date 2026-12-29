@@ -509,7 +509,36 @@ PY
         cyrius build "$OUT/$i.cyr" "$OUT/$i" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the $i.cyr of the guide"; }
         "$OUT/$i" check --set size=256 > "$d/told" || { cat "$d/told"; bad "the $i.cyr of the guide"; }
     done
-    echo "textures are made, checked and refused, the guide's works, and the stool's oak and cloth are the same"
+    # The oak inside another program, as its guide shows it: the oak of the stool once more.
+    sed -n '/^```cyrius$/,/^```$/p; /^```$/q' docs/guides/in-another-program.md | sed '/^```/d' > "$OUT/inside.cyr"
+    cyrius build "$OUT/inside.cyr" "$OUT/inside" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's program"; }
+    ! warnings "$hada.log" | head -5 | grep . || bad "warnings in the guide's program"
+    mkdir -p "$d/inside"
+    (cd "$d/inside" && ../../inside) > "$d/told" || { cat "$d/told"; bad "the guide's program"; }
+    [ "$(tr '\n' ' ' < "$d/told")" = "size seed rings wander pores dark depth " ] || { cat "$d/told"; bad "the oak's parameters"; }
+    (cd "$d/inside" && grep oak-color.png | sha256sum --check --quiet -) < tests/golden/stool.sha256 || bad "another oak in memory"
+    # And the function that a window calls for each picture: small maps, then those at full size.
+    { sed -n '1,/^fn main/p' "$OUT/inside.cyr" | sed '$d'; sed -n '/^fn picture/,/^}$/p' docs/guides/in-another-program.md; cat <<'CYR'; } > "$OUT/window.cyr"
+
+fn main(): i64 {
+    alloc_init();
+    var t: HadaTexture;
+    if (oak_texture(&t) != HADA_ERR_NONE) { return 1; }
+    while (hada_texture_busy(&t) == 1) {
+        var wide = picture(&t);
+        if (wide > 0) { print_num(wide); println(""); }
+        sleep_ms(1);
+    }
+    hada_texture_drop(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
+CYR
+    cyrius build "$OUT/window.cyr" "$OUT/window" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's window"; }
+    [ "$("$OUT/window" | tr '\n' ' ')" = "256 1024 " ] || bad "the maps of the guide's window"
+    echo "textures are made, checked and refused, the guides' work, in another program too, and the stool's oak and cloth are the same"
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }
@@ -560,9 +589,10 @@ part_load() {
     r=$?
     [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
     [ $r -eq 0 ] || { cat "$OUT/load.told"; tail -5 "$OUT/load.err"; bad "loading the files"; }
+    grep -qx "the oak was made in the meantime" "$OUT/load.told" || { cat "$OUT/load.told"; bad "a texture beside the graphics card"; }
     ./build/hada-load broken > "$OUT/broken.told" 2> /dev/null
     [ "$(grep -c 'mean square' "$OUT/broken.told")" -eq 12 ] || { cat "$OUT/broken.told"; bad "a file that lies about sRGB"; }
-    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, and 12 that lie about sRGB noticed"
+    echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, 12 that lie about sRGB noticed, and a texture made in the meantime"
 }
 
 part_fuzz() {

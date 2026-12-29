@@ -61,7 +61,7 @@ with how much effort, and which images are packed into one. Computed textures go
 | `--effort draft`, `normal` or `best` | how much work to put in; normal unless told otherwise |
 | `--format bc7` | another format than the one that suits the kind and the effort: `bc1`, `bc3`, `bc4`, `bc5` or `bc7`, if it can hold the kind |
 | `--size 512` | halves the image until no side has more texels. For `.png` too |
-| `--jobs 4` | how many processes share the work: up to 8 by itself. The file is the same with any number |
+| `--jobs 4` | how many processes, or threads for a computed texture, share the work: up to 8 by itself. The file is the same with any number |
 
 It reads PNG, JPEG, BMP and GIF up to 8192 texels a side. Width and height have to be multiples of 4, or no program that draws through WebGPU could load the
 file. The exit code is 0, 1 when the image or the file failed or `check` found something, and 2 when the command line is wrong.
@@ -80,7 +80,8 @@ build/oak build out/ --set rings=20               # oak-color.ktx2, oak-normal.k
 |---|---|---|---|
 | [oak](examples/oak.cyr) | [stone](examples/stone.cyr) | [steel](examples/steel.cyr) | [cloth](examples/cloth.cyr) |
 
-[Writing a texture](docs/guides/writing-a-texture.md) shows how, and [Patterns](docs/guides/patterns.md) what there is to compute with. These textures sit beside
+[Writing a texture](docs/guides/writing-a-texture.md) shows how, and [Patterns](docs/guides/patterns.md) what there is to compute with. Another program, such as a window
+with sliders, can [include it](docs/guides/in-another-program.md) and get the maps in memory. These textures sit beside
 the models of [katachi](https://github.com/MacCracken/katachi) (形, form), whose stool is made of this oak, with a cushion of this cloth.
 
 ## As a library

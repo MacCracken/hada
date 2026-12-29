@@ -82,10 +82,12 @@ of the same release. This is what the frontend needs from hada.
 
 *Done when* the frontend shows a slider for each parameter of the oak, and the surface on the model follows while it is moved.
 
-- [ ] **7.1 A texture without a program of its own.** Another program asks for its parameters and gets its maps in memory, without a file and without a command line.
-      They go straight onto a material of katachi, which takes bytes already.
-- [ ] **7.2 Small first.** While a slider moves, the maps are made at 256 × 256, and at full size once it rests. A calculation that nobody waits for any more stops.
-      The oak takes 27 ms at 256 × 256 today, and 0.4 s at 1024 × 1024 (eight processes, 2026-12-28).
+- [x] **7.1 A texture without a program of its own** (2026-12-29). Another program includes it, asks for its parameters and gets its maps in memory, without a file and
+      without a command line ([ADR 0020](../adr/0020-a-texture-inside-another-program.md)). They go straight onto a material of katachi: its stool with maps from memory
+      is the same file as with the PNGs.
+- [x] **7.2 Small first** (2026-12-29). While a slider moves, the maps are made at 256 × 256, and at full size once it rests. A calculation that nobody waits for any more
+      stops. Threads do it while the window goes on drawing ([ADR 0021](../adr/0021-small-first-in-threads.md)), and textures take a sixth of the time on Windows. Packing the maps
+      into PNG takes twice as long as computing them, so a window has to take the pixels.
 - [ ] **7.3 The build as one call**, which says how far it is and can be stopped. The library plans and does single jobs; the loop around them is in the command, and
       whoever builds a folder has to write it again.
 - [ ] **7.4 A decision**: is a texture from the window a program, a graph of nodes, or both? katachi has the same question about models (its phase 7.2), and there should

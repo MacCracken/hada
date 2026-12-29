@@ -44,6 +44,27 @@ sys_exit_group(r);
 
 In a project that has hada from its `cyrius.cyml`, leave out the line with `src/lib.cyr`, here and in the texture.
 
+## While a slider moves
+
+`hada_texture_make` comes back when the maps are there. A window can't wait that long. It calls `hada_texture_follow` for each picture that it draws instead:
+
+```cyrius
+fn picture(t: *HadaTexture): i64 {
+    if (hada_texture_follow(t) == 0) { return 0; }               # nothing new
+    if (t.error != HADA_ERR_NONE) { println(hada_error_text(t.error)); return 0; }
+    var color: *HadaImage = hada_texture_map(t, HADA_COLOR);     # give it to the graphics card, with the other two
+    return color.width;
+}
+```
+
+Other threads make the maps in the meantime. After a change with `hada_param_set` there are small ones first, 256 texels wide. Once those are there and the slider hasn't moved
+on, those at full size follow. If it does move, the large ones are stopped. For the oak that is a new surface in every second picture, and the full size a third of a second after
+the slider rests.
+
+- **`t.small`** is how wide the small ones are. With 0 there are only large ones.
+- **`hada_texture_busy(t)`** is 0 when there is nothing more to do. Then the window can sleep until its user does something.
+- **The same thread** makes all calls for a texture. Several textures can be made at the same time.
+
 ## What the texture's file needs
 
 [examples/oak.cyr](../../examples/oak.cyr) and the other three have it already. Three things, for one of your own:
@@ -59,6 +80,8 @@ sys_exit_group(r);
 #endif
 ```
 
+**`declare`, `build` and `texel` must not write to global variables**: several threads call them at the same time.
+
 It stays a program of its own as well. `private` lets every texture call its functions `declare` and `build`. It doesn't cover records, so give those a name that no other
 texture has: `Oak`, not `Wood`.
 
@@ -70,14 +93,16 @@ texture has: `Oak`, not `Wood`.
 | `hada_texture_params(&t)` | its parameters, `size` and `seed` first |
 | `hada_param_about(p, i)` | number `i` of them, from 0, or 0 |
 | `hada_param_set(p, name, x)` | changes one. A value that can't be is refused, and the old one stays |
-| `hada_texture_make(&t)` | computes the maps |
+| `hada_texture_make(&t)` | computes the maps, and comes back when they are there |
+| `hada_texture_follow(&t)` | lets them follow the parameters without waiting: 1 when there is something new |
+| `hada_texture_busy(&t)` | 1 as long as it has something to do |
 | `hada_texture_map(&t, kind)` | one of them: `HADA_COLOR`, `HADA_NORMAL` or `HADA_ORM`; 0 as long as there is none |
 | `hada_texture_drop(&t)` | frees everything |
 
 - **When making fails, the last maps stay.** The window goes on showing them, and says what is wrong with `hada_error_text`.
-- **A map is the texture's own.** Making it again frees it, so ask for it anew each time, and copy what has to last.
-- **`t.processes`** says how many share the work: 0 for as many as usual, 1 for none but this. On Windows it is always one. In a program that ignores its children
-  (`SIGCHLD`) the maps are the same and take several times as long, as this one then does all of it again.
+- **A map is the texture's own.** It stays until the texture is made again, or until `hada_texture_follow` says that there is something new. Ask for it anew then, and copy
+  what has to last.
+- **`t.processes`** says how many threads share the work: 0 for as many as usual, which is up to 8, and 1 for a single one.
 - **A record can't be a global variable** in Cyrius. Keep it in `main`, or in memory: `fl_alloc(sizeof(HadaTexture))`.
 
 ## Onto a model

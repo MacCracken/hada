@@ -118,42 +118,40 @@ fn _hada_judge(title: cstring, name: cstring, im: *HadaImage, kind): i64 {
     return n;
 }
 
-# Makes the texture with the parameters in `p`, and writes it into `folder`, or checks it when that is 0: the exit code.
-fn _hada_make(title: cstring, p: *HadaParams, build, folder: cstring, png, h: *HadaHow): i64 {
-    var m: HadaMaterial;
-    var normals: HadaImage;
-    hada_material_init(&m, hada_param_whole(p, "size"));
-    hada_image_init(&normals);
-    m.seed = hada_param_whole(p, "seed");
-    m.processes = h.jobs;
-    if (h.jobs == 0) { m.processes = hada_usual_processes(); }
-    fncall2(build, &m, p);
-    var r = 0;
-    var bad = hada_material_normals(&m, &normals);
-    if (p.error != HADA_ERR_NONE) { r = _hada_failed(title, p.missing, p.error); }
-    elif (bad != HADA_ERR_NONE) { r = _hada_failed(title, "the texture", bad); }
-    elif (folder == 0) {
-        var n = _hada_judge(title, "color", hada_material_color(&m), HADA_COLOR);
-        n = n + _hada_judge(title, "normal", &normals, HADA_NORMAL);
-        n = n + _hada_judge(title, "orm", hada_material_orm(&m), HADA_COLOR);     # it may be grey: rough and no metal
+# Makes the texture `t` and writes it into `folder`, or checks it when that is 0: the exit code.
+fn _hada_make(t: *HadaTexture, folder: cstring, png, h: *HadaHow): i64 {
+    var title = t.title;
+    var p: *HadaParams = hada_texture_params(t);
+    t.processes = h.jobs;
+    var bad = hada_texture_make(t);
+    if (bad != HADA_ERR_NONE) {
+        if (p.missing != 0) { return _hada_failed(title, p.missing, bad); }
+        return _hada_failed(title, "the texture", bad);
+    }
+    var color: *HadaImage = hada_texture_map(t, HADA_COLOR);
+    var normal: *HadaImage = hada_texture_map(t, HADA_NORMAL);
+    var orm: *HadaImage = hada_texture_map(t, HADA_ORM);
+    if (folder == 0) {
+        var n = _hada_judge(title, "color", color, HADA_COLOR);
+        n = n + _hada_judge(title, "normal", normal, HADA_NORMAL);
+        n = n + _hada_judge(title, "orm", orm, HADA_COLOR);      # it may be grey: rough and no metal
         _hada_say(title);
         _hada_say(": ");
         _hada_say_int(n);
         if (n == 1) { println(" problem"); } else { println(" problems"); }
-        r = n > 0;
-    } elif (xmkdir_p(folder, 493) != 0) { r = _hada_failed(title, folder, HADA_ERR_WRITE); }     # 0755
-    else {
-        r = _hada_write_map(title, folder, "color", png, hada_material_color(&m), HADA_COLOR, h);
-        if (r == 0) { r = _hada_write_map(title, folder, "normal", png, &normals, HADA_NORMAL, h); }
-        if (r == 0) { r = _hada_write_map(title, folder, "orm", png, hada_material_orm(&m), HADA_ORM, h); }
+        return n > 0;
     }
-    hada_image_drop(&normals);
-    hada_material_drop(&m);
+    if (xmkdir_p(folder, 493) != 0) { return _hada_failed(title, folder, HADA_ERR_WRITE); }      # 0755
+    var r = _hada_write_map(title, folder, "color", png, color, HADA_COLOR, h);
+    if (r == 0) { r = _hada_write_map(title, folder, "normal", png, normal, HADA_NORMAL, h); }
+    if (r == 0) { r = _hada_write_map(title, folder, "orm", png, orm, HADA_ORM, h); }
     return r;
 }
 
-# Runs a command with the parameters of `p`: the exit code.
-fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
+# Runs a command for the texture `t`: the exit code.
+fn _hada_command(t: *HadaTexture): i64 {
+    var title = t.title;
+    var p: *HadaParams = hada_texture_params(t);
     if (argc() < 2) { return _hada_usage(title); }
     var shows = streq(argv(1), "params");
     var checks = streq(argv(1), "check");
@@ -189,7 +187,7 @@ fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
     if (shows == 1) { return _hada_say_params(p, json); }
     if (writes == 1 && folder == 0) { return _hada_usage(title); }
     if (png == 1 && h.effort != 0) { return _hada_usage(title); }
-    return _hada_make(title, p, build, folder, png, &h);
+    return _hada_make(t, folder, png, &h);
 }
 
 # Runs the texture called `title`, which its files are named after: the exit code. `declare` and `build` are the
@@ -197,14 +195,10 @@ fn _hada_command(title: cstring, p: *HadaParams, build): i64 {
 fn hada_main(title: cstring, declare, build): i64 {
     alloc_init();
     args_init();
-    var p: HadaParams;
-    hada_params_init(&p);
-    hada_whole(&p, "size", 1024, 4, _HADA_SIDE, "width and height in texels, a multiple of 4 for .ktx2 files");
-    hada_whole(&p, "seed", 1, 0, 1000000, "another number gives another texture of the same sort");
-    if (declare != 0) { fncall1(declare, &p); }
-    var r = 0;
-    if (p.error != HADA_ERR_NONE) { r = _hada_failed(title, "its parameters", p.error); }
-    else { r = _hada_command(title, &p, build); }
-    hada_params_drop(&p);
+    var t: HadaTexture;
+    var bad = hada_texture(&t, title, declare, build);
+    if (bad != HADA_ERR_NONE) { return _hada_failed(title, "its parameters", bad); }
+    var r = _hada_command(&t);
+    hada_texture_drop(&t);
     return r;
 }

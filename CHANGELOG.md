@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **`HadaTexture`** — another program can include a computed texture, ask for its parameters, change them and get the maps in memory, without a file or a command line
+  ([guide](docs/guides/in-another-program.md), [ADR 0020](docs/adr/0020-a-texture-inside-another-program.md)). The bytes are those that the texture's own program writes.
+  When something fails, the last maps stay. The four examples can be included as they are.
+- `hada_param_set` changes a parameter to a number, and `hada_param_about` gives its name, range and help.
+- **`hada_texture_follow`** — the maps follow a slider while the window goes on drawing: small ones while it moves, those at full size once it rests. Large ones that nobody
+  waits for any more are stopped ([guide](docs/guides/in-another-program.md#while-a-slider-moves), [ADR 0021](docs/adr/0021-small-first-in-threads.md)).
+- `stop` in a `HadaMaterial` — another thread can end `hada_shape`, `hada_fill` and `hada_material_normals` early.
+
+### Changed
+- Threads compute the texels of a texture, where processes did. On Windows that is about six times as fast as before, as there was only one. The bytes are the same.
+  **The functions of a texture must not write to global variables.**
+- `hada_usual_processes` knows how many processors Windows has. It said 1.
+- `hada_fill` and `hada_shape` refuse `m.processes` below 1 or above 64. More than 64 wrote past the end of a list. The commands never let such a number through.
+
 ## [0.4.0] - 2026-12-29
 
 More surfaces: stone, steel and cloth stand beside the oak, and a texture can know its edges and corners. Whoever uses `hada build --prune` on Windows should update.

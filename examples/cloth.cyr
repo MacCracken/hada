@@ -7,6 +7,8 @@
 
 include "src/lib.cyr"
 
+private                                              # so that several textures fit into one program
+
 # What a texel needs to know.
 struct Cloth { seed; ribs; over; under; dye; worn: f64; }
 
@@ -80,5 +82,10 @@ fn build(m: *HadaMaterial, p: *HadaParams) {
     return hada_fill(m, &texel, &c);
 }
 
+# The cloth for another program, which includes this file (docs/guides/in-another-program.md).
+public fn cloth_texture(t: *HadaTexture): i64 { return hada_texture(t, "cloth", &declare, &build); }
+
+#ifndef HADA_NO_COMMANDS
 var r = hada_main("cloth", &declare, &build);
 sys_exit_group(r);
+#endif

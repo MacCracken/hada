@@ -9,12 +9,23 @@
 #     ... hada_texture_map(&t, HADA_COLOR) ...
 #     hada_texture_drop(&t);
 #
+# A window doesn't wait. It calls hada_texture_follow for each picture that it draws, which gives small maps while a
+# slider moves and large ones once it rests, made by other threads in the meantime (ADR 0021).
+#
 # The commands of a texture's own program work in the same way (src/run.cyr), so both get the same bytes.
 
-# A texture called `title`. `processes` is how many share the work, from 1 to HADA_MAX_PROCESSES, or 0 for as many as
-# usual. Its maps are those of the last time that it was made.
+# A texture called `title`. `processes` is how many threads share the work, from 1 to HADA_MAX_PROCESSES, or 0 for as
+# many as usual. Its maps are those of the last time that it was made. `error` says how the last try ended.
+#
+# For hada_texture_follow: `small` is how many texels wide the maps are at most while parameters change, or 0 to have
+# them always at full size. `run` is what is being made, a HadaRun, or 0. `made` tells the parameters of the last try
+# from others, and `side` is how wide its maps are.
 struct HadaTexture { title: cstring; build; processes; params: HadaParams; color: HadaImage; normal: HadaImage;
-    orm: HadaImage; }
+    orm: HadaImage; error; small; run; made; side; }
+
+# Making a texture once: with its own list of parameters, as those of the texture may change in the meantime. `changes`
+# is the count that they had. `stop` becomes 1 when nobody waits any more, and `thread` is what does it, or 0.
+struct HadaRun { build; params: HadaParams; m: HadaMaterial; normal: HadaImage; error; changes; stop; thread; }
 
 # The parameters of `t`: `count` of them, to be looked at with hada_param_about and changed with hada_param_set.
 fn hada_texture_params(t: *HadaTexture): *HadaParams { var p = t; return p + offsetof(HadaTexture, params); }
@@ -41,8 +52,106 @@ fn _hada_texture_clear(t: *HadaTexture): i64 {
     return 0;
 }
 
-# Frees what `t` holds, and leaves it without parameters and maps.
+# The run at `p`.
+fn _hada_run_at(p): *HadaRun { return p; }
+
+# The parameters of `r`.
+fn _hada_run_params(r: *HadaRun): *HadaParams { var p = r; return p + offsetof(HadaRun, params); }
+
+# Its material.
+fn _hada_run_material(r: *HadaRun): *HadaMaterial { var p = r; return p + offsetof(HadaRun, m); }
+
+# Its normal map.
+fn _hada_run_normal(r: *HadaRun): *HadaImage { var p = r; return p + offsetof(HadaRun, normal); }
+
+# The address of what stops it.
+fn _hada_run_stop(r: *HadaRun): i64 { var p = r; return p + offsetof(HadaRun, stop); }
+
+# Prepares to make `t` with `side` texels across and its other parameters as they are now: a HadaRun, or 0 when memory
+# is refused.
+fn _hada_run_new(t: *HadaTexture, side): *HadaRun {
+    var from: *HadaParams = hada_texture_params(t);
+    var size = from.count * sizeof(HadaParam);
+    var r: *HadaRun = _hada_run_at(fl_alloc(sizeof(HadaRun)));
+    if (r == 0) { return 0; }
+    memset(r, 0, sizeof(HadaRun));
+    var p: *HadaParams = _hada_run_params(r);
+    p.list = fl_alloc(size);
+    if (p.list == 0) {
+        fl_free(r);
+        return 0;
+    }
+    memcpy(p.list, from.list, size);
+    p.count = from.count;
+    r.build = t.build;
+    r.changes = from.changes;
+    var first: *HadaParam = _hada_param_at(p, 0);    # the size: what the texture reads is what it gets
+    first.value = f64_from(side);
+    var m: *HadaMaterial = _hada_run_material(r);
+    hada_material_init(m, side);
+    m.seed = hada_param_whole(p, "seed");
+    m.stop = _hada_run_stop(r);
+    m.processes = t.processes;
+    if (t.processes == 0) { m.processes = hada_usual_processes(); }
+    _hada_light_tables();                            # before two threads fill them
+    return r;
+}
+
+# Makes what `r` says, in whichever thread this is.
+fn _hada_run_work(r: *HadaRun): i64 {
+    var p: *HadaParams = _hada_run_params(r);
+    fncall2(r.build, _hada_run_material(r), p);
+    r.error = p.error;
+    if (r.error == HADA_ERR_NONE) { r.error = hada_material_normals(_hada_run_material(r), _hada_run_normal(r)); }
+    return 0;
+}
+
+# Frees `r`, whose work has ended.
+fn _hada_run_drop(r: *HadaRun): i64 {
+    hada_material_drop(_hada_run_material(r));
+    hada_image_drop(_hada_run_normal(r));
+    hada_params_drop(_hada_run_params(r));
+    return fl_free(r);
+}
+
+# Gives `t` the maps of `r`, whose work has ended, or only its error when it failed, and frees `r`. An error code.
+fn _hada_run_take(t: *HadaTexture, r: *HadaRun): i64 {
+    var p: *HadaParams = hada_texture_params(t);
+    var own: *HadaParams = _hada_run_params(r);
+    var m: *HadaMaterial = _hada_run_material(r);
+    t.error = r.error;
+    t.made = r.changes;
+    t.side = m.side;
+    p.missing = own.missing;
+    if (r.error == HADA_ERR_NONE) {
+        _hada_texture_clear(t);
+        var to = t;
+        memcpy(to + offsetof(HadaTexture, color), hada_material_color(m), sizeof(HadaImage));
+        memcpy(to + offsetof(HadaTexture, normal), _hada_run_normal(r), sizeof(HadaImage));
+        memcpy(to + offsetof(HadaTexture, orm), hada_material_orm(m), sizeof(HadaImage));
+        hada_image_init(hada_material_color(m));     # they are the texture's now
+        hada_image_init(_hada_run_normal(r));
+        hada_image_init(hada_material_orm(m));
+    }
+    _hada_run_drop(r);
+    return t.error;
+}
+
+# Stops what is being made of `t`, if anything is, and waits for its end. Every thread looks after 64 texels, so that
+# takes a millisecond or a few.
+fn _hada_texture_stop(t: *HadaTexture): i64 {
+    if (t.run == 0) { return 0; }
+    var r: *HadaRun = _hada_run_at(t.run);
+    atomic_store(_hada_run_stop(r), 1);
+    if (r.thread != 0) { thread_join(r.thread); }
+    _hada_run_drop(r);
+    t.run = 0;
+    return 0;
+}
+
+# Frees what `t` holds, and leaves it without parameters and maps. What is being made is stopped.
 fn hada_texture_drop(t: *HadaTexture): i64 {
+    _hada_texture_stop(t);
     _hada_texture_clear(t);
     hada_params_drop(hada_texture_params(t));
     t.build = 0;
@@ -56,6 +165,8 @@ fn hada_texture(t: *HadaTexture, title: cstring, declare, build): i64 {
     memset(t, 0, sizeof(HadaTexture));
     t.title = title;
     t.build = build;
+    t.small = 256;
+    t.made = -1;
     var p: *HadaParams = hada_texture_params(t);
     hada_whole(p, "size", 1024, 4, _HADA_SIDE, "width and height in texels, a multiple of 4 for .ktx2 files");
     hada_whole(p, "seed", 1, 0, 1000000, "another number gives another texture of the same sort");
@@ -65,33 +176,75 @@ fn hada_texture(t: *HadaTexture, title: cstring, declare, build): i64 {
     return bad;
 }
 
-# Computes the maps of `t` with its parameters as they are now. An error code; on an error the maps of the last time
-# stay. With HADA_ERR_PARAM_UNKNOWN, `missing` of the parameters is the name that the texture reads and never declared.
+# Computes the maps of `t` with its parameters as they are now, at full size, and comes back when they are there. An
+# error code; on an error the maps of the last time stay. With HADA_ERR_PARAM_UNKNOWN, `missing` of the parameters is
+# the name that the texture reads and never declared.
 fn hada_texture_make(t: *HadaTexture): i64 {
     if (t.build == 0) { return HADA_ERR_SIZE; }
-    var p: *HadaParams = hada_texture_params(t);
-    var m: HadaMaterial;
-    var normal: HadaImage;
-    hada_material_init(&m, hada_param_whole(p, "size"));
-    hada_image_init(&normal);
-    m.seed = hada_param_whole(p, "seed");
-    m.processes = t.processes;
-    if (t.processes == 0) { m.processes = hada_usual_processes(); }
-    p.missing = 0;
-    fncall2(t.build, &m, p);
-    # What went wrong with the parameters is of this time only: with others it may not read the one that is missing.
-    var bad = p.error;
-    p.error = HADA_ERR_NONE;
-    if (bad == HADA_ERR_NONE) { bad = hada_material_normals(&m, &normal); }
-    if (bad == HADA_ERR_NONE) {
-        _hada_texture_clear(t);
-        var to = t;
-        memcpy(to + offsetof(HadaTexture, color), hada_material_color(&m), sizeof(HadaImage));
-        memcpy(to + offsetof(HadaTexture, normal), &normal, sizeof(HadaImage));
-        memcpy(to + offsetof(HadaTexture, orm), hada_material_orm(&m), sizeof(HadaImage));
-        hada_image_init(hada_material_color(&m));    # they are the texture's now
-        hada_image_init(hada_material_orm(&m));
+    _hada_texture_stop(t);
+    var r: *HadaRun = _hada_run_new(t, hada_param_whole(hada_texture_params(t), "size"));
+    if (r == 0) {
+        t.error = HADA_ERR_MEMORY;
+        return t.error;
     }
-    hada_material_drop(&m);
-    return bad;
+    _hada_run_work(r);
+    return _hada_run_take(t, r);
+}
+
+# How many texels wide the next maps of `t` have to be, or 0 when it has those that its parameters ask for, or can't
+# have them.
+fn _hada_texture_wants(t: *HadaTexture): i64 {
+    var p: *HadaParams = hada_texture_params(t);
+    var size = hada_param_whole(p, "size");
+    if (t.made != p.changes) {
+        if (t.small > 0 && t.small < size) { return t.small; }
+        return size;
+    }
+    if (t.error == HADA_ERR_NONE && t.side < size) { return size; }
+    return 0;
+}
+
+# 1 as long as hada_texture_follow has something to do. When it is 0 a window can sleep until its user does something.
+#must_use
+fn hada_texture_busy(t: *HadaTexture): i64 {
+    if (t.build == 0) { return 0; }
+    return t.run != 0 || _hada_texture_wants(t) > 0;
+}
+
+# Lets the maps of `t` follow its parameters, without waiting: to be called for each picture that a window draws. 1 when
+# there is something new to show, which is other maps, or with an `error` in `t` what is wrong with these parameters.
+#
+# After a change the maps are at most `small` texels wide, so that they come soon. Once they are there, those at full
+# size are begun. Another change stops these, but never small ones: while a slider keeps moving there has to be
+# something to see.
+fn hada_texture_follow(t: *HadaTexture): i64 {
+    if (t.build == 0) { return 0; }
+    var p: *HadaParams = hada_texture_params(t);
+    var news = 0;
+    if (t.run != 0) {
+        var r: *HadaRun = _hada_run_at(t.run);
+        var m: *HadaMaterial = _hada_run_material(r);
+        var ended = 1;
+        if (r.thread != 0) { ended = thread_is_done(r.thread); }
+        if (ended == 1) {
+            if (r.thread != 0) { thread_join(r.thread); }
+            t.run = 0;
+            _hada_run_take(t, r);
+            news = 1;
+        }
+        elif (r.changes != p.changes && t.small > 0 && m.side > t.small) { _hada_texture_stop(t); }
+        else { return 0; }
+    }
+    var side = _hada_texture_wants(t);
+    if (side == 0) { return news; }
+    var next: *HadaRun = _hada_run_new(t, side);
+    if (next == 0) {
+        t.error = HADA_ERR_MEMORY;
+        t.made = p.changes;
+        return 1;
+    }
+    next.thread = thread_create(&_hada_run_work, next);
+    if (next.thread == 0) { _hada_run_work(next); }  # no thread: it is made at once, and taken the next time
+    t.run = next;
+    return news;
 }

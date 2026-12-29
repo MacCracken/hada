@@ -1,6 +1,6 @@
 # texture.tcyr — computed textures inside another program: that it learns their parameters and changes them, that the
-# maps are those of the functions themselves, that several don't disturb each other, and that nothing is lost on an
-# error.
+# maps are those of the functions themselves, that several don't disturb each other, that nothing is lost on an error,
+# and that the maps follow a slider without keeping anyone waiting.
 
 #define HADA_NO_COMMANDS
 include "src/lib.cyr"
@@ -16,11 +16,19 @@ fn declare(p: *HadaParams) {
     return 0;
 }
 
+# How long a texel of it takes in ms, 0 for no time at all, how many there were, and how often it was begun.
+var slow = 0;
+var texels = 0;
+var begun = 0;
+
 # What a texel of it needs.
 struct Even { grey; rough: f64; }
 
 # One texel: the same everywhere, and rising to the right.
 fn texel(t: *HadaTexel, e: *Even) {
+    atomic_fetch_add(&texels, 1);
+    var ms = atomic_load(&slow);
+    if (ms > 0) { sleep_ms(ms); }
     hada_paint(t, 0x010101 * e.grey);
     t.roughness = e.rough;
     t.height = t.u;
@@ -30,6 +38,8 @@ fn texel(t: *HadaTexel, e: *Even) {
 # All of it.
 fn build(m: *HadaMaterial, p: *HadaParams) {
     var e: Even;
+    atomic_fetch_add(&begun, 1);
+    if (atomic_load(&slow) > 0) { sleep_ms(200); }   # time to change what it is going to read
     var fault = hada_param_whole(p, "fault");
     e.grey = hada_param_whole(p, "grey");
     e.rough = hada_param(p, "rough");
@@ -149,8 +159,9 @@ fn maps() {
         if (all_are(&t, HADA_COLOR, 12, 0xFF070707) == 0) { clean = 0; }
         steps = steps + 1;
     }
-    # All texels, two images and the heights; three rows for the normals, and their image.
-    assert_eq(steps, 6, "memory was refused at each of six steps");
+    # What is to be made and its parameters; all texels, two images and the heights; three rows for the normals, and
+    # their image.
+    assert_eq(steps, 8, "memory was refused at each of eight steps");
     assert_eq(clean, 1, "each time with that error, the same maps, and nothing left allocated");
     assert(all_are(&t, HADA_COLOR, 12, 0xFF090909) == 1 && fl_live_count() == live, "then it works, in no more memory");
     hada_texture_drop(&t);
@@ -210,12 +221,183 @@ fn several() {
     return 0;
 }
 
+# Follows until there is something new: 1, or 0 when nothing comes within a minute.
+fn next_news(t: *HadaTexture): i64 {
+    for (var i = 0; i < 60000; i = i + 1) {
+        if (hada_texture_follow(t) == 1) { return 1; }
+        sleep_ms(1);
+    }
+    return 0;
+}
+
+# Waits until the count at `of_what` is no longer `n`.
+fn until_more(of_what, n) {
+    for (var i = 0; i < 60000 && atomic_load(of_what) == n; i = i + 1) { sleep_ms(1); }
+    return 0;
+}
+
+# A window whose user moves a slider.
+fn following() {
+    test_group("maps that follow a slider");
+    var t: HadaTexture;
+    hada_texture(&t, "even", &declare, &build);
+    var p: *HadaParams = of(&t);
+    assert_eq(t.small, 256, "small ones are 256 texels wide unless told otherwise");
+    t.small = 8;
+    t.processes = 1;
+    hada_param_set(p, "size", 32.0);
+    hada_param_set(p, "grey", 1.0);
+    assert_eq(hada_texture_busy(&t), 1, "there is something to do before the first time");
+    assert_eq(hada_texture_follow(&t), 0, "the first call has nothing yet");
+    assert_eq(next_news(&t), 1, "then there are maps");
+    assert(all_are(&t, HADA_COLOR, 8, 0xFF010101) == 1 && all_are(&t, HADA_ORM, 8, 0xFF0080FF) == 1, "...small ones");
+    assert(hada_texture_busy(&t) == 1 && next_news(&t) == 1, "and after them others");
+    assert(all_are(&t, HADA_COLOR, 32, 0xFF010101) == 1 && all_are(&t, HADA_NORMAL, 32, 0xFFFF8080) == 1, "...large");
+    assert(hada_texture_busy(&t) == 0 && hada_texture_follow(&t) == 0 && t.run == 0, "and that is all");
+    hada_param_set(p, "grey", 1.0);
+    assert_eq(hada_texture_busy(&t), 0, "the same value again is no change");
+
+    # Small ones are slow now: the slider moves on before they are there.
+    atomic_store(&slow, 2);
+    var n = atomic_load(&begun);
+    hada_param_set(p, "grey", 2.0);
+    hada_texture_follow(&t);
+    until_more(&begun, n);
+    hada_param_set(p, "grey", 3.0);
+    assert_eq(hada_texture_follow(&t), 0, "a change while small ones are made");
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF020202) == 1, "...neither changes nor stops them");
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF030303) == 1, "...and those of the last value follow");
+    # The large ones have been begun and would take two seconds.
+    n = atomic_load(&texels);
+    until_more(&texels, n);
+    hada_param_set(p, "grey", 4.0);
+    assert_eq(hada_texture_follow(&t), 0, "a change while large ones are made");
+    atomic_store(&slow, 0);
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF040404) == 1, "...stops them for small ones");
+    assert(atomic_load(&texels) - n < 1024, "...before all of their texels were computed");
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 32, 0xFF040404) == 1, "and large ones come in the end");
+
+    test_group("following, with mistakes");
+    hada_param_set(p, "fault", 2.0);
+    assert(next_news(&t) == 1 && t.error == HADA_ERR_DEPTH, "what is wrong is news too");
+    assert(all_are(&t, HADA_COLOR, 32, 0xFF040404) == 1 && hada_texture_busy(&t) == 0, "...the maps stay");
+    hada_param_set(p, "fault", 1.0);
+    assert(next_news(&t) == 1 && t.error == HADA_ERR_PARAM_UNKNOWN && streq(p.missing, "colour") == 1, "another one");
+    hada_param_set(p, "fault", 0.0);
+    assert(next_news(&t) == 1 && t.error == HADA_ERR_NONE && next_news(&t) == 1, "and it goes on afterwards");
+    assert_eq(all_are(&t, HADA_COLOR, 32, 0xFF040404), 1, "...as before");
+    t.small = 0;
+    hada_param_set(p, "grey", 5.0);
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 32, 0xFF050505) == 1, "without small ones");
+    var steps = 0;
+    var clean = 1;
+    var live = fl_live_count();
+    while (steps < 40) {
+        hada_param_set(p, "grey", f64_from(100 + steps));
+        fl_fail_after(steps);
+        next_news(&t);
+        fl_fail_after(-1);
+        if (t.error == HADA_ERR_NONE) { break; }
+        if (t.error != HADA_ERR_MEMORY || fl_live_count() != live) { clean = 0; }
+        if (all_are(&t, HADA_COLOR, 32, 0xFF050505) == 0) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps >= 8 && clean == 1, "refused memory is news, leaves the maps, and nothing allocated");
+    assert_eq(all_are(&t, HADA_COLOR, 32, 0xFF000000 | 0x010101 * (100 + steps)), 1, "...then it works");
+
+    # Whoever closes the window, or wants it now, doesn't wait for what is being made.
+    atomic_store(&slow, 2);
+    n = atomic_load(&texels);
+    hada_param_set(p, "grey", 6.0);
+    hada_texture_follow(&t);
+    until_more(&texels, n);
+    atomic_store(&slow, 0);
+    hada_param_set(p, "grey", 7.0);
+    assert(hada_texture_make(&t) == HADA_ERR_NONE && t.run == 0, "making it at once stops what was begun");
+    assert(all_are(&t, HADA_COLOR, 32, 0xFF070707) == 1 && hada_texture_busy(&t) == 0, "...and nothing is left to do");
+    hada_param_set(p, "grey", 8.0);
+    hada_texture_follow(&t);
+    hada_texture_drop(&t);
+    assert(t.run == 0 && hada_texture_busy(&t) == 0 && hada_texture_follow(&t) == 0, "dropped in the middle of it");
+    return 0;
+}
+
+# The same bytes from threads, while this one does something else.
+fn meanwhile() {
+    test_group("in the meantime");
+    var t: HadaTexture;
+    var whole: HadaTexture;
+    oak_texture(&t);
+    oak_texture(&whole);
+    hada_param_set(of(&t), "size", 128.0);
+    hada_param_set(of(&whole), "size", 128.0);
+    whole.processes = 1;
+    hada_texture_make(&whole);
+    var how: HadaHow;
+    var told: HadaMade;
+    var before: HadaBytes;
+    var during: HadaBytes;
+    memset(&how, 0, sizeof(HadaHow));
+    hada_bytes_init(&before);
+    hada_bytes_init(&during);
+    how.effort = HADA_DRAFT;
+    how.jobs = 3;
+    var im: *HadaImage = hada_texture_map(&whole, HADA_COLOR);
+    hada_make(im, HADA_COLOR, HADA_AS_KTX2, &how, &before, &told);
+    t.processes = 5;
+    t.small = 0;
+    hada_texture_follow(&t);
+    assert_eq(hada_make(im, HADA_COLOR, HADA_AS_KTX2, &how, &during, &told), HADA_ERR_NONE, "a file is made meanwhile");
+    assert(before.size == during.size && memeq(before.data, during.data, before.size) == 1, "...with the same bytes");
+    assert_eq(next_news(&t), 1, "the maps come");
+    var alike = same(&t, HADA_COLOR, im) + same(&t, HADA_NORMAL, hada_texture_map(&whole, HADA_NORMAL));
+    assert_eq(alike + same(&t, HADA_ORM, hada_texture_map(&whole, HADA_ORM)), 3, "...as from one thread");
+    hada_bytes_drop(&before);
+    hada_bytes_drop(&during);
+    hada_texture_drop(&t);
+    hada_texture_drop(&whole);
+    var usual = hada_usual_processes();
+    assert(usual >= 1 && usual <= 8 && usual == hada_usual_processes(), "from one to eight at work");
+    return 0;
+}
+
+# A material that is stopped by its number.
+fn stopped() {
+    test_group("a material that nobody waits for");
+    var m: HadaMaterial;
+    var e: Even;
+    var normal: HadaImage;
+    var stop: i64[1];
+    stop[0] = 0;
+    e.grey = 1;
+    e.rough = 0.5;
+    hada_image_init(&normal);
+    hada_material_init(&m, 16);
+    m.stop = &stop;
+    assert_eq(hada_fill(&m, &texel, &e), HADA_ERR_NONE, "it is made as long as the number is 0");
+    stop[0] = 1;
+    assert_eq(hada_material_normals(&m, &normal), HADA_ERR_STOPPED, "its normals are stopped");
+    assert_eq(normal.pixels, 0, "...and leave nothing");
+    m.processes = 3;
+    assert_eq(hada_fill(&m, &texel, &e), HADA_ERR_STOPPED, "so are its texels, in every thread");
+    hada_material_drop(&m);
+    hada_material_init(&m, 16);
+    m.stop = &stop;
+    assert_eq(hada_shape(&m, &texel, &e), HADA_ERR_STOPPED, "and heights that come first");
+    assert_eq(hada_fill(&m, &texel, &e), HADA_ERR_STOPPED, "...after which it isn't filled either");
+    hada_material_drop(&m);
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     begin();
     parameters();
     maps();
     several();
+    following();
+    meanwhile();
+    stopped();
     return done();
 }
 

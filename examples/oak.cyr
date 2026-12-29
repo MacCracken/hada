@@ -7,6 +7,8 @@
 
 include "src/lib.cyr"
 
+private                                              # so that several textures fit into one program
+
 # What a texel needs to know.
 struct Oak { seed; rings; wander: f64; pores: f64; dark: f64; }
 
@@ -56,5 +58,10 @@ fn build(m: *HadaMaterial, p: *HadaParams) {
     return hada_fill(m, &texel, &o);
 }
 
+# The oak for another program, which includes this file (docs/guides/in-another-program.md).
+public fn oak_texture(t: *HadaTexture): i64 { return hada_texture(t, "oak", &declare, &build); }
+
+#ifndef HADA_NO_COMMANDS
 var r = hada_main("oak", &declare, &build);
 sys_exit_group(r);
+#endif

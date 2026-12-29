@@ -6,13 +6,23 @@
 
 const _HADA_PARAMS = 64;                             # how many a texture may have
 
-struct HadaParam { name; help; whole; value: f64; initial: f64; low: f64; high: f64; }
+# One of them: its name and what it does, 1 at `whole` when only whole numbers will do, its value, its default, and the
+# smallest and largest it may be.
+struct HadaParam { name: cstring; help: cstring; whole; value: f64; initial: f64; low: f64; high: f64; }
 
-# `list` has `count` of them. `missing` is the name that was read without having been declared.
-struct HadaParams { list; count; error; missing; }
+# `list` has `count` of them. `missing` is the name that was read without having been declared. `changes` counts how
+# often a value became another one.
+struct HadaParams { list; count; error; missing; changes; }
 
 # Parameter `i`, from 0.
 fn _hada_param_at(p: *HadaParams, i): *HadaParam { return p.list + i * sizeof(HadaParam); }
+
+# Parameter `i` of `p`, from 0, to be looked at, or 0 when there are not so many. For a window that shows them all, in
+# the order in which they were declared.
+fn hada_param_about(p: *HadaParams, i): *HadaParam {
+    if (i < 0 || i >= p.count) { return 0; }
+    return _hada_param_at(p, i);
+}
 
 # Makes `p` an empty list. Call it on a new record before anything else.
 fn hada_params_init(p: *HadaParams): i64 {
@@ -106,6 +116,27 @@ fn hada_param_whole(p: *HadaParams, name: cstring): i64 {
     return f64_to(x);
 }
 
+# Gives parameter `i` the value `x`: an error code.
+fn _hada_param_give(p: *HadaParams, i, x: f64): i64 {
+    var a: *HadaParam = _hada_param_at(p, i);
+    if (!(x >= a.low && x <= a.high)) { return HADA_ERR_PARAM_RANGE; }
+    if (a.whole == 1) {
+        var back: f64 = f64_from(f64_to(x));
+        if (back != x) { return HADA_ERR_PARAM_VALUE; }
+    }
+    if (a.value != x) { p.changes = p.changes + 1; }
+    a.value = x + 0.0;
+    return HADA_ERR_NONE;
+}
+
+# Gives parameter `name` the value `x`, as a slider does. An error code; on an error the list is as it was, and not in
+# error itself.
+fn hada_param_set(p: *HadaParams, name: cstring, x: f64): i64 {
+    var i = _hada_param_find(p, name, strlen(name));
+    if (i < 0) { return HADA_ERR_PARAM_UNKNOWN; }
+    return _hada_param_give(p, i, x);
+}
+
 # Sets a parameter from the text "name=value". An error code; on an error the list is as it was, and not in error
 # itself: the text came from outside.
 fn hada_set(p: *HadaParams, text: cstring): i64 {
@@ -116,13 +147,6 @@ fn hada_set(p: *HadaParams, text: cstring): i64 {
     if (i < 0) { return HADA_ERR_PARAM_UNKNOWN; }
     var s = text + n + 1;
     if (hada_is_number(s) == 0) { return HADA_ERR_PARAM_VALUE; }
-    var a: *HadaParam = _hada_param_at(p, i);
     var x: f64 = f64_parse(s);
-    if (!(x >= a.low && x <= a.high)) { return HADA_ERR_PARAM_RANGE; }
-    if (a.whole == 1) {
-        var back: f64 = f64_from(f64_to(x));
-        if (back != x) { return HADA_ERR_PARAM_VALUE; }
-    }
-    a.value = x + 0.0;
-    return HADA_ERR_NONE;
+    return _hada_param_give(p, i, x);
 }

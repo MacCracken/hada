@@ -1,6 +1,8 @@
 # hada.bcyr — how long mipmaps take, and turning light into bytes. `cyrius bench` runs it.
 
+#define HADA_NO_COMMANDS
 include "src/lib.cyr"
+include "examples/oak.cyr"
 
 # Mipmaps of an image of w by h texels, taken for `kind`, opaque or not.
 fn chain(name: cstring, kind, w, h, alpha, rounds) {
@@ -103,6 +105,33 @@ fn pattern(name: cstring, k) {
     return sum == 0.5;
 }
 
+# One step of a slider: the oak in memory at 256 by 256 with the usual processes, and what its maps cost as PNG.
+fn slider() {
+    var t: HadaTexture;
+    var file: HadaBytes;
+    oak_texture(&t);
+    var p: *HadaParams = hada_texture_params(&t);
+    hada_param_set(p, "size", 256.0);
+    var makes = bench_new("oak_256");
+    var packs = bench_new("oak_256_png");
+    for (var rings = 5; rings < 25; rings = rings + 1) {
+        hada_param_set(p, "rings", f64_from(rings));
+        bench_start(makes);
+        hada_texture_make(&t);
+        bench_stop(makes);
+        bench_start(packs);
+        for (var kind = HADA_COLOR; kind <= HADA_ORM; kind = kind + 1) {
+            hada_bytes_init(&file);
+            hada_png(hada_texture_map(&t, kind), &file);
+            hada_bytes_drop(&file);
+        }
+        bench_stop(packs);
+    }
+    bench_report(makes);
+    bench_report(packs);
+    return hada_texture_drop(&t);
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -120,6 +149,7 @@ fn main(): i64 {
     chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);
     cut();
     around();
+    slider();
     chain("mipmaps_1023", HADA_COLOR, 1023, 1023, 255, 5);
     chain("mipmaps_1024_normal", HADA_NORMAL, 1024, 1024, 255, 5);
     chain("mipmaps_1024_orm", HADA_ORM, 1024, 1024, 255, 5);
