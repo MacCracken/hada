@@ -5355,6 +5355,238 @@ fn hada_state_write(p: *HadaPlan, before: *HadaState): i64 {
     return bad;
 }
 
+# --- watch.cyr ---
+
+# watch.cyr — whether something has changed that a build was made from: its rules, its images, the programs of its
+# textures, and which files lie in the folders. hada_build_follow (src/build.cyr) builds again when it has (ADR 0024).
+#
+# Times and sizes only say when it is worth looking. What is made again is told by checksum, as always (ADR 0013), so a
+# time that changed for nothing costs a build in which everything is the same.
+
+const _HADA_LOOKS = 250;                             # from one look to the next, in milliseconds
+
+# A file or a `folder` that is watched. `built` is what it was like before the build read it, and `last` at the last
+# look: a file's time and size, or how many names a folder has and a sum over them. Both are -1 when it isn't there.
+struct HadaSeen { path; folder; built: i64[2]; last: i64[2]; }
+
+# What is watched, `count` at `list`, with `room` for more. `lost` is 1 when memory was refused, so that a change could
+# be missed. `quit` is set to 1 by another thread when nobody follows any more. `next` is when to look again, for a
+# program without threads. The names in a folder go to `names`, up to `wide` bytes, and where each begins behind them.
+struct HadaWatch { list; count; room; lost; quit; next; names; wide; }
+
+# Number `i` of what is watched, from 0.
+fn _hada_seen(w: *HadaWatch, i): *HadaSeen { return w.list + i * sizeof(HadaSeen); }
+
+# What it was like before the build, and at the last look.
+fn _hada_seen_built(s: *HadaSeen): *i64 { var p = s; return p + offsetof(HadaSeen, built); }
+fn _hada_seen_last(s: *HadaSeen): *i64 { var p = s; return p + offsetof(HadaSeen, last); }
+
+# The address of `quit`, which two threads read and write.
+fn _hada_watch_quit(w: *HadaWatch): i64 { var p = w; return p + offsetof(HadaWatch, quit); }
+
+# Forgets all that is watched, for the next build.
+fn _hada_watch_clear(w: *HadaWatch): i64 {
+    for (var i = 0; i < w.count; i = i + 1) {
+        var s: *HadaSeen = _hada_seen(w, i);
+        fl_free(s.path);
+    }
+    w.count = 0;
+    w.lost = 0;
+    w.next = 0;
+    return atomic_store(_hada_watch_quit(w), 0);
+}
+
+# Frees `w` and what it holds.
+fn _hada_watch_drop(w: *HadaWatch): i64 {
+    if (w == 0) { return 0; }
+    _hada_watch_clear(w);
+    if (w.list != 0) { fl_free(w.list); }
+    if (w.names != 0) { fl_free(w.names); }
+    return fl_free(w);
+}
+
+# Puts the time and the size of the file `path` into `to`.
+fn _hada_file_stamp(path: cstring, to: *i64): i64 {
+    to[0] = -1;
+    to[1] = -1;
+    #ifdef CYRIUS_TARGET_WIN
+    var found: u8[592];                              # a WIN32_FIND_DATAW
+    var h = syscall(61462, path, &found);            # FindFirstFileW, as lib/fs_win.cyr calls it: xstat has no answer
+    if (h == -1) { return 0; }
+    syscall(61464, h);                               # FindClose
+    to[0] = load64(&found + 20);
+    to[1] = load32(&found + 28) << 32 | load32(&found + 32);
+    #else
+    var st: u8[256];
+    if (xstat(path, &st) != 0) { return 0; }
+    to[0] = load64(&st + STAT_MTIME) * 1000000000;
+    #ifndef CYRIUS_TARGET_AGNOS
+    to[0] = to[0] + load64(&st + STAT_MTIME_NSEC);
+    #endif
+    to[1] = load64(&st + STAT_SIZE);
+    #endif
+    return 0;
+}
+
+# Lists the folder `path` into the names of `w`: how many there are, or -1 when it can't be listed. It leaves nothing
+# behind, unlike the lists that hada_images_in makes: it is done again and again.
+fn _hada_watch_names(w: *HadaWatch, path: cstring): i64 {
+    var name: i64[2];                                # a Str
+    var scratch: u8[4096];
+    name[0] = path;
+    name[1] = strlen(path);
+    while (1 == 1) {
+        if (w.wide > 0) {
+            var n = dir_list_into(&name, &scratch, 4096, w.names, w.wide, w.names + w.wide, w.wide / 16);
+            if (n > -2) { return n; }
+        }
+        var wide = 2 * w.wide + 16384 * (w.wide == 0);
+        if (w.names != 0) { fl_free(w.names); }
+        w.wide = 0;
+        w.names = fl_alloc(wide + wide / 2);
+        if (w.names == 0) {
+            w.lost = 1;
+            return -1;
+        }
+        w.wide = wide;
+    }
+    return -1;
+}
+
+# Name `k` of the folder that was listed last.
+fn _hada_watch_name(w: *HadaWatch, k): cstring { return w.names + load64(w.names + w.wide + 8 * k); }
+
+# Puts what `s` is like now into `to`: how many names it has when it is a folder, or 0.
+fn _hada_watch_stamp(w: *HadaWatch, s: *HadaSeen, to: *i64): i64 {
+    if (s.folder == 0) { return _hada_file_stamp(s.path, to); }
+    var n = _hada_watch_names(w, s.path);
+    var sum = 0;
+    for (var k = 0; k < n; k = k + 1) {              # in whatever order they come
+        var name = _hada_watch_name(w, k);
+        var h = 0xCBF29CE484222325;                  # FNV-1a
+        for (var i = 0; load8(name + i) != 0; i = i + 1) { h = (h ^ load8(name + i)) * 0x100000001B3; }
+        sum = sum + h;
+    }
+    to[0] = n;
+    to[1] = sum;
+    if (n < 0) {
+        to[1] = -1;
+        return 0;
+    }
+    return n;
+}
+
+# Adds `path` to what is watched, and doesn't look at it yet.
+fn _hada_watch_put(w: *HadaWatch, path: cstring, folder): i64 {
+    if (w.count == w.room) {
+        var room = 2 * w.room + 16;
+        var list = fl_alloc(room * sizeof(HadaSeen));
+        if (list == 0) {
+            w.lost = 1;
+            return 0;
+        }
+        if (w.list != 0) {
+            memcpy(list, w.list, w.count * sizeof(HadaSeen));
+            fl_free(w.list);
+        }
+        w.list = list;
+        w.room = room;
+    }
+    var s: *HadaSeen = _hada_seen(w, w.count);
+    memset(s, 0, sizeof(HadaSeen));
+    s.path = _hada_text(path, strlen(path));
+    s.folder = folder;
+    if (s.path == 0) { w.lost = 1; } else { w.count = w.count + 1; }
+    return 0;
+}
+
+# Notes what number `i` is like before the build reads it: how many names it has when it is a folder, or 0.
+fn _hada_watch_note(w: *HadaWatch, i): i64 {
+    var s: *HadaSeen = _hada_seen(w, i);
+    var n = _hada_watch_stamp(w, s, _hada_seen_built(s));
+    memcpy(_hada_seen_last(s), _hada_seen_built(s), 16);
+    return n;
+}
+
+# Watches the file `path` as it is now. Call it before the file is read: then no change can come in between.
+fn _hada_watch_file(w: *HadaWatch, path: cstring): i64 {
+    var i = w.count;
+    _hada_watch_put(w, path, 0);
+    if (w.count > i) { _hada_watch_note(w, i); }
+    return 0;
+}
+
+# Watches `folder` and all below it. Call it before the images in it are looked for. A link to a folder isn't followed,
+# as it isn't there either.
+fn _hada_watch_folders(w: *HadaWatch, folder: cstring): i64 {
+    var i = w.count;
+    _hada_watch_put(w, folder, 1);
+    while (i < w.count) {                            # the folders that are found come behind the others
+        var n = _hada_watch_note(w, i);
+        for (var k = 0; k < n; k = k + 1) {
+            var s: *HadaSeen = _hada_seen(w, i);
+            var path = _hada_target(s.path, _hada_watch_name(w, k), "");
+            if (path == 0) {
+                w.lost = 1;
+                return 0;
+            }
+            var name: i64[2];                        # a Str
+            name[0] = path;
+            name[1] = strlen(path);
+            if (is_dir(&name) == 1) { if (is_symlink(&name) == 0) { _hada_watch_put(w, path, 1); } }
+            fl_free(path);
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Watches every image and every program that the plan `p` takes something from. Call it before the first job is done.
+fn _hada_watch_plan(w: *HadaWatch, p: *HadaPlan): i64 {
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (j.program != 0) {
+            var g: *HadaProgram = j.program;
+            if (j.map == 0) { _hada_watch_file(w, g.path); }
+            continue;
+        }
+        for (var k = 0; k < hada_job_images(j); k = k + 1) { _hada_watch_file(w, hada_job_image(j, k)); }
+    }
+    return 0;
+}
+
+# Looks at all that is watched: 1 when something isn't as it was before the build, and nothing has changed since the
+# last look. A file that is just being written isn't finished yet.
+fn _hada_watch_look(w: *HadaWatch): i64 {
+    var other = w.lost;
+    var still = 1;
+    for (var i = 0; i < w.count; i = i + 1) {
+        var s: *HadaSeen = _hada_seen(w, i);
+        var now: i64[2];
+        _hada_watch_stamp(w, s, &now);
+        if (memeq(&now, _hada_seen_last(s), 16) == 0) { still = 0; }
+        if (memeq(&now, _hada_seen_built(s), 16) == 0) { other = 1; }
+        memcpy(_hada_seen_last(s), &now, 16);
+    }
+    return other == 1 && still == 1;
+}
+
+# Looks again and again until there is something to build, or until nobody follows any more. For a thread of its own.
+fn _hada_watch_wait(w: *HadaWatch): i64 {
+    var pause = _HADA_LOOKS;
+    while (1 == 1) {
+        for (var t = 0; t < pause; t = t + 25) {
+            if (atomic_load(_hada_watch_quit(w)) != 0) { return 0; }
+            sleep_ms(25);
+        }
+        var began = clock_now_ms();
+        if (_hada_watch_look(w) == 1) { return 1; }
+        pause = 20 * (clock_now_ms() - began);       # with very many files looking takes a twentieth of the time
+        if (pause < _HADA_LOOKS) { pause = _HADA_LOOKS; }
+    }
+    return 0;
+}
+
 # --- build.cyr ---
 
 # build.cyr — a whole folder as one call: the rules are read, everything is planned, what has changed is made, and it is
@@ -5368,6 +5600,8 @@ fn hada_state_write(p: *HadaPlan, before: *HadaState): i64 {
 #
 # A window begins it with hada_build_start, asks hada_build_busy for each picture that it draws, and shows `done` of
 # `count`. hada_build_stop ends it early. What was made until then stays and isn't made again.
+#
+# hada_build_follow in their place builds again whenever an image or a rule changes, for as long as the window is open.
 
 # How far a build is.
 enum HadaBuildStage {
@@ -5384,9 +5618,11 @@ enum HadaBuildStage {
 #
 # The rest is what came of it. `done` of `count` jobs are done, in the order of the plan. `made` files were made, `same`
 # had not changed, and `failed` jobs have an error. Of files that no image becomes any more `left` are still there, and
-# `removed` are not. `error` is what hada_build gave back, and `stage` a HadaBuildStage.
-struct HadaBuild { effort; processes; again; prune; programs; tell; it; done; count; made; same; failed; left; removed;
-    error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart; path; reached; planned; }
+# `removed` are not. `error` is what hada_build gave back, and `stage` a HadaBuildStage. `watch` is there while somebody
+# follows it.
+struct HadaBuild { effort; processes; again; prune; programs; tell; it; watch: *HadaWatch; done; count; made; same;
+    failed; left; removed; error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart;
+    path; reached; planned; ended; told; }
 
 # The rules of `b`. After HADA_ERR_RULES they say what is wrong with them.
 fn hada_build_rules(b: *HadaBuild): *HadaRules { var p = b; return p + offsetof(HadaBuild, rules); }
@@ -5433,13 +5669,23 @@ fn _hada_build_reach(b: *HadaBuild, n): i64 {
 # Reads the rules in the file `path` and plans what they say: an error code.
 fn _hada_build_plan(b: *HadaBuild, path: cstring): i64 {
     var p: *HadaPlan = hada_build_plan(b);
-    var bad = hada_rules_read(hada_build_rules(b), path);
+    var r: *HadaRules = hada_build_rules(b);
+    if (b.watch != 0) { _hada_watch_file(b.watch, path); }
+    var bad = hada_rules_read(r, path);
     if (bad != HADA_ERR_NONE) { return bad; }
     var base = hada_folder_of(path);
     if (base == 0) { return HADA_ERR_MEMORY; }
+    if (b.watch != 0 && r.from != 0) {
+        var source = _hada_path(base, r.from);
+        if (source != 0) {
+            _hada_watch_folders(b.watch, source);
+            fl_free(source);
+        } else { bad = HADA_ERR_MEMORY; }
+    }
     p.starts = b.programs;
-    bad = hada_plan(p, hada_build_rules(b), base);
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, base); }
     fl_free(base);
+    if (b.watch != 0 && bad == HADA_ERR_NONE) { _hada_watch_plan(b.watch, p); }
     if (bad == HADA_ERR_NONE) { bad = hada_state_read(_hada_build_before(b), p.to); }
     return bad;
 }
@@ -5529,8 +5775,17 @@ fn _hada_build_all(b: *HadaBuild, path: cstring): i64 {
 fn _hada_build_end(b: *HadaBuild): i64 {
     if (b.thread == 0) { return 0; }
     hada_build_stop(b);
+    if (b.watch != 0) { atomic_store(_hada_watch_quit(b.watch), 1); }
     thread_join(b.thread);
     b.thread = 0;
+    return 0;
+}
+
+# Ends it, and following it as well.
+fn _hada_build_leave(b: *HadaBuild): i64 {
+    _hada_build_end(b);
+    _hada_watch_drop(b.watch);
+    b.watch = 0;
     return 0;
 }
 
@@ -5538,27 +5793,34 @@ fn _hada_build_end(b: *HadaBuild): i64 {
 # building at all, or from noting what it made. Jobs that failed are no such error: `failed` counts them. With a hole in
 # the plan, such as an image that no rule gives a kind, nothing is made, and `failed` counts the holes.
 fn hada_build(b: *HadaBuild, path: cstring): i64 {
-    _hada_build_end(b);
+    _hada_build_leave(b);
     _hada_build_clear(b);
     b.error = _hada_build_all(b, path);
     return b.error;
 }
 
-# The same in a thread.
+# Notes that the build is over, for another thread too.
+fn _hada_build_over(b: *HadaBuild): i64 {
+    if (b.watch != 0 && b.error == HADA_ERR_MEMORY) { b.watch.lost = 1; }    # later there may be some again
+    return atomic_store_release(_hada_build_word(b, offsetof(HadaBuild, ended)), 1);
+}
+
+# The same in a thread. When somebody follows, it stays until there is something to build again.
 fn _hada_build_thread(b: *HadaBuild): i64 {
     b.error = _hada_build_all(b, b.path);
+    _hada_build_over(b);
+    if (b.watch != 0 && b.apart == 1) { _hada_watch_wait(b.watch); }
     return 0;
 }
 
-# Begins to build what the rules in the file `path` say, in a thread of its own, and comes back at once: an error code
-# when it can't begin. `tell` is called in that thread. While it runs, leave the settings alone and compress nothing
-# else in this program: only one can at a time (docs/architecture/002). Textures may be made.
-fn hada_build_start(b: *HadaBuild, path: cstring): i64 {
-    _hada_build_end(b);
+# Begins to build in a thread: an error code when it can't.
+fn _hada_build_begin(b: *HadaBuild, path: cstring): i64 {
     _hada_build_clear(b);
+    if (b.watch != 0) { _hada_watch_clear(b.watch); }
     b.path = _hada_text(path, strlen(path));
     if (b.path == 0) {
         b.error = HADA_ERR_MEMORY;
+        _hada_build_over(b);
         return b.error;
     }
     _hada_light_tables();                            # before two threads fill them
@@ -5571,18 +5833,71 @@ fn hada_build_start(b: *HadaBuild, path: cstring): i64 {
     return HADA_ERR_NONE;
 }
 
+# Begins to build what the rules in the file `path` say, in a thread of its own, and comes back at once: an error code
+# when it can't begin. `tell` is called in that thread. While it runs, leave the settings alone and compress nothing
+# else in this program: only one can at a time (docs/architecture/002). Textures may be made.
+fn hada_build_start(b: *HadaBuild, path: cstring): i64 {
+    _hada_build_leave(b);
+    return _hada_build_begin(b, path);
+}
+
+# Brings `done` and `count` up to date: 1 when the build is over.
+fn _hada_build_news(b: *HadaBuild): i64 {
+    var over = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, ended)));
+    if (b.apart == 1) {
+        b.count = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, planned)));
+        b.done = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, reached)));
+    }
+    return over;
+}
+
 # 1 as long as a build that was started is running, with what is `done` by now. When it is 0, `error` says how it ended,
 # and all the rest is there.
 fn hada_build_busy(b: *HadaBuild): i64 {
     if (b.thread == 0) { return 0; }
-    var ended = thread_is_done(b.thread);
-    if (ended == 1) {
+    if (_hada_build_news(b) == 0) { return 1; }
+    if (b.watch == 0) {                              # or else the thread stays, to look for changes
         thread_join(b.thread);
         b.thread = 0;
     }
-    b.count = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, planned)));
-    b.done = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, reached)));
-    return ended == 0;
+    return 0;
+}
+
+# Builds what the rules in the file `path` say, and again whenever something changes: the rules, an image, a program, or
+# which files are there. To be called for each picture that a window draws; it never waits. 1 when a build has ended.
+# What came of it is in `b` until the next call: load the files of the jobs that are HADA_JOB_MADE. The first time that
+# is also a build in which nothing had to be made.
+#
+# A change is built once a file has been left alone for a moment, about half a second after it was saved. While it
+# builds, the same holds as for hada_build_start. hada_build_drop ends it.
+fn hada_build_follow(b: *HadaBuild, path: cstring): i64 {
+    if (b.watch != 0 && b.path != 0) { if (streq(b.path, path) == 0) { _hada_build_leave(b); } }
+    if (b.watch == 0) {
+        _hada_build_end(b);
+        b.watch = fl_alloc(sizeof(HadaWatch));
+        if (b.watch == 0) {
+            b.error = HADA_ERR_MEMORY;
+            return 1;
+        }
+        memset(b.watch, 0, sizeof(HadaWatch));
+        _hada_build_begin(b, path);
+    }
+    if (b.told == 0) {
+        b.told = _hada_build_news(b);
+        return b.told;
+    }
+    if (b.thread != 0) {
+        if (thread_is_done(b.thread) == 0) { return 0; }
+        thread_join(b.thread);
+        b.thread = 0;
+    } else {                                         # no thread: it looks here
+        var w: *HadaWatch = b.watch;
+        if (clock_now_ms() < w.next) { return 0; }
+        w.next = clock_now_ms() + _HADA_LOOKS;
+        if (_hada_watch_look(w) == 0) { return 0; }
+    }
+    _hada_build_begin(b, path);
+    return 0;
 }
 
 # Asks a build to end soon, and doesn't wait for it: `error` will be HADA_ERR_STOPPED, unless it was done by then. For
@@ -5595,7 +5910,7 @@ fn hada_build_stop(b: *HadaBuild): i64 {
 
 # Frees what `b` holds. One that is running is ended first.
 fn hada_build_drop(b: *HadaBuild): i64 {
-    _hada_build_end(b);
+    _hada_build_leave(b);
     _hada_build_clear(b);
     return hada_build_init(b);
 }

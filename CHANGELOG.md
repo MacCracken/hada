@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`hada_build_follow`** — an engine or a window builds again whenever an image, a rule or a program changes, and is told which files to load. It never waits, and leaves a file alone
+  that is still being written ([guide](docs/guides/a-whole-folder.md#while-the-program-runs), [ADR 0024](docs/adr/0024-times-say-when-to-look.md)).
+
+### Changed
+- `HadaBuild` has three more fields. `hada_build_init` sets them, as before.
+- CI and releases use actions/checkout 7.0.1 (was 4) and softprops/action-gh-release 3.1.1 (was 2), both on Node 24.
+
 ## [0.5.1] - 2026-12-29
 
 The rules of a folder can be a CYML file, as everything else in Cyrius is, and that is now the usual form. TOML goes on working: a `hada.toml` needs no change.

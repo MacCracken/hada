@@ -306,6 +306,7 @@ sys_exit_group(r);
 |---|---|
 | `hada_build_start(&b, path)` | begins, and comes back at once |
 | `hada_build_busy(&b)` | 1 as long as it runs. It brings `b.done` and `b.count` up to date |
+| `hada_build_follow(&b, path)` | does both, and builds again when something changes: see [below](#while-the-program-runs) |
 | `hada_build_stop(&b)` | asks it to end, which takes up to a second or so. `b.error` is `HADA_ERR_STOPPED` then |
 | `hada_build(&b, path)` | does all of it and comes back when it is done, for a program that has nothing else to do |
 | `hada_build_drop(&b)` | frees everything, and ends it first if it still runs |
@@ -315,6 +316,45 @@ sys_exit_group(r);
 - **`b.programs = 1`** starts the programs of computed textures. Ask your user before you set it, when the rules may come from a stranger.
 - **`b.tell`** is a function that is called for each file, in the thread that builds: `tell(b.it, j, k)`, with a `HadaJob` at `j`, or for a file that is left over a `HadaKept` at `k`.
 - **Compress nothing else in the meantime.** Only one build, or one call of `hada_ktx2` or `hada_make`, can be at work in a program. [Textures](in-another-program.md) can be made.
+
+### While the program runs
+
+An engine or a window can build again whenever an image changes, and show the new file at once. `hada_build_follow` takes the place of `hada_build_start` and
+`hada_build_busy`:
+
+```cyrius
+include "src/lib.cyr"
+
+fn main(): i64 {
+    alloc_init();
+    var b: HadaBuild;
+    hada_build_init(&b);
+    while (1 == 1) {                                 # once for each picture, as long as the window is open
+        if (hada_build_follow(&b, "hada.cyml") == 1) {
+            if (b.error != HADA_ERR_NONE) { println(hada_error_text(b.error)); }
+            var p: *HadaPlan = hada_build_plan(&b);
+            for (var i = 0; i < p.count; i = i + 1) {
+                var j: *HadaJob = hada_job(p, i);
+                if (j.state == HADA_JOB_MADE) { print(j.to, strlen(j.to)); println(" is to be loaded"); }
+            }
+        }
+        sleep_ms(16);
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
+```
+
+It never waits, and gives 1 when a build has ended. What came of it is in `b` until the next call.
+
+- **The first build is one too**, also when nothing had to be made. Load every file then, and afterwards only those that are `HADA_JOB_MADE`.
+- **It notices** another image, a new one, one that is gone, other rules, and another program of a computed texture. Rules with a slip in them are an error in `b.error`, and are read
+  again once they are repaired.
+- **A file that is still being written is left alone.** It is built about half a second after it was saved. With hundreds of images on Windows it can be two.
+- **`hada_build_stop(&b)`** ends the build that runs. What it hasn't made comes with the next change. `hada_build_drop(&b)` ends the following.
+- **Links to folders aren't followed**, as in any build.
 
 ## When something is wrong
 

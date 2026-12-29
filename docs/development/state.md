@@ -39,7 +39,9 @@
 - **Phase 6.4 is done**: a normal map from a PNG with 16 bits a channel uses them all.
 - **M7 is done**, hada's half of it. That the surface follows on the model is for the frontend to show.
 - **The rules are CYML or TOML** since 0.5.1: `hada.cyml`, or `hada.toml` when there is none.
-- **Next: 0.6.0, in the engine**, once kiran's port is done. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
+- **Phase 8.3 is half done**, not released yet: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)).
+  Loading it is kiran's half.
+- **Next: the rest of 0.6.0, in the engine.** 8.1 waits for phase 5.4 of kiran's port, which is at 1.3; 8.2 is work in soorat and waits for nothing. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -47,7 +49,7 @@
 
 ## Tests
 
-- 18 suites with 1214 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- 19 suites with 1265 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
 - the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28. In the meantime threads
   make a texture, as in a window (2026-12-29)

@@ -532,7 +532,24 @@ PY
     [ $? -eq 1 ] && [ "$(grep -v ' of ' "$d/told" | tr '\n' '|')" = "made/a.ktx2 was made|art/b.png: this is not a PNG, JPEG, BMP or \
 GIF, or a sort that is not supported|" ] || { cat "$d/told"; bad "the guide's build"; }
     cmp "$d/one.ktx2" "$d/other/made/a.ktx2" || bad "the guide's build makes another file"
-    echo "another program builds a folder, as the guide shows it"
+    # The guide's program that goes on building while it runs, with an image that changes in the meantime.
+    python3 - docs/guides/a-whole-folder.md "$OUT/live.cyr" <<'PY' || bad "the build in the guide that follows"
+import re, sys
+code, = [c for c in re.findall(r"^```cyrius\n(.*?)^```$", open(sys.argv[1]).read(), re.S | re.M) if "hada_build_follow" in c]
+open(sys.argv[2], "w").write(code)
+PY
+    cyrius build "$OUT/live.cyr" "$OUT/live" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's program that follows"; }
+    rm -r "$d/other/made" "$d/other/art/b.png"
+    cp tests/images/ramp.png "$d/other/art/c.png"
+    (cd "$d/other" && exec ../../live) > "$d/live" &
+    live=$!
+    told() { for i in $(seq 200); do [ "$(grep -c "$1" "$d/live")" -lt "$2" ] || return 0; sleep 0.1; done; return 1; }
+    told 'made/c.ktx2 is to be loaded' 1 || { kill $live; bad "what the guide's program builds first"; }
+    cp tests/images/plain.jpg "$d/other/art/a.png"
+    told 'made/a.ktx2 is to be loaded' 2 || { kill $live; bad "an image that changes while the guide's program runs"; }
+    kill $live
+    [ "$(wc -l < "$d/live")" -eq 3 ] || { cat "$d/live"; bad "the guide's program loads what has not changed"; }
+    echo "another program builds a folder, as the guide shows it, and goes on when an image changes"
     cyrius build tests/torn.cyr "$OUT/torn" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building torn"; }
     "$OUT/torn" params --json --set size=8 | python3 -c '
 import json, sys

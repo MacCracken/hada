@@ -139,6 +139,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 | T4 | soorat | **KTX2 as a material's texture.** Its glTF loader takes PNG and JPEG, as glTF 2.0 itself does | M8 |
 | T5 | chitra | **PNG with 16 bits a channel kept**, as a choice | done in chitra 1.5.0 and used since 6.4 |
 | T6 | cyrius | **Ending a program that `exec_feed` has started**, when another thread says so | stopping a build in the middle of a computed texture; it is waited for |
+| T7 | cyrius | **A file's time on Windows.** `xstat` has no answer there, as `GetFileAttributesExW` isn't wired | worked around: W8 |
 
 ### Worked around, to be repaired later
 
@@ -152,6 +153,7 @@ All of it works today. A repair that needs another version of a library waits un
 | W4 | **All of mabda is built in** for its compressors. The gate leaves out its warnings about graphics calls that Windows doesn't have | `cyrius.cyml`, `scripts/gates.sh` | T2 |
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
 | W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | cyrius lists a folder with an allocator of the caller, as it does elsewhere with `_a` |
+| W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7 |
 
 ---
 

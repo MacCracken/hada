@@ -112,7 +112,9 @@ It waits for kiran's port, and for nothing before it but 7.3. When the port is d
       0 to 100 becomes one of three efforts is decided here.
 - [ ] **8.2 On the screen.** soorat takes a KTX2 file for a material (T4), with normals, roughness and metalness (T3). It works out the third part of a normal, which
       BC5 leaves out.
-- [ ] **8.3 New files while the game runs**: a changed image is made again, and kiran loads it.
+- [ ] **8.3 New files while the game runs**: a changed image is made again, and kiran loads it. **hada's half is done** (2026-12-29), as it needs nothing from kiran:
+      `hada_build_follow` builds again when something changes, and says which files are new ([ADR 0024](../adr/0024-times-say-when-to-look.md)). Loading them waits for the port's
+      phases 4.3 and 5.4.
 - [ ] **Release 0.6.0**
 
 ## 0.9.0 — Hardening
