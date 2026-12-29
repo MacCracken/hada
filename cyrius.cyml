@@ -36,6 +36,7 @@ modules = [
     "src/state.cyr",
     "src/program.cyr",
     "src/folder.cyr",
+    "src/build.cyr",
     "src/params.cyr",
     "src/material.cyr",
     "src/texture.cyr",

@@ -138,6 +138,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 | T3 | soorat | **More maps on a static mesh.** It takes a color map only; skinned meshes a normal map as well (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | normals and roughness of the oak in a picture, and M8 |
 | T4 | soorat | **KTX2 as a material's texture.** Its glTF loader takes PNG and JPEG, as glTF 2.0 itself does | M8 |
 | T5 | chitra | **PNG with 16 bits a channel kept**, as a choice. It gives 8 today | 6.4, heights without steps |
+| T6 | cyrius | **Ending a program that `exec_feed` has started**, when another thread says so | stopping a build in the middle of a computed texture; it is waited for |
 
 ### Worked around, to be repaired later
 
@@ -151,6 +152,7 @@ All of it works today. A repair that needs another version of a library waits un
 | W4 | **All of mabda is built in** for its compressors. The gate leaves out its warnings about graphics calls that Windows doesn't have | `cyrius.cyml`, `scripts/gates.sh` | T2 |
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
 | W6 | **Heights are read with 8 bits**, so gentle slopes come in steps | `src/image.cyr` | T5, phase 6.4 |
+| W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | cyrius lists a folder with an allocator of the caller, as it does elsewhere with `_a` |
 
 ---
 

@@ -1,0 +1,356 @@
+# build.tcyr — a whole build as one call: what it counts and tells, what it doesn't begin, that it can be stopped in the
+# middle without losing what was made, and that it goes on in the background.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/random.cyr"
+include "tests/place.cyr"
+
+const HEAD = "from = \"art\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+const BEST = "from = \"art\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\neffort = \"best\"\n";
+const HOLE = "from = \"art\"\nto = \"out\"\n[[rule]]\nmatch = \"a*\"\nkind = \"color\"\n";
+const SLIP = "from = \"art\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"colour\"\n";
+
+# What tell() was called with: how many jobs in the order of the plan, how many files that are left over, and after how
+# many jobs it stops the build, or 0.
+struct Seen { b: *HadaBuild; jobs; wrong; over; stops; }
+
+# Counts one more.
+fn tell(it: *Seen, j: *HadaJob, k: *HadaKept): i64 {
+    if (k != 0) {
+        it.over = it.over + 1;
+        return 0;
+    }
+    var p: *HadaPlan = hada_build_plan(it.b);
+    var b: *HadaBuild = it.b;
+    if (p.wrong == 0) {
+        if (j != hada_job(p, it.jobs) || b.done != it.jobs + 1) { it.wrong = it.wrong + 1; }
+    }
+    it.jobs = it.jobs + 1;
+    if (it.jobs == it.stops) { hada_build_stop(b); }
+    return 0;
+}
+
+# Writes the rules `text` into the folder of this run.
+fn rules(text: cstring): i64 {
+    var file: HadaBytes;
+    file.data = text;
+    file.size = strlen(text);
+    return hada_save(&file, own("hada.toml"));
+}
+
+# Writes an image of w by h texels of noise as art/`name`: too large to be a small one from 65536 texels on.
+fn noise(name: cstring, w, h): i64 {
+    var im: HadaImage;
+    var file: HadaBytes;
+    hada_image_init(&im);
+    hada_bytes_init(&file);
+    hada_image_new(&im, w, h);
+    var v = 7;
+    for (var i = 0; i < w * h; i = i + 1) {
+        v = (v * 1103515245 + 12345) & 0x7FFFFFFF;
+        store32(im.pixels + 4 * i, v >> 7 | 0xFF000000);
+    }
+    var bad = hada_png(&im, &file);
+    if (bad == HADA_ERR_NONE) { bad = hada_save(&file, own(name)); }
+    hada_bytes_drop(&file);
+    hada_image_drop(&im);
+    return bad;
+}
+
+# 1 when the counts of `b` are these.
+fn counts(b: *HadaBuild, made, same, failed, left, removed): i64 {
+    return b.made == made && b.same == same && b.failed == failed && b.left == left && b.removed == removed;
+}
+
+# The digest of a file, in its first 8 bytes, or 0.
+fn digest(name: cstring): i64 {
+    var sum: u8[32];
+    memset(&sum, 0, 32);
+    _hada_file_sum(own(name), &sum);
+    return load64(&sum);
+}
+
+# Builds, and what came of it.
+fn whole() {
+    test_group("a build and what came of it");
+    var b: HadaBuild;
+    var seen: Seen;
+    memset(&seen, 0, sizeof(Seen));
+    xmkdir_p(own("art"), 493);
+    copy("tests/images/ramp.png", own("art/a.png"));
+    copy("tests/images/plain.jpg", own("art/b.jpg"));
+    copy("tests/images/ramp.png", own("art/c.png"));
+    rules(HEAD);
+    var path = own("hada.toml");
+    hada_build_init(&b);
+    seen.b = &b;
+    b.tell = &tell;
+    b.it = &seen;
+    assert_eq(hada_build(&b, path), HADA_ERR_NONE, "a folder of three images");
+    assert(counts(&b, 3, 0, 0, 0, 0) == 1 && b.done == 3 && b.count == 3, "three files were made");
+    assert(b.stage == HADA_BUILD_ENDED && b.error == HADA_ERR_NONE && hada_build_busy(&b) == 0, "and it has ended");
+    assert(seen.jobs == 3 && seen.wrong == 0 && seen.over == 0, "each was told of, in the order of the plan");
+    var first = digest("out/a.ktx2");
+    assert(first != 0 && digest("out/c.ktx2") == first && digest("out/b.ktx2") != 0, "they are there");
+    b.tell = 0;
+    assert(hada_build(&b, path) == 0 && counts(&b, 0, 3, 0, 0, 0) == 1, "a second time nothing has changed");
+    b.again = 1;
+    assert(hada_build(&b, path) == 0 && counts(&b, 3, 0, 0, 0, 0) == 1, "unless every file is asked for");
+    b.again = 0;
+    b.effort = HADA_DRAFT;
+    assert(hada_build(&b, path) == 0 && counts(&b, 3, 0, 0, 0, 0) == 1, "one effort for all is a change");
+    assert(digest("out/a.ktx2") != first && digest("out/a.ktx2") != 0, "...which the files show");
+    b.effort = 0;
+    b.processes = 1;
+    assert(hada_build(&b, path) == 0 && digest("out/a.ktx2") == first, "back again, in one process");
+
+    # One image is gone, one can't be read, and one is new.
+    xunlink(own("art/c.png"));
+    copy("tests/images/make.py", own("art/b.jpg"));
+    copy("tests/images/plain.jpg", own("art/d.jpg"));
+    b.tell = &tell;
+    memset(&seen, 0, sizeof(Seen));
+    seen.b = &b;
+    assert_eq(hada_build(&b, path), HADA_ERR_NONE, "a job that fails is no error of the build");
+    assert(counts(&b, 1, 1, 1, 1, 0) == 1 && b.done == 3, "made, the same, failed, and left over");
+    assert(seen.jobs == 3 && seen.wrong == 0 && seen.over == 1, "...all of which is told");
+    var j: *HadaJob = hada_job(hada_build_plan(&b), 1);
+    assert(j.state == HADA_JOB_FAILED && j.error == HADA_ERR_FORMAT, "the plan says what was wrong");
+    b.prune = 1;
+    assert(hada_build(&b, path) == 0 && counts(&b, 0, 2, 1, 0, 1) == 1, "what is left over can be taken away");
+    assert(digest("out/c.ktx2") == 0 && digest("out/b.ktx2") != 0, "...but not the last good file of one that failed");
+    hada_build_drop(&b);
+    assert(b.prune == 0 && b.tell == 0 && b.count == 0, "nothing is left of it");
+    copy("tests/images/plain.jpg", own("art/b.jpg"));
+    return 0;
+}
+
+# What keeps it from building.
+fn not_begun() {
+    test_group("what isn't begun");
+    var b: HadaBuild;
+    var seen: Seen;
+    memset(&seen, 0, sizeof(Seen));
+    hada_build_init(&b);
+    seen.b = &b;
+    b.tell = &tell;
+    b.it = &seen;
+    assert(hada_build(&b, own("none.toml")) == HADA_ERR_FILE && b.stage == HADA_BUILD_PLANS, "no rules");
+    var path = own("hada.toml");
+    rules(SLIP);
+    assert_eq(hada_build(&b, path), HADA_ERR_RULES, "a slip in them");
+    var r: *HadaRules = hada_build_rules(&b);
+    assert(r.rule == 1 && streq(r.word, "kind") == 1 && r.why != 0, "...which they explain");
+    rules(HOLE);
+    assert_eq(hada_build(&b, path), HADA_ERR_NONE, "an image that no rule gives a kind");
+    assert(counts(&b, 0, 0, 2, 0, 0) == 1 && seen.jobs == 2 && b.count == 0, "...is told, and nothing is made");
+    rules(HEAD);
+    # The one that failed the last time isn't known as made, and its image can be read again.
+    assert(hada_build(&b, path) == HADA_ERR_NONE && counts(&b, 1, 2, 0, 0, 0) == 1, "then it works, as before");
+    hada_build_drop(&b);
+    return 0;
+}
+
+# What such work needs.
+struct Long { stop; }
+
+# Work that takes ten seconds for each of those who share it, and counts how far each of them came.
+fn long(it: *Long, memory, mine, of): i64 {
+    for (var i = 0; i < 5000; i = i + 1) {
+        store64(memory + 8 * mine, i + 1);           # first, as it may begin late
+        if (_hada_stopped(it.stop) == 1) { return HADA_ERR_STOPPED; }
+        sleep_ms(2);
+    }
+    return HADA_ERR_NONE;
+}
+
+# Sets the number at `stop` in a while.
+fn later(stop): i64 {
+    sleep_ms(100);
+    atomic_store(stop, 1);
+    return 0;
+}
+
+# Stopping: the work of several processes, a file, and a build.
+fn stopped() {
+    test_group("stopping");
+    var number: i64[1];
+    var came: i64[3];
+    var it: Long;
+    number[0] = 0;
+    memset(&came, 0, 24);
+    it.stop = &number;
+    var t = thread_create(&later, &number);
+    assert_eq(_hada_together(&long, &it, 3, &came, 0, 24), HADA_ERR_STOPPED, "work that several share");
+    thread_join(t);
+    var all = 3;
+    if (_hada_forks() == 0) { all = 1; }
+    var some = 0;
+    for (var i = 0; i < 3; i = i + 1) { if (came[i] > 0 && came[i] < 5000) { some = some + 1; } }
+    assert_eq(some, all, "...ends in each of them, and what they did isn't lost");
+    assert_eq(it.stop, &number, "...and the number is where it was");
+
+    # 1024 rows of 16 blocks, which take their time.
+    var im: HadaImage;
+    var out: HadaBytes;
+    var h: HadaHow;
+    var told: HadaMade;
+    hada_image_init(&im);
+    hada_bytes_init(&out);
+    memset(&h, 0, sizeof(HadaHow));
+    h.effort = HADA_BEST;
+    h.stop = &number;
+    assert_eq(hada_image_new(&im, 64, 4096), HADA_ERR_NONE, "a tall image");
+    var live = fl_live_count();
+    var bad = 0;
+    for (var n = 1; n <= 3; n = n + 2) {
+        h.jobs = n;
+        if (hada_make(&im, HADA_COLOR, HADA_AS_KTX2, &h, &out, &told) != HADA_ERR_STOPPED) { bad = bad + 1; }
+    }
+    assert(bad == 0 && out.data == 0 && fl_live_count() == live, "a file that nobody waits for isn't made");
+    hada_image_drop(&im);
+    var m: HadaMipmaps;
+    var o: HadaOptions;
+    hada_mipmaps_init(&m);
+    hada_image_new(&im, 8, 8);
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    hada_options(&o, &m, HADA_DRAFT);
+    assert_eq(o.stop, 0, "a chain is compressed to the end unless told otherwise");
+    o.stop = &number;
+    assert(hada_ktx2(&m, &o, &out) == HADA_ERR_STOPPED && out.data == 0, "...and here it isn't begun");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(&im);
+
+    # A build of large images is stopped after the first, and one that has them all at once isn't.
+    var b: HadaBuild;
+    var seen: Seen;
+    memset(&seen, 0, sizeof(Seen));
+    hada_build_init(&b);
+    seen.b = &b;
+    b.tell = &tell;
+    b.it = &seen;
+    seen.stops = 1;
+    b.effort = HADA_DRAFT;
+    assert(noise("art/x.png", 260, 260) == 0 && noise("art/y.png", 260, 260) == 0, "two large images");
+    b.again = 1;
+    var path = own("hada.toml");
+    assert_eq(hada_build(&b, path), HADA_ERR_STOPPED, "a build that is stopped after its first job");
+    assert(b.stage == HADA_BUILD_MAKES && b.done == 3 && b.count == 5 && b.made == 3, "...ends before the large ones");
+    assert(digest("out/x.ktx2") == 0 && digest("out/y.ktx2") == 0, "...of which there are no files");
+    b.again = 0;
+    b.tell = 0;
+    assert(hada_build(&b, path) == 0 && counts(&b, 2, 3, 0, 0, 0) == 1, "the next one makes only what is missing");
+    var j: *HadaJob = hada_job(hada_build_plan(&b), 4);
+    j.stop = &number;
+    assert_eq(hada_do(j, 0, 1), HADA_ERR_STOPPED, "a job alone can be stopped");
+    assert(j.state == HADA_JOB_WAITS && j.error == HADA_ERR_NONE, "...and waits again, which is no error of its own");
+    hada_build_drop(&b);
+    return 0;
+}
+
+# In a thread, as a window has it.
+fn apart() {
+    test_group("in the background");
+    var b: HadaBuild;
+    hada_build_init(&b);
+    var path = own("hada.toml");
+    b.again = 1;
+    b.effort = HADA_DRAFT;
+    var x = digest("out/x.ktx2");
+    var a = digest("out/a.ktx2");
+    xunlink(own("out/x.ktx2"));
+    xunlink(own("out/a.ktx2"));
+    assert_eq(hada_build_start(&b, path), HADA_ERR_NONE, "it is begun");
+    var last = 0;
+    var back = 0;
+    var i = 0;
+    while (hada_build_busy(&b) == 1 && i < 100000) {
+        if (b.done < last || b.done > b.count) { back = back + 1; }
+        last = b.done;
+        sleep_ms(1);
+        i = i + 1;
+    }
+    assert(back == 0 && b.done == 5 && b.count == 5, "it says how far it is, up to the end");
+    assert(b.error == HADA_ERR_NONE && counts(&b, 5, 0, 0, 0, 0) == 1, "...and then what came of it");
+    assert(digest("out/x.ktx2") == x && digest("out/a.ktx2") == a && x != 0 && a != 0, "the same files");
+
+    # A tall image at its best takes two processes half a minute, so there is time to stop it in the middle.
+    b.effort = 0;
+    b.processes = 2;
+    b.again = 0;
+    rules(BEST);
+    noise("art/tall.png", 64, 8192);
+    var draft = digest("out/x.ktx2");
+    hada_build_start(&b, path);
+    for (var k = 0; k < 100000 && hada_build_busy(&b) == 1 && b.done < 3; k = k + 1) { sleep_ms(1); }
+    assert(b.done >= 3 && b.count == 6, "the small ones are done, and a large one is on its way");
+    hada_build_stop(&b);
+    for (var k = 0; k < 100000 && hada_build_busy(&b) == 1; k = k + 1) { sleep_ms(1); }
+    assert(b.error == HADA_ERR_STOPPED && b.made == 3 && b.done == 3, "it is stopped in the middle of that");
+    assert(digest("out/tall.ktx2") == 0 && digest("out/x.ktx2") == draft, "...whose file is as it was");
+    hada_build_start(&b, path);
+    hada_build_drop(&b);
+    assert(b.thread == 0 && b.count == 0, "and whoever drops one that runs ends it");
+    xunlink(own("art/tall.png"));
+    xunlink(own("art/x.png"));
+    xunlink(own("art/y.png"));
+    return 0;
+}
+
+# Memory that is refused, at every step of a build.
+fn refused() {
+    test_group("memory that is refused");
+    xunlink(own("art/b.jpg"));
+    xunlink(own("art/d.jpg"));
+    rules(HEAD);
+    var b: HadaBuild;
+    hada_build_init(&b);
+    b.again = 1;
+    b.processes = 1;
+    b.prune = 1;
+    var path = own("hada.toml");
+    hada_build(&b, path);
+    b.prune = 0;
+    var live = 0;
+    var wrong = 0;
+    var steps = 0;
+    while (steps < 400) {
+        hada_build_drop(&b);
+        b.again = 1;
+        b.processes = 1;
+        live = fl_live_count();
+        fl_fail_after(steps);
+        var bad = hada_build(&b, path);
+        fl_fail_after(-1);
+        if (bad == HADA_ERR_NONE && b.failed == 0) { break; }
+        if (bad == HADA_ERR_NONE) {
+            var j: *HadaJob = hada_job(hada_build_plan(&b), 0);
+            bad = j.error;
+        }
+        if (bad != HADA_ERR_MEMORY) { wrong = wrong + 1; }
+        hada_build_drop(&b);
+        if (fl_live_count() != live) { wrong = wrong + 1; }
+        steps = steps + 1;
+    }
+    assert(steps > 20 && steps < 400, "at each of many steps");
+    assert(wrong == 0 && b.made == 1, "...it is an error of the build or of the job, and nothing stays allocated");
+    hada_build_drop(&b);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    own_begin();
+    whole();
+    not_begun();
+    stopped();
+    apart();
+    refused();
+    own_end();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

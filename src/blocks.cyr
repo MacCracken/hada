@@ -77,7 +77,8 @@ enum HadaEffort {
 }
 
 # How a chain is to be compressed: the format, the effort, and how many processes share the work, 1 being none but this.
-struct HadaOptions { format; effort; processes; }
+# `stop` is 0, or the address of a number that another thread sets to 1 when nobody waits for it any more.
+struct HadaOptions { format; effort; processes; stop; }
 
 # 1 when `format` can hold images of `kind`. BC4 has one channel and BC5 two, from which a game works out the third of a
 # direction. BC1 and BC3 are too coarse for directions.
@@ -100,6 +101,7 @@ fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
     if (m.kind == HADA_HEIGHT || m.kind == HADA_MASK) { o.format = HADA_BC4; }
     o.effort = effort;
     o.processes = 1;
+    o.stop = 0;
     return 0;
 }
 
@@ -122,14 +124,15 @@ fn _hada_block_row(l: *HadaLevel, o: *HadaOptions, row, out): i64 {
 }
 
 # Compresses every level of `m` into its place, the words at `places`, counted from `file`. With `of` above 1 only every
-# `of`-th row of blocks, beginning with number `mine`. An error code.
-fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of): i64 {
+# `of`-th row of blocks, beginning with number `mine`. It looks at `stop` before each. An error code.
+fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of, stop): i64 {
     var turn = 0;
     for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(m, k);
         var bytes = hada_blocks_size(o.format, l.width, 1);
         for (var row = 0; 4 * row < l.height; row = row + 1) {
             if (turn % of == mine) {
+                if (_hada_stopped(stop) == 1) { return HADA_ERR_STOPPED; }
                 var bad = _hada_block_row(l, o, row, file + places[k] + row * bytes);
                 if (bad != HADA_ERR_NONE) { return bad; }
             }
@@ -140,7 +143,7 @@ fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, 
 }
 
 # The same as a part of the work of several processes: what it needs, and what it does.
-struct HadaBlockWork { m; o; places; }
+struct HadaBlockWork { stop; m; o; places; }
 fn _hada_block_work(it: *HadaBlockWork, memory, mine, of): i64 {
-    return _hada_block_rows(it.m, it.o, memory, it.places, mine, of);
+    return _hada_block_rows(it.m, it.o, memory, it.places, mine, of, it.stop);
 }

@@ -475,6 +475,22 @@ assert r["failed"] == 3 and f["program"].endswith("bin/oak") and f["said"].start
     rm "$d/all/bin/oak"
     "$hada" build "$d/all/hada.toml" --programs 2>&1 | grep -q "bin/oak: the file can't be read" || bad "a program that isn't there"
     echo "one build makes images, packs and the oak, starts no program unasked, and another oak changes only the oak"
+    # A build from another program, as the guide shows it.
+    python3 - docs/guides/a-whole-folder.md "$OUT/other.cyr" <<'PY' || bad "the build in the guide"
+import re, sys
+code, = [c for c in re.findall(r"^```cyrius\n(.*?)^```$", open(sys.argv[1]).read(), re.S | re.M) if "hada_build_start" in c]
+open(sys.argv[2], "w").write(code)
+PY
+    cyrius build "$OUT/other.cyr" "$OUT/other" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's build"; }
+    mkdir -p "$d/other/art"
+    cp tests/images/ramp.png "$d/other/art/a.png"
+    cp tests/images/make.py "$d/other/art/b.png"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/other/hada.toml"
+    (cd "$d/other" && ../../other) > "$d/told"
+    [ $? -eq 1 ] && [ "$(grep -v ' of ' "$d/told" | tr '\n' '|')" = "made/a.ktx2 was made|art/b.png: this is not a PNG, JPEG, BMP or \
+GIF, or a sort that is not supported|" ] || { cat "$d/told"; bad "the guide's build"; }
+    cmp "$d/one.ktx2" "$d/other/made/a.ktx2" || bad "the guide's build makes another file"
+    echo "another program builds a folder, as the guide shows it"
     cyrius build tests/torn.cyr "$OUT/torn" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building torn"; }
     "$OUT/torn" params --json --set size=8 | python3 -c '
 import json, sys

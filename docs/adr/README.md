@@ -42,3 +42,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0019](0019-heights-first.md) | What needs its neighbours gets the heights first | — |
 | [0020](0020-a-texture-inside-another-program.md) | A texture is built into the program that shows it | — |
 | [0021](0021-small-first-in-threads.md) | Maps follow a slider: small first, made by threads | — |
+| [0022](0022-the-build-is-one-call.md) | The build is one call, in place or in the background | — |

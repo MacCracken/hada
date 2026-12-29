@@ -26,12 +26,14 @@ enum HadaJobState {
 # `repeats` has a bit for each image, from the lowest, that is 1 when the rules say that it repeats. `cutoff` is the
 # opacity from which on a game shows a color, or 0.
 #
+# `stop` is 0, or the address of a number that another thread sets to 1 when nobody waits for the file any more.
+#
 # A computed texture is three jobs, one behind the other, for color, normals and orm: `map` 0, 1 and 2. They share one
 # `program`, whose path is `from`, and the first that isn't as it was before starts it for all.
 struct HadaJob { name; file; from; to; kind; effort; format; size; as; slopes; depth: f64; once; state; error;
     made: HadaMade; key: u8[32]; sum: u8[32]; count; paths; names; gap; table; places; second: u8[32];
     maps: i64[3]; values: i64[3]; repeats; cutoff: f64;
-    program: *HadaProgram; map; }
+    program: *HadaProgram; map; stop; }
 
 # The jobs, `count` at `list`, in the order of their names. `to` is the folder for the files. `skipped` images were left
 # out by a rule, and `wrong` jobs have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER. The
@@ -868,6 +870,7 @@ fn _hada_job_write(j: *HadaJob, im: *HadaImage, processes): i64 {
     h.jobs = processes + (processes == 0);
     h.size = j.size;
     h.cutoff = j.cutoff;
+    h.stop = j.stop;
     h.title = _hada_title(j.to);
     if (h.title == 0) { return HADA_ERR_MEMORY; }
     var bad = hada_make(im, j.kind, j.as, &h, &out, hada_job_made(j));
@@ -962,6 +965,7 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
         if (whole.width * whole.height > _HADA_SMALL) { bad = _HADA_LATER; }
     }
     h.levels = a.levels;
+    h.stop = j.stop;
     h.title = _hada_title(j.to);
     h.atlas = &a;
     h.names = j.names;
@@ -1041,7 +1045,8 @@ fn _hada_craft_do(j: *HadaJob, before: *HadaState, processes): i64 {
 
 # Does job `j` with `processes` at work, unless `before` knows its file and nothing has changed; with `before` 0 it is
 # made in any case. An error code, which it notes in the job, as it does its state. With `processes` 0 there is one, and
-# it leaves a large job waiting.
+# it leaves a large job waiting. So does a job that is stopped, whose file stays as it was: HADA_ERR_STOPPED is no error
+# of the job.
 fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
     if (j.program != 0) {
         if (processes > 0) { return _hada_craft_do(j, before, processes); }
@@ -1093,6 +1098,11 @@ fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
         j.error = HADA_ERR_NONE;
         j.state = HADA_JOB_WAITS;
     }
+    if (j.error == HADA_ERR_STOPPED) {
+        j.error = HADA_ERR_NONE;
+        j.state = HADA_JOB_WAITS;
+        return HADA_ERR_STOPPED;
+    }
     if (j.error != HADA_ERR_NONE) { j.state = HADA_JOB_FAILED; }
     return j.error;
 }
@@ -1101,12 +1111,13 @@ fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
 const _HADA_AT_ONCE = 64;
 
 # What the processes of hada_do_small need: the plan `p`, its jobs `from` to `to`, and the state `before` or 0.
-struct HadaCrowd { p: *HadaPlan; from; to; before: *HadaState; }
+struct HadaCrowd { stop; p: *HadaPlan; from; to; before: *HadaState; }
 
 # Does every `of`-th small job of `it`, beginning with number `mine`, and writes each into its place in `memory` once it
 # is done: 0. What it allocates for a job is gone by then, so the job holds nothing that only this process has.
 fn _hada_crowd_work(it: *HadaCrowd, memory, mine, of): i64 {
     for (var i = it.from + mine; i < it.to; i = i + of) {
+        if (_hada_stopped(it.stop) == 1) { return HADA_ERR_STOPPED; }
         var j: *HadaJob = hada_job(it.p, i);
         hada_do(j, it.before, 0);
         var to: *HadaJob = _hada_job_at(memory + (i - it.from) * sizeof(HadaJob));
@@ -1124,6 +1135,8 @@ fn _hada_crowd_work(it: *HadaCrowd, memory, mine, of): i64 {
 # takes less time to make than to be put safely on the disk, and that goes on side by side.
 fn hada_do_small(p: *HadaPlan, from, before: *HadaState, processes): i64 {
     var it: HadaCrowd;
+    var first: *HadaJob = hada_job(p, from);
+    it.stop = first.stop;
     it.p = p;
     it.from = from;
     it.to = from + _HADA_AT_ONCE;

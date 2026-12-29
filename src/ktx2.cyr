@@ -91,6 +91,7 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
         store64(place + 16, hada_blocks_size(format, l.width, l.height));
     }
     var work: HadaBlockWork;
+    work.stop = o.stop;
     work.m = m;
     work.o = o;
     work.places = &places;

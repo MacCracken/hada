@@ -35,7 +35,8 @@
 - **6.4 waits for chitra**, which gives 8 bits of a PNG with 16. 1.4.2 is the newest and the one that is pinned. It has moved to 0.5.0.
 - **Phase 7.1 is done**, not released yet: another program includes a texture and gets its maps in memory ([guide](../guides/in-another-program.md)).
 - **Phase 7.2 is done**, not released yet: the maps follow a slider, small ones first, made by threads while the window goes on drawing.
-- **Next: 7.3**, the build as one call ([roadmap](roadmap.md)).
+- **Phase 7.3 is done**, not released yet: a whole build is one call, which a window can follow and stop ([guide](../guides/a-whole-folder.md#from-another-program)).
+- **Next: 7.4**, a decision: is a texture from the window a program, a graph of nodes, or both ([roadmap](roadmap.md))? 6.4 still waits for chitra.
 
 ## Toolchain
 
@@ -43,7 +44,7 @@
 
 ## Tests
 
-- 17 suites with 1137 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- 18 suites with 1189 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
 - the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28. In the meantime threads
   make a texture, as in a window (2026-12-29)

@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`hada_texture_follow`** — the maps follow a slider while the window goes on drawing: small ones while it moves, those at full size once it rests. Large ones that nobody
   waits for any more are stopped ([guide](docs/guides/in-another-program.md#while-a-slider-moves), [ADR 0021](docs/adr/0021-small-first-in-threads.md)).
 - `stop` in a `HadaMaterial` — another thread can end `hada_shape`, `hada_fill` and `hada_material_normals` early.
+- **`hada_build`** — a whole folder as one call, which was in the command until now. A window begins it with `hada_build_start`, shows how far it is, and can stop it in the middle of
+  an image without losing what was made ([guide](docs/guides/a-whole-folder.md#from-another-program), [ADR 0022](docs/adr/0022-the-build-is-one-call.md)).
+- `stop` in `HadaOptions`, `HadaHow` and `HadaJob` — another thread can end `hada_ktx2`, `hada_make` and `hada_do` early.
 
 ### Changed
 - Threads compute the texels of a texture, where processes did. On Windows that is about six times as fast as before, as there was only one. The bytes are the same.

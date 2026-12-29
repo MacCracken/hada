@@ -251,6 +251,55 @@ first line that its program wrote to its error output, when that failed.
 With `--prune` a file that was taken away is `"removed"`. When the rules themselves are wrong, `files` is empty and there is an `error` with `file` and `text`, and with
 `line`, `rule`, `atlas`, `pack` or `texture`, and `at` where they are known.
 
+## From another program
+
+A window or an engine can build a folder itself. It is the same build:
+
+```cyrius
+include "src/lib.cyr"
+
+fn main(): i64 {
+    alloc_init();
+    var b: HadaBuild;
+    hada_build_init(&b);                             # and then b.effort, b.again, b.prune or b.programs, if you like
+    hada_build_start(&b, "hada.toml");
+    while (hada_build_busy(&b) == 1) {               # once for each picture that a window draws
+        print_num(b.done);
+        print(" of ", 4);
+        print_num(b.count);
+        println("");
+        sleep_ms(16);
+    }
+    if (b.error != HADA_ERR_NONE) { println(hada_error_text(b.error)); }
+    var p: *HadaPlan = hada_build_plan(&b);
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (j.state == HADA_JOB_MADE) { print(j.to, strlen(j.to)); println(" was made"); }
+        if (j.error != HADA_ERR_NONE) { print(j.from, strlen(j.from)); print(": ", 2); println(hada_error_text(j.error)); }
+    }
+    var failed = b.error != HADA_ERR_NONE || b.failed > 0;
+    hada_build_drop(&b);
+    return failed;
+}
+
+var r = main();
+sys_exit_group(r);
+```
+
+| Call | Does |
+|---|---|
+| `hada_build_start(&b, path)` | begins, and comes back at once |
+| `hada_build_busy(&b)` | 1 as long as it runs. It brings `b.done` and `b.count` up to date |
+| `hada_build_stop(&b)` | asks it to end, which takes up to a second or so. `b.error` is `HADA_ERR_STOPPED` then |
+| `hada_build(&b, path)` | does all of it and comes back when it is done, for a program that has nothing else to do |
+| `hada_build_drop(&b)` | frees everything, and ends it first if it still runs |
+
+- **A build that was stopped goes on the next time.** What was made until then isn't made again.
+- **`b.made`, `b.same`, `b.failed`, `b.left` and `b.removed`** say what came of it. A file that failed is no `b.error`.
+- **`b.programs = 1`** starts the programs of computed textures. Ask your user before you set it, when the rules may come from a stranger.
+- **`b.tell`** is a function that is called for each file, in the thread that builds: `tell(b.it, j, k)`, with a `HadaJob` at `j`, or for a file that is left over a `HadaKept` at `k`.
+- **Compress nothing else in the meantime.** Only one build, or one call of `hada_ktx2` or `hada_make`, can be at work in a program. [Textures](in-another-program.md) can be made.
+
 ## When something is wrong
 
 A key that doesn't exist, an image without a kind, or two images that would become the same file: all of this is found before anything is written, and named. An

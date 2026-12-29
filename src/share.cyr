@@ -22,20 +22,31 @@ fn _hada_forks(): i64 {
 
 # Has `n` processes make the bytes from `start` to `size` at `to`. work(it, memory, mine, of) makes every `of`-th part,
 # beginning with number `mine`, at its place in `memory`, and gives an error code. The first one is this function's too.
+#
+# The record at `it` begins with `stop`: 0, or the address of a number that becomes 1 when nobody waits any more. work
+# looks at it (_hada_stopped) and gives HADA_ERR_STOPPED. A child can't see this process's number, so its `stop` is one
+# behind the common memory, and this process hands the news on.
 fn _hada_together(work, it, n, to, start, size): i64 {
     if (n < 2 || _hada_forks() == 0) { return fncall4(work, it, to, 0, 1); }
-    var common = cyr_mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    var stop = load64(it);
+    var wide = (size + 7) & ~7;                      # where the number lies that all of them see
+    var common = cyr_mmap(0, wide + 8, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (common <= 0) { return fncall4(work, it, to, 0, 1); }
     var children: i64[HADA_MAX_PROCESSES];
     for (var i = 1; i < n; i = i + 1) {
         var pid = fork_safe();                       # a thread may be allocating just now
         if (pid == 0) {
+            store64(it, common + wide);
             sys_exit_group(fncall4(work, it, common, i, n));
         }
         children[i] = pid;                           # below 0 when there is no child
     }
     var bad = fncall4(work, it, common, 0, n);
     for (var i = 1; i < n; i = i + 1) {
+        if (_hada_stopped(stop) == 1) {
+            atomic_store(common + wide, 1);
+            bad = HADA_ERR_STOPPED;
+        }
         var code = -1;
         if (children[i] > 0) {
             var failed, status = wait_pid(children[i]);
@@ -44,8 +55,9 @@ fn _hada_together(work, it, n, to, start, size): i64 {
         # Parts that a child didn't make, because there was none or it was stopped, are made here.
         if (code != 0 && bad == HADA_ERR_NONE) { bad = fncall4(work, it, common, i, n); }
     }
-    if (bad == HADA_ERR_NONE) { memcpy(to + start, common + start, size - start); }
-    cyr_munmap(common, size);
+    # What was done until it was stopped may be of use too.
+    if (bad == HADA_ERR_NONE || bad == HADA_ERR_STOPPED) { memcpy(to + start, common + start, size - start); }
+    cyr_munmap(common, wide + 8);
     return bad;
 }
 

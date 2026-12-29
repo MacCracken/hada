@@ -88,8 +88,8 @@ of the same release. This is what the frontend needs from hada.
 - [x] **7.2 Small first** (2026-12-29). While a slider moves, the maps are made at 256 × 256, and at full size once it rests. A calculation that nobody waits for any more
       stops. Threads do it while the window goes on drawing ([ADR 0021](../adr/0021-small-first-in-threads.md)), and textures take a sixth of the time on Windows. Packing the maps
       into PNG takes twice as long as computing them, so a window has to take the pixels.
-- [ ] **7.3 The build as one call**, which says how far it is and can be stopped. The library plans and does single jobs; the loop around them is in the command, and
-      whoever builds a folder has to write it again.
+- [x] **7.3 The build as one call** (2026-12-29), which says how far it is and can be stopped, in place or in the background. The loop was in the command, and whoever builds a
+      folder would have had to write it again ([ADR 0022](../adr/0022-the-build-is-one-call.md)).
 - [ ] **7.4 A decision**: is a texture from the window a program, a graph of nodes, or both? katachi has the same question about models (its phase 7.2), and there should
       be one answer.
 - [ ] **6.4 Heights with 16 bits**, moved here from 0.4.0. They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and

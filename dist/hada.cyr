@@ -1114,7 +1114,8 @@ enum HadaEffort {
 }
 
 # How a chain is to be compressed: the format, the effort, and how many processes share the work, 1 being none but this.
-struct HadaOptions { format; effort; processes; }
+# `stop` is 0, or the address of a number that another thread sets to 1 when nobody waits for it any more.
+struct HadaOptions { format; effort; processes; stop; }
 
 # 1 when `format` can hold images of `kind`. BC4 has one channel and BC5 two, from which a game works out the third of a
 # direction. BC1 and BC3 are too coarse for directions.
@@ -1137,6 +1138,7 @@ fn hada_options(o: *HadaOptions, m: *HadaMipmaps, effort): i64 {
     if (m.kind == HADA_HEIGHT || m.kind == HADA_MASK) { o.format = HADA_BC4; }
     o.effort = effort;
     o.processes = 1;
+    o.stop = 0;
     return 0;
 }
 
@@ -1159,14 +1161,15 @@ fn _hada_block_row(l: *HadaLevel, o: *HadaOptions, row, out): i64 {
 }
 
 # Compresses every level of `m` into its place, the words at `places`, counted from `file`. With `of` above 1 only every
-# `of`-th row of blocks, beginning with number `mine`. An error code.
-fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of): i64 {
+# `of`-th row of blocks, beginning with number `mine`. It looks at `stop` before each. An error code.
+fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, of, stop): i64 {
     var turn = 0;
     for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(m, k);
         var bytes = hada_blocks_size(o.format, l.width, 1);
         for (var row = 0; 4 * row < l.height; row = row + 1) {
             if (turn % of == mine) {
+                if (_hada_stopped(stop) == 1) { return HADA_ERR_STOPPED; }
                 var bad = _hada_block_row(l, o, row, file + places[k] + row * bytes);
                 if (bad != HADA_ERR_NONE) { return bad; }
             }
@@ -1177,9 +1180,9 @@ fn _hada_block_rows(m: *HadaMipmaps, o: *HadaOptions, file, places: *i64, mine, 
 }
 
 # The same as a part of the work of several processes: what it needs, and what it does.
-struct HadaBlockWork { m; o; places; }
+struct HadaBlockWork { stop; m; o; places; }
 fn _hada_block_work(it: *HadaBlockWork, memory, mine, of): i64 {
-    return _hada_block_rows(it.m, it.o, memory, it.places, mine, of);
+    return _hada_block_rows(it.m, it.o, memory, it.places, mine, of, it.stop);
 }
 
 # --- share.cyr ---
@@ -1208,20 +1211,31 @@ fn _hada_forks(): i64 {
 
 # Has `n` processes make the bytes from `start` to `size` at `to`. work(it, memory, mine, of) makes every `of`-th part,
 # beginning with number `mine`, at its place in `memory`, and gives an error code. The first one is this function's too.
+#
+# The record at `it` begins with `stop`: 0, or the address of a number that becomes 1 when nobody waits any more. work
+# looks at it (_hada_stopped) and gives HADA_ERR_STOPPED. A child can't see this process's number, so its `stop` is one
+# behind the common memory, and this process hands the news on.
 fn _hada_together(work, it, n, to, start, size): i64 {
     if (n < 2 || _hada_forks() == 0) { return fncall4(work, it, to, 0, 1); }
-    var common = cyr_mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    var stop = load64(it);
+    var wide = (size + 7) & ~7;                      # where the number lies that all of them see
+    var common = cyr_mmap(0, wide + 8, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (common <= 0) { return fncall4(work, it, to, 0, 1); }
     var children: i64[HADA_MAX_PROCESSES];
     for (var i = 1; i < n; i = i + 1) {
         var pid = fork_safe();                       # a thread may be allocating just now
         if (pid == 0) {
+            store64(it, common + wide);
             sys_exit_group(fncall4(work, it, common, i, n));
         }
         children[i] = pid;                           # below 0 when there is no child
     }
     var bad = fncall4(work, it, common, 0, n);
     for (var i = 1; i < n; i = i + 1) {
+        if (_hada_stopped(stop) == 1) {
+            atomic_store(common + wide, 1);
+            bad = HADA_ERR_STOPPED;
+        }
         var code = -1;
         if (children[i] > 0) {
             var failed, status = wait_pid(children[i]);
@@ -1230,8 +1244,9 @@ fn _hada_together(work, it, n, to, start, size): i64 {
         # Parts that a child didn't make, because there was none or it was stopped, are made here.
         if (code != 0 && bad == HADA_ERR_NONE) { bad = fncall4(work, it, common, i, n); }
     }
-    if (bad == HADA_ERR_NONE) { memcpy(to + start, common + start, size - start); }
-    cyr_munmap(common, size);
+    # What was done until it was stopped may be of use too.
+    if (bad == HADA_ERR_NONE || bad == HADA_ERR_STOPPED) { memcpy(to + start, common + start, size - start); }
+    cyr_munmap(common, wide + 8);
     return bad;
 }
 
@@ -1371,6 +1386,7 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
         store64(place + 16, hada_blocks_size(format, l.width, l.height));
     }
     var work: HadaBlockWork;
+    work.stop = o.stop;
     work.m = m;
     work.o = o;
     work.places = &places;
@@ -2632,8 +2648,9 @@ fn hada_kind_named(word: cstring): i64 {
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
 # texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
 # have. A source file needs a `title`, what its tables are called, and for an atlas its places in `atlas` and `names`.
-# `cutoff` is the opacity from which on a game shows a color, for one that keeps its size (src/cutout.cyr), or 0.
-struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; cutoff: f64; }
+# `cutoff` is the opacity from which on a game shows a color, for one that keeps its size (src/cutout.cyr), or 0. `stop`
+# is 0, or the address of a number that another thread sets to 1 when nobody waits for the file any more.
+struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; cutoff: f64; stop; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -2680,6 +2697,7 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     memset(told, 0, sizeof(HadaMade));
     var bad = hada_mipmaps(im, kind, &m);
     if (bad == HADA_ERR_NONE && kind == HADA_COLOR && h.cutoff != 0.0) { bad = hada_keep_cut(&m, h.cutoff); }
+    if (bad == HADA_ERR_NONE && _hada_stopped(h.stop) == 1) { bad = HADA_ERR_STOPPED; }
     if (bad != HADA_ERR_NONE) {
         hada_mipmaps_drop(&m);
         return bad;
@@ -2711,6 +2729,7 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
         if (effort == 0) { effort = HADA_NORMAL; }
         hada_options(&o, &small, effort);
         if (h.format != 0) { o.format = h.format; }
+        o.stop = h.stop;
         o.processes = h.jobs;
         if (h.jobs == 0) { o.processes = hada_usual_processes(); }
         bad = hada_ktx2(&small, &o, out);
@@ -3975,12 +3994,14 @@ enum HadaJobState {
 # `repeats` has a bit for each image, from the lowest, that is 1 when the rules say that it repeats. `cutoff` is the
 # opacity from which on a game shows a color, or 0.
 #
+# `stop` is 0, or the address of a number that another thread sets to 1 when nobody waits for the file any more.
+#
 # A computed texture is three jobs, one behind the other, for color, normals and orm: `map` 0, 1 and 2. They share one
 # `program`, whose path is `from`, and the first that isn't as it was before starts it for all.
 struct HadaJob { name; file; from; to; kind; effort; format; size; as; slopes; depth: f64; once; state; error;
     made: HadaMade; key: u8[32]; sum: u8[32]; count; paths; names; gap; table; places; second: u8[32];
     maps: i64[3]; values: i64[3]; repeats; cutoff: f64;
-    program: *HadaProgram; map; }
+    program: *HadaProgram; map; stop; }
 
 # The jobs, `count` at `list`, in the order of their names. `to` is the folder for the files. `skipped` images were left
 # out by a rule, and `wrong` jobs have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER. The
@@ -4817,6 +4838,7 @@ fn _hada_job_write(j: *HadaJob, im: *HadaImage, processes): i64 {
     h.jobs = processes + (processes == 0);
     h.size = j.size;
     h.cutoff = j.cutoff;
+    h.stop = j.stop;
     h.title = _hada_title(j.to);
     if (h.title == 0) { return HADA_ERR_MEMORY; }
     var bad = hada_make(im, j.kind, j.as, &h, &out, hada_job_made(j));
@@ -4911,6 +4933,7 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
         if (whole.width * whole.height > _HADA_SMALL) { bad = _HADA_LATER; }
     }
     h.levels = a.levels;
+    h.stop = j.stop;
     h.title = _hada_title(j.to);
     h.atlas = &a;
     h.names = j.names;
@@ -4990,7 +5013,8 @@ fn _hada_craft_do(j: *HadaJob, before: *HadaState, processes): i64 {
 
 # Does job `j` with `processes` at work, unless `before` knows its file and nothing has changed; with `before` 0 it is
 # made in any case. An error code, which it notes in the job, as it does its state. With `processes` 0 there is one, and
-# it leaves a large job waiting.
+# it leaves a large job waiting. So does a job that is stopped, whose file stays as it was: HADA_ERR_STOPPED is no error
+# of the job.
 fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
     if (j.program != 0) {
         if (processes > 0) { return _hada_craft_do(j, before, processes); }
@@ -5042,6 +5066,11 @@ fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
         j.error = HADA_ERR_NONE;
         j.state = HADA_JOB_WAITS;
     }
+    if (j.error == HADA_ERR_STOPPED) {
+        j.error = HADA_ERR_NONE;
+        j.state = HADA_JOB_WAITS;
+        return HADA_ERR_STOPPED;
+    }
     if (j.error != HADA_ERR_NONE) { j.state = HADA_JOB_FAILED; }
     return j.error;
 }
@@ -5050,12 +5079,13 @@ fn hada_do(j: *HadaJob, before: *HadaState, processes): i64 {
 const _HADA_AT_ONCE = 64;
 
 # What the processes of hada_do_small need: the plan `p`, its jobs `from` to `to`, and the state `before` or 0.
-struct HadaCrowd { p: *HadaPlan; from; to; before: *HadaState; }
+struct HadaCrowd { stop; p: *HadaPlan; from; to; before: *HadaState; }
 
 # Does every `of`-th small job of `it`, beginning with number `mine`, and writes each into its place in `memory` once it
 # is done: 0. What it allocates for a job is gone by then, so the job holds nothing that only this process has.
 fn _hada_crowd_work(it: *HadaCrowd, memory, mine, of): i64 {
     for (var i = it.from + mine; i < it.to; i = i + of) {
+        if (_hada_stopped(it.stop) == 1) { return HADA_ERR_STOPPED; }
         var j: *HadaJob = hada_job(it.p, i);
         hada_do(j, it.before, 0);
         var to: *HadaJob = _hada_job_at(memory + (i - it.from) * sizeof(HadaJob));
@@ -5073,6 +5103,8 @@ fn _hada_crowd_work(it: *HadaCrowd, memory, mine, of): i64 {
 # takes less time to make than to be put safely on the disk, and that goes on side by side.
 fn hada_do_small(p: *HadaPlan, from, before: *HadaState, processes): i64 {
     var it: HadaCrowd;
+    var first: *HadaJob = hada_job(p, from);
+    it.stop = first.stop;
     it.p = p;
     it.from = from;
     it.to = from + _HADA_AT_ONCE;
@@ -5246,6 +5278,251 @@ fn hada_state_write(p: *HadaPlan, before: *HadaState): i64 {
     if (lines != 0) { fl_free(lines); }
     if (path != 0) { fl_free(path); }
     return bad;
+}
+
+# --- build.cyr ---
+
+# build.cyr — a whole folder as one call: the rules are read, everything is planned, what has changed is made, and it is
+# noted for the next time. `hada build` is this call and what it says about it (ADR 0022).
+#
+#     var b: HadaBuild;
+#     hada_build_init(&b);
+#     var bad = hada_build(&b, "hada.toml");
+#     ... b.made, b.same, b.failed ...
+#     hada_build_drop(&b);
+#
+# A window begins it with hada_build_start, asks hada_build_busy for each picture that it draws, and shows `done` of
+# `count`. hada_build_stop ends it early. What was made until then stays and isn't made again.
+
+# How far a build is.
+enum HadaBuildStage {
+    HADA_BUILD_PLANS = 0;            # it reads the rules and looks at the folder
+    HADA_BUILD_MAKES = 1;            # it makes files
+    HADA_BUILD_ENDED = 2;            # every job is done, whether its file was made or not
+}
+
+# A build. Set the first ones before it begins, or leave them 0. `effort` is one for all files, a HadaEffort, or 0 for
+# what the rules say. `processes` share the work, or as many as usual with 0. `again` 1 makes every file, also those
+# that haven't changed, `prune` 1 takes away what is left over, and `programs` 1 allows it to start those that the rules
+# name: only when whoever builds has said so (ADR 0018). tell(it, j, k) is called for each job that is done, a HadaJob
+# at `j`, and after them for each file that is left over, a HadaKept at `k`; the other one is 0. `tell` may be 0.
+#
+# The rest is what came of it. `done` of `count` jobs are done, in the order of the plan. `made` files were made, `same`
+# had not changed, and `failed` jobs have an error. Of files that no image becomes any more `left` are still there, and
+# `removed` are not. `error` is what hada_build gave back, and `stage` a HadaBuildStage.
+struct HadaBuild { effort; processes; again; prune; programs; tell; it; done; count; made; same; failed; left; removed;
+    error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart; path; reached; planned; }
+
+# The rules of `b`. After HADA_ERR_RULES they say what is wrong with them.
+fn hada_build_rules(b: *HadaBuild): *HadaRules { var p = b; return p + offsetof(HadaBuild, rules); }
+
+# Its plan. The first `done` jobs in it have ended; look at no others while it runs.
+fn hada_build_plan(b: *HadaBuild): *HadaPlan { var p = b; return p + offsetof(HadaBuild, plan); }
+
+# What was there before it.
+fn _hada_build_before(b: *HadaBuild): *HadaState { var p = b; return p + offsetof(HadaBuild, before); }
+
+# The address of its number `at`, for what two threads read and write.
+fn _hada_build_word(b: *HadaBuild, at): i64 { var p = b; return p + at; }
+
+# Makes `b` a build that hasn't begun, with every setting 0. Call it on a new record before anything else.
+fn hada_build_init(b: *HadaBuild): i64 {
+    memset(b, 0, sizeof(HadaBuild));
+    return 0;
+}
+
+# Frees what the last build has left, and keeps the settings.
+fn _hada_build_clear(b: *HadaBuild): i64 {
+    hada_state_drop(_hada_build_before(b));
+    hada_plan_drop(hada_build_plan(b));
+    hada_rules_drop(hada_build_rules(b));
+    if (b.path != 0) { fl_free(b.path); }
+    var from = offsetof(HadaBuild, done);
+    memset(_hada_build_word(b, from), 0, sizeof(HadaBuild) - from);
+    return 0;
+}
+
+# Tells of the job `j`, or of the file `k` that is left over.
+fn _hada_build_tell(b: *HadaBuild, j: *HadaJob, k: *HadaKept): i64 {
+    if (b.tell != 0) { fncall3(b.tell, b.it, j, k); }
+    return 0;
+}
+
+# Notes that `n` jobs are done. In a thread of its own hada_build_busy hands the number on.
+fn _hada_build_reach(b: *HadaBuild, n): i64 {
+    if (b.apart == 0) { b.done = n; }
+    atomic_store_release(_hada_build_word(b, offsetof(HadaBuild, reached)), n);
+    return 0;
+}
+
+# Reads the rules in the file `path` and plans what they say: an error code.
+fn _hada_build_plan(b: *HadaBuild, path: cstring): i64 {
+    var p: *HadaPlan = hada_build_plan(b);
+    var bad = hada_rules_read(hada_build_rules(b), path);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    var base = hada_folder_of(path);
+    if (base == 0) { return HADA_ERR_MEMORY; }
+    p.starts = b.programs;
+    bad = hada_plan(p, hada_build_rules(b), base);
+    fl_free(base);
+    if (bad == HADA_ERR_NONE) { bad = hada_state_read(_hada_build_before(b), p.to); }
+    return bad;
+}
+
+# Does the jobs of the plan one after the other, small ones several at a time, until they are done or it is stopped: an
+# error code.
+fn _hada_build_jobs(b: *HadaBuild): i64 {
+    var p: *HadaPlan = hada_build_plan(b);
+    var before: *HadaState = _hada_build_before(b);
+    var known: *HadaState = before;
+    if (b.again == 1) { known = 0; }
+    var processes = b.processes;
+    if (processes == 0) { processes = hada_usual_processes(); }
+    var stop = _hada_build_word(b, offsetof(HadaBuild, stop));
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        j.stop = stop;
+        if (b.effort != 0) { j.effort = b.effort; }
+    }
+    var saved = clock_now_ms();
+    var ahead = 0;                                   # up to here the small ones are done
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (i == ahead && _hada_stopped(stop) == 0) { ahead = hada_do_small(p, i, known, processes); }
+        if (j.state == HADA_JOB_WAITS) {
+            if (_hada_stopped(stop) == 1) { return HADA_ERR_STOPPED; }
+            if (hada_do(j, known, processes) == HADA_ERR_STOPPED) { return HADA_ERR_STOPPED; }
+        }
+        if (j.state == HADA_JOB_MADE) { b.made = b.made + 1; }
+        if (j.state == HADA_JOB_SAME) { b.same = b.same + 1; }
+        if (j.state == HADA_JOB_FAILED) { b.failed = b.failed + 1; }
+        _hada_build_reach(b, i + 1);
+        _hada_build_tell(b, j, 0);
+        if (clock_now_ms() - saved > 2000) {         # so that not all is lost when the program is ended
+            hada_state_write(p, before);
+            saved = clock_now_ms();
+        }
+    }
+    return HADA_ERR_NONE;
+}
+
+# Looks for files that are left over, and takes them away when it may.
+fn _hada_build_left_over(b: *HadaBuild): i64 {
+    var p: *HadaPlan = hada_build_plan(b);
+    var before: *HadaState = _hada_build_before(b);
+    for (var i = 0; i < before.count && b.left > 0; i = i + 1) {
+        var k: *HadaKept = hada_kept(before, i);
+        if (k.planned == 1 || k.gone == 1) { continue; }
+        if (b.prune == 1) { b.removed = b.removed + hada_prune(p, k); }
+        _hada_build_tell(b, 0, k);
+    }
+    b.left = b.left - b.removed;
+    if (b.prune == 1) { hada_prune_parts(p.to); }
+    return 0;
+}
+
+# Builds what the rules in the file `path` say: an error code.
+fn _hada_build_all(b: *HadaBuild, path: cstring): i64 {
+    var p: *HadaPlan = hada_build_plan(b);
+    var bad = _hada_build_plan(b, path);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    if (p.wrong > 0) {                               # nothing is made when the plan has a hole
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(p, i);
+            if (j.error == HADA_ERR_NONE) { continue; }
+            b.failed = b.failed + 1;
+            _hada_build_tell(b, j, 0);
+        }
+        b.stage = HADA_BUILD_ENDED;
+        return HADA_ERR_NONE;
+    }
+    b.left = hada_left_over(p, _hada_build_before(b));
+    b.stage = HADA_BUILD_MAKES;
+    if (b.apart == 0) { b.count = p.count; }
+    atomic_store_release(_hada_build_word(b, offsetof(HadaBuild, planned)), p.count);
+    bad = _hada_build_jobs(b);
+    if (bad == HADA_ERR_NONE) {
+        _hada_build_left_over(b);
+        b.stage = HADA_BUILD_ENDED;
+        return hada_state_write(p, _hada_build_before(b));
+    }
+    hada_state_write(p, _hada_build_before(b));      # what was made until then is known the next time
+    return bad;
+}
+
+# Ends `b` and waits for that.
+fn _hada_build_end(b: *HadaBuild): i64 {
+    if (b.thread == 0) { return 0; }
+    hada_build_stop(b);
+    thread_join(b.thread);
+    b.thread = 0;
+    return 0;
+}
+
+# Builds what the rules in the file `path` say, and comes back when that is done. An error code: what kept it from
+# building at all, or from noting what it made. Jobs that failed are no such error: `failed` counts them. With a hole in
+# the plan, such as an image that no rule gives a kind, nothing is made, and `failed` counts the holes.
+fn hada_build(b: *HadaBuild, path: cstring): i64 {
+    _hada_build_end(b);
+    _hada_build_clear(b);
+    b.error = _hada_build_all(b, path);
+    return b.error;
+}
+
+# The same in a thread.
+fn _hada_build_thread(b: *HadaBuild): i64 {
+    b.error = _hada_build_all(b, b.path);
+    return 0;
+}
+
+# Begins to build what the rules in the file `path` say, in a thread of its own, and comes back at once: an error code
+# when it can't begin. `tell` is called in that thread. While it runs, leave the settings alone and compress nothing
+# else in this program: only one can at a time (docs/architecture/002). Textures may be made.
+fn hada_build_start(b: *HadaBuild, path: cstring): i64 {
+    _hada_build_end(b);
+    _hada_build_clear(b);
+    b.path = _hada_text(path, strlen(path));
+    if (b.path == 0) {
+        b.error = HADA_ERR_MEMORY;
+        return b.error;
+    }
+    _hada_light_tables();                            # before two threads fill them
+    b.apart = 1;
+    b.thread = thread_create(&_hada_build_thread, b);
+    if (b.thread == 0) {                             # no thread: it is done here
+        b.apart = 0;
+        _hada_build_thread(b);
+    }
+    return HADA_ERR_NONE;
+}
+
+# 1 as long as a build that was started is running, with what is `done` by now. When it is 0, `error` says how it ended,
+# and all the rest is there.
+fn hada_build_busy(b: *HadaBuild): i64 {
+    if (b.thread == 0) { return 0; }
+    var ended = thread_is_done(b.thread);
+    if (ended == 1) {
+        thread_join(b.thread);
+        b.thread = 0;
+    }
+    b.count = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, planned)));
+    b.done = atomic_load_acquire(_hada_build_word(b, offsetof(HadaBuild, reached)));
+    return ended == 0;
+}
+
+# Asks a build to end soon, and doesn't wait for it: `error` will be HADA_ERR_STOPPED, unless it was done by then. For
+# another thread than the one that builds, or for `tell`. An image is left as it is in the middle of it; only a program
+# that makes a texture is waited for.
+fn hada_build_stop(b: *HadaBuild): i64 {
+    atomic_store(_hada_build_word(b, offsetof(HadaBuild, stop)), 1);
+    return 0;
+}
+
+# Frees what `b` holds. One that is running is ended first.
+fn hada_build_drop(b: *HadaBuild): i64 {
+    _hada_build_end(b);
+    _hada_build_clear(b);
+    return hada_build_init(b);
 }
 
 # --- params.cyr ---

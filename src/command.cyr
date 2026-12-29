@@ -155,8 +155,9 @@ fn hada_kind_named(word: cstring): i64 {
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
 # texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
 # have. A source file needs a `title`, what its tables are called, and for an atlas its places in `atlas` and `names`.
-# `cutoff` is the opacity from which on a game shows a color, for one that keeps its size (src/cutout.cyr), or 0.
-struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; cutoff: f64; }
+# `cutoff` is the opacity from which on a game shows a color, for one that keeps its size (src/cutout.cyr), or 0. `stop`
+# is 0, or the address of a number that another thread sets to 1 when nobody waits for the file any more.
+struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; cutoff: f64; stop; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -203,6 +204,7 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     memset(told, 0, sizeof(HadaMade));
     var bad = hada_mipmaps(im, kind, &m);
     if (bad == HADA_ERR_NONE && kind == HADA_COLOR && h.cutoff != 0.0) { bad = hada_keep_cut(&m, h.cutoff); }
+    if (bad == HADA_ERR_NONE && _hada_stopped(h.stop) == 1) { bad = HADA_ERR_STOPPED; }
     if (bad != HADA_ERR_NONE) {
         hada_mipmaps_drop(&m);
         return bad;
@@ -234,6 +236,7 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
         if (effort == 0) { effort = HADA_NORMAL; }
         hada_options(&o, &small, effort);
         if (h.format != 0) { o.format = h.format; }
+        o.stop = h.stop;
         o.processes = h.jobs;
         if (h.jobs == 0) { o.processes = hada_usual_processes(); }
         bad = hada_ktx2(&small, &o, out);
