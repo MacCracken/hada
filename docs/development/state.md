@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-28
+**Last updated**: 2026-12-29
 
 ## Version
 
-**0.2.0**, released on 2026-12-28, as 0.1.0 was. All phases of 0.3.0 are done, and not released yet.
+**0.3.0**, released on 2026-12-29. 0.1.0 and 0.2.0 are from the day before.
 
 ## Where it stands
 
@@ -30,7 +30,7 @@
 - **Phase 5.4 is done**: with `cutoff` a leaf keeps its size in every level.
 - **Phase 5.5 is done**: small images are made side by side.
 - **M5 is done** with that: one build makes painted, packed and computed textures.
-- **Next: the release 0.3.0**, then 0.4.0, more surfaces ([roadmap](roadmap.md)).
+- **Next: 0.4.0, more surfaces**: stone, steel and cloth beside the oak ([roadmap](roadmap.md)).
 
 ## Toolchain
 

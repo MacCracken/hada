@@ -11,8 +11,8 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | — | Preparation | M0 | done 2026-12-27 |
 | **0.1.0** | From an image to a texture | M1 to M3 | released 2026-12-28 |
 | **0.2.0** | A whole folder | M4 | released 2026-12-28 |
-| **0.3.0** | Everything in one build | M5 | next |
-| **0.4.0** | More surfaces | M6 | |
+| **0.3.0** | Everything in one build | M5 | released 2026-12-29 |
+| **0.4.0** | More surfaces | M6 | next |
 | **0.5.0** | Ready for the frontend | M7, hada's half | |
 | **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
@@ -47,7 +47,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 - [x] **4.4 Pixels as a Cyrius source file** (2026-12-28), for games without a loader, as katachi's tables are for models.
 - [x] **Release 0.2.0** (2026-12-28)
 
-## 0.3.0 — Everything in one build (M5)
+## 0.3.0 — Everything in one build (M5) ✅
 
 *Done when* one `hada.toml` names painted images, maps that are packed, and the oak; one `hada build` makes them all; and another number of rings makes only the
 oak again.
@@ -61,7 +61,7 @@ oak again.
       leaf as the first one has ([ADR 0017](../adr/0017-a-cut-out-keeps-its-size.md)).
 - [x] **5.5 Many small images at once** (2026-12-28). More than half of the time for 300 icons was waiting: each file was put safely on the disk before the next one
       began. Several at a time take about half as long.
-- [ ] **Release 0.3.0**
+- [x] **Release 0.3.0** (2026-12-29)
 
 ## 0.4.0 — More surfaces (M6)
 

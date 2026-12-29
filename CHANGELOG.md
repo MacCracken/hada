@@ -2,7 +2,9 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-29
+
+Everything in one build: one file of rules makes painted images, packed maps and computed textures, and only what has changed.
 
 ### Added
 - **`[[pack]]`** in the rules — roughness, metalness and occlusion of every surface go into one file, told by their names: `steel-rough.png` and `steel-metal.png`
@@ -19,8 +21,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - `hada build` makes small images side by side, about twice as fast: 100 icons take 2.8 s instead of 5.1 s on a busy machine (the middle one of seven runs each, in
   turns; Ryzen 7 5800H at a load of 22, 2026-12-28).
-- `HadaRules.sheet` is `sort` now: a rule, an atlas or a pack.
-- sigil 3.16.2 → 3.14.9, the version that cyrius 6.7.24 ships. The checksums are the same, so nothing is made again. What this and other workarounds leave open is in the [plan](docs/development/plan.md#worked-around-to-be-repaired-later).
+- In the library `HadaRules.sheet` is `sort` now: a rule, an atlas, a pack or a texture. `hada_do` with 0 processes does only what is small and leaves the rest
+  waiting; before, 0 meant as many as usual.
+- sigil 3.16.2 → 3.14.9, the version that cyrius 6.7.24 ships. The checksums are the same. What this and other workarounds leave open is in the
+  [plan](docs/development/plan.md#worked-around-to-be-repaired-later).
+- As with every new version, the first build after it makes every file again.
 - The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0. The engine moves from 0.3.0 to 0.6.0, as it waits for kiran's port.
 
 ### Fixed
