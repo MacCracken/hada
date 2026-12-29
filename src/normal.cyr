@@ -103,3 +103,59 @@ fn hada_to_normals(im: *HadaImage, depth: f64, once): i64 {
     im.decoded = made.decoded;
     return HADA_ERR_NONE;
 }
+
+# 1 when these are the bytes of a PNG with 16 bits a channel. Its first chunk says so (PNG, 11.2.2).
+fn _hada_is_deep(bytes, len): i64 {
+    if (bytes == 0 || len < 33) { return 0; }
+    if (chitra_png_check_signature(bytes, len) == 0) { return 0; }
+    return load8(bytes + 24) == 16;
+}
+
+# Makes `im`, which holds nothing yet, the normal map of the heights in the `len` bytes at `bytes`: a PNG, JPEG, BMP or
+# GIF. `l` is as for hada_decode, `depth` and `once` as for hada_normals. The heights of a PNG with 16 bits a channel
+# are taken as they are, so a gentle slope has no steps; an image in memory has only 8. An error code.
+fn hada_decode_normals(im: *HadaImage, bytes, len, l: *HadaLimits, depth: f64, once): i64 {
+    if (_hada_is_deep(bytes, len) == 0) {
+        var bad = hada_decode(im, bytes, len, l);
+        if (bad == HADA_ERR_NONE) { bad = hada_to_normals(im, depth, once); }
+        if (bad != HADA_ERR_NONE) { hada_image_drop(im); }
+        return bad;
+    }
+    var own: HadaLimits;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    if (hada_depth_ok(depth) == 0) { return HADA_ERR_DEPTH; }
+    if (len > l.file) { return HADA_ERR_TOO_BIG; }
+    var why = 0;
+    var it = chitra_png_decode_rgba16(fl_allocator(), bytes, len, 2 * l.memory, &why);        # 8 bytes for each texel
+    if (it == 0) { return _hada_reason(chitra_err_code(why)); }
+    var width = chitra_image_width(it);
+    var height = chitra_image_height(it);
+    var bad = HADA_ERR_TOO_BIG;
+    if (_hada_fits(width, height, l) == 1) {
+        # Each height takes the place of its texel, which is as long.
+        var pixels = chitra_image_pixels(it);
+        var field: *f64 = _hada_numbers(pixels);
+        for (var i = 0; i < width * height; i = i + 1) { field[i] = f64_from(load16(pixels + 8 * i)) / 65535.0; }
+        bad = _hada_normals_of(0, field, width, height, depth * f64_from(width), once, 0, im);
+    }
+    chitra_image_free(it);
+    return bad;
+}
+
+# The same with the file `path`.
+fn hada_read_normals(im: *HadaImage, path: cstring, l: *HadaLimits, depth: f64, once): i64 {
+    var own: HadaLimits;
+    var file: HadaBytes;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    var bad = _hada_load(path, l.file, &file);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    bad = hada_decode_normals(im, file.data, file.size, l, depth, once);
+    fl_free(file.data);
+    return bad;
+}

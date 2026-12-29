@@ -15,8 +15,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`hada_build`** — a whole folder as one call, which was in the command until now. A window begins it with `hada_build_start`, shows how far it is, and can stop it in the middle of
   an image without losing what was made ([guide](docs/guides/a-whole-folder.md#from-another-program), [ADR 0022](docs/adr/0022-the-build-is-one-call.md)).
 - `stop` in `HadaOptions`, `HadaHow` and `HadaJob` — another thread can end `hada_ktx2`, `hada_make` and `hada_do` early.
+- **Heights with 16 bits** — a normal map from a PNG with 16 bits a channel takes the heights as they are, by `--from height` and by rules. They were cut down to 8 bits, and a
+  gentle slope came in steps. `hada_decode_normals` and `hada_read_normals` do it in the library.
 
 ### Changed
+- chitra 1.4.2 → 1.5.0, which gives those 16 bits.
 - Threads compute the texels of a texture, where processes did. On Windows that is about six times as fast as before, as there was only one. The bytes are the same.
   **The functions of a texture must not write to global variables.**
 - `hada_usual_processes` knows how many processors Windows has. It said 1.

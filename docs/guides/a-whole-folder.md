@@ -60,7 +60,7 @@ follow.
 | `effort` | `"draft"`, `"normal"` or `"best"` | `--effort` |
 | `size` | the most texels that a side may have. The image is halved until it keeps to that | `--size` |
 | `format` | `"bc1"`, `"bc3"`, `"bc4"`, `"bc5"` or `"bc7"` | `--format` |
-| `from` | `"height"`: a normal map is made from heights. `"image"` takes that back | `--from` |
+| `from` | `"height"`: a normal map is made from heights, of a PNG with 16 bits from all of them. `"image"` takes that back | `--from` |
 | `depth`, `once` | how deep, and whether it doesn't repeat (`true`) | `--depth`, `--once` |
 | `cutoff` | for a cut-out such as a leaf: the opacity from which on the game shows it, from 0 to 1, glTF's `alphaCutoff`. Every level then shows as much of it as the image, instead of thinner and thinner twigs. Only for colors; 0 takes it back | `--cutoff` |
 | `as` | `"ktx2"`, `"png"` for glTF, or `"cyr"` for a program that can't load a file. The last two know neither effort nor format | the name of the file |

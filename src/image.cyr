@@ -4,7 +4,8 @@
 # colors. Files may come from strangers: a small one can claim to be a huge picture. So the size it claims is looked at
 # before anything is unpacked, and a refused image leaves no memory behind.
 #
-# Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
+# Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8,
+# but for heights that a normal map is made of (hada_decode_normals).
 
 # pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
 struct HadaImage { pixels; width; height; decoded; }

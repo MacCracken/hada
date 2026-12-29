@@ -32,6 +32,7 @@ The kind is never guessed, and has to be given. It decides how the mipmaps are a
 again, all others as plain numbers. Only colors keep an opacity.
 
 **A normal map from heights**: `--from height`. White lies `--depth` above black, as a part of the image's width, 0.02 unless told otherwise. Below 0 it lies deeper.
+For a gentle slope save the heights as a PNG with 16 bits: with 8 it comes in steps.
 The image is taken to repeat; `--once` says that it doesn't.
 
 **Several maps in one**: `hada pack` makes an image of kind `orm`. `--roughness`, `--occlusion` and `--metalness` each take an image, whose red channel counts, or

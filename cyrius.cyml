@@ -48,10 +48,10 @@ stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "gan
     "mmap", "sakshi", "chrono", "hashmap", "thread_local", "fnptr", "bayan", "args", "float_text", "process", "random",
     "heap", "fs", "sort", "sys", "sync", "thread"]
 
-# chitra 1.4.2: PNG, JPEG, BMP and GIF to pixels, within a budget of memory.
+# chitra 1.5.0: PNG, JPEG, BMP and GIF to pixels, within a budget of memory, and a PNG with 16 bits a channel.
 [deps.chitra]
 git = "https://github.com/MacCracken/chitra.git"
-tag = "1.4.2"
+tag = "1.5.0"
 modules = ["dist/chitra.cyr"]
 
 # mabda 4.5.4: the compressors for BC1 to BC7. They need no graphics card. soorat 2.1.0 has the same version.

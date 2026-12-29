@@ -92,8 +92,8 @@ of the same release. This is what the frontend needs from hada.
       folder would have had to write it again ([ADR 0022](../adr/0022-the-build-is-one-call.md)).
 - [x] **7.4 A decision** (2026-12-29): what is written is a program, and what is made in the window is saved as a list of steps. The same goes for katachi's models, its
       phase 7.2 ([ADR 0023](../adr/0023-programs-and-lists.md)).
-- [ ] **6.4 Heights with 16 bits**, moved here from 0.4.0. They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and
-      it is the newest (2026-12-29).
+- [x] **6.4 Heights with 16 bits** (2026-12-29), moved here from 0.4.0. A PNG with 16 bits gives them all to its normal map, so gentle slopes have no steps. chitra 1.5.0 keeps
+      them (T5).
 - [ ] **Release 0.5.0**
 
 Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the

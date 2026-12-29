@@ -1,4 +1,5 @@
 commit	a74dbdf78048ddc53f75337f67fde7157a0b15d5	chitra	https://github.com/MacCracken/chitra.git	1.4.2
+commit	bd9dbb633d35047abffffaacd0c82cc613fcf0c7	chitra	https://github.com/MacCracken/chitra.git	1.5.0
 commit	52aabcc2bba210e60900ee3171597b879080fdf2	mabda	https://github.com/MacCracken/mabda.git	4.5.4
 commit	0c80543ab058a2eb0b9d0085fbce57f32dfb411a	ranga	https://github.com/MacCracken/ranga.git	2.5.0
 commit	c1ae704964d491628447ac37af65649a827a1726	sankoch	https://github.com/MacCracken/sankoch.git	2.10.2
@@ -19,7 +20,7 @@ ef9668aa1fdbe57f295a33213764a09891404c7d7f4d076493cb6068e6305363  lib/assert.cyr
 23370d016875106218809a89e8115ba5079137bcebe8ba07ffa54f33bbe90cf9  lib/bayan.cyr
 61c67b1412ccde920c02ecc3112c0dd27ce1b749201b2e7f6e0a03c23b1b7446  lib/bench.cyr
 b99081e633d572569ee63c6a915fe4aa39b3ac4ff5665c08cc4c9416ed2f6928  lib/boxed.cyr
-715e1039f5327c307ac263b360b94f022d19032bbc28c1c3b4e064d86bb4a304  lib/chitra.cyr
+1a0e4e3dd4d2eddde26bb06a37e2aaffc05bb9a38ba76a11a7a7c4a42c3a162f  lib/chitra.cyr
 ca93499db0defde616415b0d954a7b3e61bf90fa354f1388fd18836712c06e76  lib/chrono.cyr
 60f616c687f93b0430f91efdc59c5dc5af56f76de4d0ebddda9bf40690983894  lib/cpuid.cyr
 45fc153273a88a03bcf6e7f76454904871ddbc007971a6dd183bb66b686c85e2  lib/float_text.cyr

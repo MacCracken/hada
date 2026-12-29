@@ -143,8 +143,9 @@ fn understand(o: *Order, maps: *i64, packs): i64 {
 fn convert(o: *Order): i64 {
     var im: HadaImage;
     hada_image_init(&im);
-    var bad = hada_read(&im, o.from, 0);
-    if (bad == HADA_ERR_NONE && o.slopes == 1) { bad = hada_to_normals(&im, o.depth, o.once); }
+    var bad = 0;
+    if (o.slopes == 1) { bad = hada_read_normals(&im, o.from, 0, o.depth, o.once); }
+    else { bad = hada_read(&im, o.from, 0); }
     if (bad != HADA_ERR_NONE) {
         hada_image_drop(&im);
         return _hada_failed("hada", o.from, bad);

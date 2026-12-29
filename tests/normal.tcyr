@@ -1,9 +1,10 @@
 # normal.tcyr — normal maps from heights: planes and waves whose slopes are known, and a second calculation that looks
-# at single heights. Then several maps in one image, and PNG files.
+# at single heights. Heights with 16 bits. Then several maps in one image, and PNG files.
 
 include "src/lib.cyr"
 include "tests/common.cyr"
 include "tests/random.cyr"
+include "tests/deep.cyr"
 
 # The texel (x, y) of `im`, without its opacity.
 fn at(im: *HadaImage, x, y): i64 { return load32(im.pixels + 4 * (y * im.width + x)) & 0xFFFFFF; }
@@ -168,6 +169,89 @@ fn slopes() {
     return 0;
 }
 
+# How many texels of the normal map of those heights, shown once, are not `color`, or minus an error code.
+fn deep_plane(w, h, from, a, b, colors, depth: f64, color): i64 {
+    var file: HadaBytes;
+    var out: HadaImage;
+    hada_image_init(&out);
+    deep_png(w, h, from, a, b, colors, &file);
+    var bad = hada_decode_normals(&out, file.data, file.size, 0, depth, 1);
+    hada_bytes_drop(&file);
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    var n = 0;
+    for (var i = 0; i < w * h; i = i + 1) { if (at(&out, i % w, i / w) != color) { n = n + 1; } }
+    if (out.width != w || out.height != h) { n = n + 1; }
+    hada_image_drop(&out);
+    return n;
+}
+
+# Heights with 16 bits.
+fn deep() {
+    test_group("heights with 16 bits");
+    # 514 of 65535 are 2 of 255: the plane from above, whose direction is (-5, 0, 12) / 13.
+    var depth: f64 = 1275.0 / 1536.0;
+    assert_eq(deep_plane(64, 40, 0, 514, 0, 0, depth, 0xF5804E), 0, "a plane that 8 bits have too");
+    assert_eq(deep_plane(64, 40, 0, 0, 514, 0, depth, 0xF5B180), 0, "...downwards");
+    assert_eq(deep_plane(64, 40, 0, 514, 0, 1, depth, 0xF5804E), 0, "...in the red of a color image");
+    # 16 of 65535 a texel at a depth of 1 is a slope of 64 / 4096: (-1/64, 0, 1) at unit length is 126, 128, 255.
+    assert_eq(deep_plane(64, 40, 5, 16, 0, 0, 65535.0 / 65536.0, 0xFF807E), 0, "a slope too gentle for 8 bits");
+    var file: HadaBytes;
+    var im: HadaImage;
+    var out: HadaImage;
+    hada_image_init(&im);
+    hada_image_init(&out);
+    deep_png(64, 40, 5, 16, 0, 0, &file);
+    hada_decode(&im, file.data, file.size, 0);
+    hada_normals(&im, 65535.0 / 65536.0, 1, &out);
+    var steps = 0;
+    for (var i = 0; i < 64 * 40; i = i + 1) { if (at(&out, i % 64, i / 64) != 0xFF807E) { steps = steps + 1; } }
+    assert(steps > 2000, "...which come in steps when the image is read as colors");
+    hada_image_drop(&im);
+    hada_image_drop(&out);
+
+    assert_eq(hada_decode_normals(&out, file.data, file.size, 0, 0.0, 1), HADA_ERR_DEPTH, "no depth");
+    assert_eq(hada_decode_normals(&out, file.data, file.size - 20, 0, 0.1, 1), HADA_ERR_DAMAGED, "a file cut off");
+    var l: HadaLimits;
+    hada_limits(&l);
+    l.memory = 4 * 64 * 40;
+    assert_eq(hada_decode_normals(&out, file.data, file.size, &l, 0.1, 1), HADA_ERR_NONE, "as large as allowed");
+    hada_image_drop(&out);
+    l.memory = 4 * 64 * 40 - 1;
+    assert_eq(hada_decode_normals(&out, file.data, file.size, &l, 0.1, 1), HADA_ERR_TOO_BIG, "...and one byte less");
+    hada_limits(&l);
+    l.side = 63;
+    assert_eq(hada_decode_normals(&out, file.data, file.size, &l, 0.1, 1), HADA_ERR_TOO_BIG, "wider than allowed");
+    l.side = 64;
+    l.file = file.size - 1;
+    assert_eq(hada_decode_normals(&out, file.data, file.size, &l, 0.1, 1), HADA_ERR_TOO_BIG, "a file too long");
+    var live = fl_live_count();
+    var clean = 1;
+    var k = 0;
+    while (k < 40) {
+        fl_fail_after(k);
+        var code = hada_decode_normals(&out, file.data, file.size, 0, 0.1, 1);
+        fl_fail_after(-1);
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY || fl_live_count() != live || out.pixels != 0) { clean = 0; }
+        k = k + 1;
+    }
+    assert(clean == 1 && k > 3 && k < 40, "no memory, at each step");
+    hada_image_drop(&out);
+    hada_bytes_drop(&file);
+
+    # An image with 8 bits goes the way it always went.
+    chance(&im, 33, 20);
+    hada_make_opaque(&im);
+    hada_png(&im, &file);
+    assert_eq(hada_decode_normals(&out, file.data, file.size, 0, 0.3, 0), HADA_ERR_NONE, "one with 8 bits");
+    hada_to_normals(&im, 0.3, 0);
+    assert_eq(memeq(out.pixels, im.pixels, 4 * 33 * 20), 1, "...is what it was");
+    hada_image_drop(&out);
+    hada_image_drop(&im);
+    hada_bytes_drop(&file);
+    return 0;
+}
+
 # Several maps in one image, and PNG files.
 fn packing() {
     test_group("three maps in one");
@@ -246,6 +330,7 @@ fn packing() {
 fn main() {
     begin();
     slopes();
+    deep();
     packing();
     return done();
 }

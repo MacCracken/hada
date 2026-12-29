@@ -1,0 +1,49 @@
+# deep.cyr — writes a PNG with 16 bits a channel, which hada itself never does. Include it after src/lib.cyr.
+
+# Writes `n` with its highest byte first, as PNG has all its numbers.
+fn big(p, n) {
+    for (var i = 0; i < 4; i = i + 1) { store8(p + i, (n >> (24 - 8 * i)) & 255); }
+    return 0;
+}
+
+# Writes a chunk of a PNG with the `n` bytes at `data` to `p`: how long it is.
+fn chunk(p, type: cstring, data, n): i64 {
+    big(p, n);
+    memcpy(p + 4, type, 4);
+    memcpy(p + 8, data, n);
+    big(p + 8 + n, crc32(p + 4, n + 4));
+    return n + 12;
+}
+
+# Makes `file` a PNG with 16 bits a channel, grey or with `colors` 1 in red alone: the heights from + a * x + b * y.
+fn deep_png(w, h, from, a, b, colors, file: *HadaBytes): i64 {
+    var each = 2 + 4 * colors;
+    var line = 1 + each * w;
+    var rows = fl_alloc(line * h);
+    var packed = fl_alloc(2 * line * h + 1024);
+    var out = fl_alloc(2 * line * h + 2048);
+    memset(rows, 0, line * h);                       # each row begins with 0: no filter
+    for (var i = 0; i < w * h; i = i + 1) {
+        var v = from + a * (i % w) + b * (i / w);
+        var p = rows + line * (i / w) + 1 + each * (i % w);
+        store8(p, v >> 8);
+        store8(p + 1, v & 255);
+        for (var k = 2; k < each; k = k + 1) { store8(p + k, 200 + k); }             # green and blue are no heights
+    }
+    var head: u8[16];
+    memset(&head, 0, 16);
+    big(&head, w);
+    big(&head + 4, h);
+    store8(&head + 8, 16);
+    store8(&head + 9, 2 * colors);
+    crc32_init_table();
+    memcpy(out, "\x89PNG\r\n\x1A\n", 8);
+    var n = 8 + chunk(out + 8, "IHDR", &head, 13);
+    n = n + chunk(out + n, "IDAT", packed, zlib_compress(rows, line * h, packed, 2 * line * h + 1024));
+    n = n + chunk(out + n, "IEND", packed, 0);
+    fl_free(rows);
+    fl_free(packed);
+    file.data = out;
+    file.size = n;
+    return n;
+}

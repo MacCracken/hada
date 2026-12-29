@@ -1,8 +1,10 @@
 # hada.fcyr — damaged and invented images. Whatever the bytes are, reading answers with a code, keeps to the limits and
-# leaves no memory behind; and whatever image comes out, its mipmaps go down to one texel.
+# leaves no memory behind; and whatever image comes out, its mipmaps go down to one texel. Read as heights, the same
+# bytes give a normal map of that size, or the same code.
 
 include "src/lib.cyr"
 include "tests/random.cyr"
+include "tests/deep.cyr"
 
 var files: i64[4];
 var sizes: i64[4];
@@ -32,6 +34,45 @@ fn damage(to): i64 {
     return n;
 }
 
+# Reads the `n` bytes at `bytes` as an image and as heights, within `l`: 1 when that gives a normal map, 0 when both are
+# refused with the same code, and -1 when a promise is broken.
+fn as_heights(bytes, n, l: *HadaLimits): i64 {
+    var im: HadaImage;
+    var out: HadaImage;
+    hada_image_init(&im);
+    hada_image_init(&out);
+    var code = hada_decode(&im, bytes, n, l);
+    var same = hada_decode_normals(&out, bytes, n, l, 0.1, below(2)) == code;
+    if (out.width != im.width || out.height != im.height) { same = 0; }
+    if ((out.pixels == 0) != (code != HADA_ERR_NONE)) { same = 0; }
+    hada_image_drop(&im);
+    hada_image_drop(&out);
+    if (same == 0) { return -1; }
+    return code == HADA_ERR_NONE;
+}
+
+# Heights with 16 bits, whole, damaged anywhere, or with another header whose checksum is right: 1, or 0 when a promise
+# is broken. At least a quarter has to be read, or this would test nothing.
+fn deep_ones(bytes, l: *HadaLimits): i64 {
+    var read = 0;
+    for (var round = 0; round < 5000; round = round + 1) {
+        var file: HadaBytes;
+        var n = deep_png(1 + below(20), 1 + below(20), below(65536), below(65536), below(65536), below(2), &file);
+        memcpy(bytes, file.data, n);
+        fl_free(file.data);
+        var way = below(3);
+        if (way == 1) { store8(bytes + below(n), next_word() & 255); }
+        if (way == 2) {
+            store8(bytes + 16 + below(13), next_word() & 255);
+            big(bytes + 29, crc32(bytes + 12, 17));
+        }
+        var got = as_heights(bytes, n, l);
+        if (got < 0) { return 0; }
+        read = read + got;
+    }
+    return read > 1250;
+}
+
 # 20,000 rounds: 0, or 1 at the first broken promise.
 fn main() {
     alloc_init();
@@ -56,7 +97,11 @@ fn main() {
             code = hada_image_new(&im, 1 + below(70), 1 + below(70));
             var n = im.width * im.height;
             for (var i = 0; i < n; i = i + 1) { store32(im.pixels + 4 * i, next_word()); }
-        } else { code = hada_decode(&im, bytes, damage(bytes), &l); }
+        } else {
+            var n = damage(bytes);
+            code = hada_decode(&im, bytes, n, &l);
+            if (as_heights(bytes, n, &l) < 0) { println("fuzz: other heights than colors"); return 1; }
+        }
         if (code != HADA_ERR_NONE) {
             refused = refused + 1;
             if (im.pixels != 0) { println("fuzz: a refused image has pixels"); return 1; }
@@ -70,6 +115,7 @@ fn main() {
         hada_mipmaps_drop(&m);
         hada_image_drop(&im);
     }
+    if (deep_ones(bytes, &l) == 0) { println("fuzz: heights with 16 bits"); return 1; }
     if (fl_live_count() != held) { println("fuzz: memory left behind"); return 1; }
     print("fuzz: ", 6);
     fmt_int(read);

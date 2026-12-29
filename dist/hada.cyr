@@ -233,7 +233,8 @@ fn hada_text_take(t: *HadaText, out: *HadaBytes): i64 {
 # colors. Files may come from strangers: a small one can claim to be a huge picture. So the size it claims is looked at
 # before anything is unpacked, and a refused image leaves no memory behind.
 #
-# Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8.
+# Colors are taken to be sRGB, whatever profile a file names: chitra doesn't apply profiles. 16 bits a channel become 8,
+# but for heights that a normal map is made of (hada_decode_normals).
 
 # pixels: 4 bytes for each texel. decoded: chitra's own record when it made the pixels, or 0.
 struct HadaImage { pixels; width; height; decoded; }
@@ -971,6 +972,62 @@ fn hada_to_normals(im: *HadaImage, depth: f64, once): i64 {
     im.height = made.height;
     im.decoded = made.decoded;
     return HADA_ERR_NONE;
+}
+
+# 1 when these are the bytes of a PNG with 16 bits a channel. Its first chunk says so (PNG, 11.2.2).
+fn _hada_is_deep(bytes, len): i64 {
+    if (bytes == 0 || len < 33) { return 0; }
+    if (chitra_png_check_signature(bytes, len) == 0) { return 0; }
+    return load8(bytes + 24) == 16;
+}
+
+# Makes `im`, which holds nothing yet, the normal map of the heights in the `len` bytes at `bytes`: a PNG, JPEG, BMP or
+# GIF. `l` is as for hada_decode, `depth` and `once` as for hada_normals. The heights of a PNG with 16 bits a channel
+# are taken as they are, so a gentle slope has no steps; an image in memory has only 8. An error code.
+fn hada_decode_normals(im: *HadaImage, bytes, len, l: *HadaLimits, depth: f64, once): i64 {
+    if (_hada_is_deep(bytes, len) == 0) {
+        var bad = hada_decode(im, bytes, len, l);
+        if (bad == HADA_ERR_NONE) { bad = hada_to_normals(im, depth, once); }
+        if (bad != HADA_ERR_NONE) { hada_image_drop(im); }
+        return bad;
+    }
+    var own: HadaLimits;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    if (hada_depth_ok(depth) == 0) { return HADA_ERR_DEPTH; }
+    if (len > l.file) { return HADA_ERR_TOO_BIG; }
+    var why = 0;
+    var it = chitra_png_decode_rgba16(fl_allocator(), bytes, len, 2 * l.memory, &why);        # 8 bytes for each texel
+    if (it == 0) { return _hada_reason(chitra_err_code(why)); }
+    var width = chitra_image_width(it);
+    var height = chitra_image_height(it);
+    var bad = HADA_ERR_TOO_BIG;
+    if (_hada_fits(width, height, l) == 1) {
+        # Each height takes the place of its texel, which is as long.
+        var pixels = chitra_image_pixels(it);
+        var field: *f64 = _hada_numbers(pixels);
+        for (var i = 0; i < width * height; i = i + 1) { field[i] = f64_from(load16(pixels + 8 * i)) / 65535.0; }
+        bad = _hada_normals_of(0, field, width, height, depth * f64_from(width), once, 0, im);
+    }
+    chitra_image_free(it);
+    return bad;
+}
+
+# The same with the file `path`.
+fn hada_read_normals(im: *HadaImage, path: cstring, l: *HadaLimits, depth: f64, once): i64 {
+    var own: HadaLimits;
+    var file: HadaBytes;
+    if (l == 0) {
+        hada_limits(&own);
+        l = &own;
+    }
+    var bad = _hada_load(path, l.file, &file);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    bad = hada_decode_normals(im, file.data, file.size, l, depth, once);
+    fl_free(file.data);
+    return bad;
 }
 
 # --- bc7.cyr ---
@@ -4815,14 +4872,18 @@ const _HADA_SMALL = 65536;
 const _HADA_SMALL_FILE = 1048576;
 const _HADA_LATER = -1;                              # no error: the job is too large for that
 
-# Unpacks the image in `file` into `im`, which holds nothing yet: an error code, or _HADA_LATER for a large one with
-# `processes` 0.
-fn _hada_job_decode(im: *HadaImage, file: *HadaBytes, processes): i64 {
-    if (processes > 0) { return hada_decode(im, file.data, file.size, 0); }
+# Unpacks the image in `file` into `im`, which holds nothing yet, or its normal map when `heights`, a job, says that it
+# has heights: an error code, or _HADA_LATER for a large one with `processes` 0.
+fn _hada_job_decode(im: *HadaImage, file: *HadaBytes, processes, heights: *HadaJob): i64 {
     var l: HadaLimits;
     hada_limits(&l);
-    l.memory = 4 * _HADA_SMALL;
-    var bad = hada_decode(im, file.data, file.size, &l);
+    if (processes == 0) { l.memory = 4 * _HADA_SMALL; }
+    var slopes = 0;
+    if (heights != 0) { slopes = heights.slopes; }
+    var bad = 0;
+    if (slopes == 1) { bad = hada_decode_normals(im, file.data, file.size, &l, heights.depth, heights.once); }
+    else { bad = hada_decode(im, file.data, file.size, &l); }
+    if (processes > 0) { return bad; }
     if (bad == HADA_ERR_TOO_BIG) { return _HADA_LATER; }
     return bad;
 }
@@ -4852,8 +4913,7 @@ fn _hada_job_write(j: *HadaJob, im: *HadaImage, processes): i64 {
 fn _hada_job_make(j: *HadaJob, image: *HadaBytes, processes): i64 {
     var im: HadaImage;
     hada_image_init(&im);
-    var bad = _hada_job_decode(&im, image, processes);
-    if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    var bad = _hada_job_decode(&im, image, processes, j);
     if (bad == HADA_ERR_NONE) { bad = _hada_job_write(j, &im, processes); }
     hada_image_drop(&im);
     return bad;
@@ -4873,7 +4933,7 @@ fn _hada_pack_make(j: *HadaJob, files, processes): i64 {
     for (var i = 0; i < j.count && bad == HADA_ERR_NONE; i = i + 1) {
         var file: *HadaBytes = _hada_bytes_at(files + i * sizeof(HadaBytes));
         var im: *HadaImage = _hada_image_at(&images + i * sizeof(HadaImage));
-        bad = _hada_job_decode(im, file, processes);
+        bad = _hada_job_decode(im, file, processes, 0);
         if (bad == HADA_ERR_NONE) {
             if (im.width != first.width || im.height != first.height) { bad = HADA_ERR_SAME_SIZE; }
         }
@@ -4916,7 +4976,7 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
     var texels = 0;
     for (var i = 0; i < j.count && bad == HADA_ERR_NONE; i = i + 1) {
         var im: *HadaImage = _hada_image_at(images + i * sizeof(HadaImage));
-        bad = _hada_job_decode(im, _hada_bytes_at(files + i * sizeof(HadaBytes)), processes);
+        bad = _hada_job_decode(im, _hada_bytes_at(files + i * sizeof(HadaBytes)), processes, 0);
         if (bad != HADA_ERR_NONE) { j.from = paths[i]; }
         texels = texels + im.width * im.height;
         if (bad == HADA_ERR_NONE && processes == 0 && texels > _HADA_SMALL) { bad = _HADA_LATER; }

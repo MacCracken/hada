@@ -146,6 +146,39 @@ part_command() {
     cmp "$d/a.ktx2" "$d/b.ktx2" || bad "slopes by way of a PNG"
     "$hada" convert tests/images/ramp.png "$d/b.ktx2" --kind normal --from height --depth 0.1 --once > /dev/null || bad "--once"
     ! cmp -s "$d/a.ktx2" "$d/b.ktx2" || bad "--once does nothing"
+    # Heights with 16 bits that rise by 16 of 65535 a texel: everywhere the same direction, 126, 128, 255. The rules say
+    # the same as the command.
+    mkdir -p "$d/deep/art"
+    python3 - "$d/deep/art/hill.png" <<'PY'
+import struct, sys, zlib
+rows = b"".join(b"\0" + b"".join(struct.pack(">H", 16 * x) for x in range(64)) for y in range(16))
+part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 64, 16, 16, 0, 0, 0, 0))
+    + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PY
+    "$hada" convert "$d/deep/art/hill.png" "$d/hill.png" --kind normal --from height --depth 1 --once > /dev/null || bad "deep heights"
+    python3 - "$d/hill.png" <<'PY' || bad "a gentle slope comes in steps"
+import sys, zlib
+f = open(sys.argv[1], "rb").read()
+at, packed = 8, b""
+while at < len(f):
+    n = int.from_bytes(f[at:at + 4], "big")
+    if f[at + 4:at + 8] == b"IDAT": packed += f[at + 8:at + 8 + n]
+    at += n + 12
+rows, line, above = zlib.decompress(packed), 1 + 4 * 64, bytes(4 * 64)
+for y in range(16):
+    kind, row = rows[y * line], bytearray(rows[y * line + 1:(y + 1) * line])
+    for i in range(len(row)):
+        a, b, c = (row[i - 4], above[i], above[i - 4]) if i > 3 else (0, above[i], 0)
+        p = a + b - c
+        near = min((a, b, c), key=lambda v: abs(p - v))
+        row[i] = (row[i] + (0, a, b, (a + b) // 2, near)[kind]) & 255
+    assert row == bytes((126, 128, 255, 255)) * 64, (y, bytes(row[:16]))
+    above = row
+PY
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "normal"' 'from = "height"' 'depth = 1' \
+        'once = true' 'as = "png"' > "$d/deep/hada.toml"
+    "$hada" build "$d/deep/hada.toml" > /dev/null && cmp "$d/hill.png" "$d/deep/made/hill.png" || bad "deep heights by rules"
     # A cut-out of uneven opacity: its average is too even for a cut at 0.8. The rules say the same as the command.
     mkdir -p "$d/leaf/art"
     python3 - "$d/leaf/art/leaf.png" <<'PY'

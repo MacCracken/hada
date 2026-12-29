@@ -21,7 +21,7 @@ The slope at a texel comes from its eight neighbours with Scharr's weights 3, 10
 - **Positive** — The number can be measured on the real thing.
 - **Positive** — A plane gives its exact slope, at the edges too with `--once`. That can be tested without a tolerance.
 - **Negative** — An image that doesn't repeat gets a false edge when `--once` is forgotten. Most textures repeat.
-- **Neutral** — Images are read with 8 bits a channel, so a very gentle slope comes in steps. Computed textures have no such steps, as their heights are never
+- **Neutral** — Images are read with 8 bits a channel, so a very gentle slope comes in steps. Since 0.5.0 a PNG with 16 bits has none. Computed textures have no such steps, as their heights are never
   rounded to bytes (phase 3.2).
 
 ## Alternatives considered

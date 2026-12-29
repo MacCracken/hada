@@ -847,14 +847,18 @@ const _HADA_SMALL = 65536;
 const _HADA_SMALL_FILE = 1048576;
 const _HADA_LATER = -1;                              # no error: the job is too large for that
 
-# Unpacks the image in `file` into `im`, which holds nothing yet: an error code, or _HADA_LATER for a large one with
-# `processes` 0.
-fn _hada_job_decode(im: *HadaImage, file: *HadaBytes, processes): i64 {
-    if (processes > 0) { return hada_decode(im, file.data, file.size, 0); }
+# Unpacks the image in `file` into `im`, which holds nothing yet, or its normal map when `heights`, a job, says that it
+# has heights: an error code, or _HADA_LATER for a large one with `processes` 0.
+fn _hada_job_decode(im: *HadaImage, file: *HadaBytes, processes, heights: *HadaJob): i64 {
     var l: HadaLimits;
     hada_limits(&l);
-    l.memory = 4 * _HADA_SMALL;
-    var bad = hada_decode(im, file.data, file.size, &l);
+    if (processes == 0) { l.memory = 4 * _HADA_SMALL; }
+    var slopes = 0;
+    if (heights != 0) { slopes = heights.slopes; }
+    var bad = 0;
+    if (slopes == 1) { bad = hada_decode_normals(im, file.data, file.size, &l, heights.depth, heights.once); }
+    else { bad = hada_decode(im, file.data, file.size, &l); }
+    if (processes > 0) { return bad; }
     if (bad == HADA_ERR_TOO_BIG) { return _HADA_LATER; }
     return bad;
 }
@@ -884,8 +888,7 @@ fn _hada_job_write(j: *HadaJob, im: *HadaImage, processes): i64 {
 fn _hada_job_make(j: *HadaJob, image: *HadaBytes, processes): i64 {
     var im: HadaImage;
     hada_image_init(&im);
-    var bad = _hada_job_decode(&im, image, processes);
-    if (bad == HADA_ERR_NONE && j.slopes == 1) { bad = hada_to_normals(&im, j.depth, j.once); }
+    var bad = _hada_job_decode(&im, image, processes, j);
     if (bad == HADA_ERR_NONE) { bad = _hada_job_write(j, &im, processes); }
     hada_image_drop(&im);
     return bad;
@@ -905,7 +908,7 @@ fn _hada_pack_make(j: *HadaJob, files, processes): i64 {
     for (var i = 0; i < j.count && bad == HADA_ERR_NONE; i = i + 1) {
         var file: *HadaBytes = _hada_bytes_at(files + i * sizeof(HadaBytes));
         var im: *HadaImage = _hada_image_at(&images + i * sizeof(HadaImage));
-        bad = _hada_job_decode(im, file, processes);
+        bad = _hada_job_decode(im, file, processes, 0);
         if (bad == HADA_ERR_NONE) {
             if (im.width != first.width || im.height != first.height) { bad = HADA_ERR_SAME_SIZE; }
         }
@@ -948,7 +951,7 @@ fn _hada_sheet_make(j: *HadaJob, files, processes): i64 {
     var texels = 0;
     for (var i = 0; i < j.count && bad == HADA_ERR_NONE; i = i + 1) {
         var im: *HadaImage = _hada_image_at(images + i * sizeof(HadaImage));
-        bad = _hada_job_decode(im, _hada_bytes_at(files + i * sizeof(HadaBytes)), processes);
+        bad = _hada_job_decode(im, _hada_bytes_at(files + i * sizeof(HadaBytes)), processes, 0);
         if (bad != HADA_ERR_NONE) { j.from = paths[i]; }
         texels = texels + im.width * im.height;
         if (bad == HADA_ERR_NONE && processes == 0 && texels > _HADA_SMALL) { bad = _HADA_LATER; }
