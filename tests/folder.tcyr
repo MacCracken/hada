@@ -34,7 +34,7 @@ fn paths() {
     assert(seen("a", "/c//d/./e/", "/c/d/e") == 1 && seen("/a", "../../c", "/c") == 1, "from the root");
     assert(seen("a", "..", ".") == 1 && seen("/", ".", "/") == 1 && seen("a/", ".", "a") == 1, "nothing but a folder");
     assert(seen("a", "b/../..", ".") == 1 && seen(".", "...", "...") == 1, "there and back");
-    assert(folder_is("a/b/c.toml", "a/b") == 1 && folder_is("c.toml", ".") == 1 && folder_is("/c", "/") == 1,
+    assert(folder_is("a/b/c.cyml", "a/b") == 1 && folder_is("c.cyml", ".") == 1 && folder_is("/c", "/") == 1,
       "its folder");
     test_group("what lies in what");
     assert(_hada_inside("a/b", "a") == 1 && _hada_inside("a", "a") == 1 && _hada_inside("a/b", ".") == 1, "inside");

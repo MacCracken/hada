@@ -177,8 +177,8 @@ for y in range(16):
     above = row
 PY
     printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "normal"' 'from = "height"' 'depth = 1' \
-        'once = true' 'as = "png"' > "$d/deep/hada.toml"
-    "$hada" build "$d/deep/hada.toml" > /dev/null && cmp "$d/hill.png" "$d/deep/made/hill.png" || bad "deep heights by rules"
+        'once = true' 'as = "png"' > "$d/deep/hada.cyml"
+    "$hada" build "$d/deep/hada.cyml" > /dev/null && cmp "$d/hill.png" "$d/deep/made/hill.png" || bad "deep heights by rules"
     # A cut-out of uneven opacity: its average is too even for a cut at 0.8. The rules say the same as the command.
     mkdir -p "$d/leaf/art"
     python3 - "$d/leaf/art/leaf.png" <<'PY'
@@ -191,8 +191,8 @@ PY
     "$hada" convert "$d/leaf/art/leaf.png" "$d/a.ktx2" --kind color > /dev/null || bad "a cut-out"
     "$hada" convert "$d/leaf/art/leaf.png" "$d/c.ktx2" --kind color --cutoff 0.8 > /dev/null || bad "--cutoff"
     ! cmp -s "$d/a.ktx2" "$d/c.ktx2" || bad "--cutoff does nothing"
-    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' 'cutoff = 0.8' > "$d/leaf/hada.toml"
-    "$hada" build "$d/leaf/hada.toml" > /dev/null && cmp "$d/c.ktx2" "$d/leaf/made/leaf.ktx2" || bad "a cutoff by rules"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' 'cutoff = 0.8' > "$d/leaf/hada.cyml"
+    "$hada" build "$d/leaf/hada.cyml" > /dev/null && cmp "$d/c.ktx2" "$d/leaf/made/leaf.ktx2" || bad "a cutoff by rules"
     "$hada" pack "$d/orm.ktx2" --roughness tests/images/ramp.png --metalness 0.5 | grep -q ' BC7, ' || bad "pack"
     "$hada" pack "$d/orm.png" --roughness 1 --occlusion tests/images/ramp.png | grep -q ' PNG, ' || bad "pack to a PNG"
     "$hada" pack "$d/orm.ktx2" --roughness tests/images/ramp.png --occlusion tests/images/plain.jpg > /dev/null 2>&1
@@ -240,7 +240,7 @@ PY
     printf '%s\n' 'from = "art"' 'to = "made/new"' '[[rule]]' 'match = "*"' 'kind = "color"' '[[rule]]' 'match = "*-orm.png"' \
         'kind = "orm"' '[[rule]]' 'match = "*-height.png"' 'kind = "normal"' 'from = "height"' 'depth = 0.1' '[[rule]]' \
         'match = "walls/"' 'size = 8' '[[rule]]' 'match = "B.*"' 'as = "png"' '[[rule]]' 'match = "old/"' 'skip = true' \
-        > "$d/game/hada.toml"
+        > "$d/game/hada.cyml"
     (cd "$d/game" && ../../hada build) > "$d/told" || { cat "$d/told"; bad "build"; }
     [ "$(sed 's/, [0-9]* bytes//' "$d/told" | tr '\n' '|')" = "made/new/B.png: 16 x 16, PNG|made/new/walls/a-height.ktx2: \
 8 x 4, 4 levels, BC5|made/new/walls/a-orm.ktx2: 8 x 4, 4 levels, BC7|3 files made|" ] || { cat "$d/told"; bad "what build says"; }
@@ -254,7 +254,7 @@ PY
     echo x >> "$d/game/made/new/B.png"
     mv "$d/game/art/walls/a-orm.png" "$d/orm.png"
     head -c 60 tests/images/ramp.png > "$d/game/art/cut \"off\".png"
-    "$hada" build "$d/game/hada.toml" --json > "$d/told"
+    "$hada" build "$d/game/hada.cyml" --json > "$d/told"
     [ $? -eq 1 ] || bad "build --json with an image that fails"
     python3 - "$d/told" <<'PY' || { cat "$d/told"; bad "the report as JSON"; }
 import json, sys
@@ -267,23 +267,23 @@ assert f['cut "off".ktx2']["state"] == "failed" and "damaged" in f['cut "off".kt
 assert f["a-orm.ktx2"]["state"] == "left_over" and "image" not in f["a-orm.ktx2"], f
 PY
     rm "$d/game/art/cut \"off\".png"
-    "$hada" build "$d/game/hada.toml" --prune | tail -1 | grep -qx "0 files made, 2 unchanged, 1 removed" || bad "--prune"
+    "$hada" build "$d/game/hada.cyml" --prune | tail -1 | grep -qx "0 files made, 2 unchanged, 1 removed" || bad "--prune"
     [ ! -e "$d/game/made/new/walls/a-orm.ktx2" ] || bad "--prune leaves the file"
     mv "$d/orm.png" "$d/game/art/walls/a-orm.png"
-    "$hada" build "$d/game/hada.toml" --again | tail -1 | grep -qx "3 files made" || bad "--again"
+    "$hada" build "$d/game/hada.cyml" --again | tail -1 | grep -qx "3 files made" || bad "--again"
     cmp "$d/linux.state" "$d/game/made/new/hada.state" || bad "the same files with another state"
-    (cd "$d/game" && ../../hada build hada.toml --effort draft --jobs 2) | grep -q 'a-orm.ktx2: 8 x 4, 4 levels, BC1, ' || bad "a draft"
-    sed 's/kind = "orm"/kind = "omr"/' "$d/game/hada.toml" > "$d/game/wrong.toml"
-    "$hada" build "$d/game/wrong.toml" 2>&1 | grep -q 'game/wrong.toml: rule 2: kind: it has to be "color", ' || bad "a slip in the rules"
-    "$hada" build "$d/game/wrong.toml" --json | python3 -c 'import json, sys
+    (cd "$d/game" && ../../hada build --effort draft --jobs 2) | grep -q 'a-orm.ktx2: 8 x 4, 4 levels, BC1, ' || bad "a draft"
+    sed 's/kind = "orm"/kind = "omr"/' "$d/game/hada.cyml" > "$d/game/wrong.cyml"
+    "$hada" build "$d/game/wrong.cyml" 2>&1 | grep -q 'game/wrong.cyml: rule 2: kind: it has to be "color", ' || bad "a slip in the rules"
+    "$hada" build "$d/game/wrong.cyml" --json | python3 -c 'import json, sys
 e = json.load(sys.stdin)["error"]
 assert e["rule"] == 2 and e["at"] == "kind" and "\"color\"" in e["text"], e' || bad "a slip in the rules, as JSON"
-    sed 's/kind = "color"/size = 16/; s/made/none/' "$d/game/hada.toml" > "$d/game/wrong.toml"
-    "$hada" build "$d/game/wrong.toml" > /dev/null 2> "$d/told"
+    sed 's/kind = "color"/size = 16/; s/made/none/' "$d/game/hada.cyml" > "$d/game/wrong.cyml"
+    "$hada" build "$d/game/wrong.cyml" > /dev/null 2> "$d/told"
     [ $? -eq 1 ] && [ ! -e "$d/game/none" ] && grep -q '^hada: .*game/art/B.JPG: no rule says what kind' "$d/told" \
         || { cat "$d/told"; bad "an image without a kind"; }
     cp tests/images/huge.png "$d/game/art/"
-    "$hada" build "$d/game/hada.toml" 2>&1 | tail -1 | grep -qx "2 files made, 1 unchanged, 1 failed" || bad "one image that fails among others"
+    "$hada" build "$d/game/hada.cyml" 2>&1 | tail -1 | grep -qx "2 files made, 1 unchanged, 1 failed" || bad "one image that fails among others"
     # Texels as a source file: a program that includes them finds the very texels of the image, and an atlas its places.
     "$hada" convert tests/images/ramp.png "$d/ramp-1.cyr" --kind color | grep -q "ramp-1.cyr: 16 x 8, Cyrius, " || bad "a source file"
     "$hada" convert tests/images/ramp.png "$d/bytes.cyr" --kind mask > /dev/null || bad "a source file of bytes"
@@ -349,17 +349,17 @@ t = json.load(open(sys.argv[1]))
 assert (t["width"], t["height"]) == (64, 32) and [p["name"] for p in t["places"]] == ["i1", "i2", "i3", "r"], t
 assert t["places"][3]["width"] == 16 and t["places"][3]["height"] == 8 and all(p["x"] % 2 == 0 for p in t["places"]), t
 PY
-    printf '%s\n' '[[atlas]]' 'file = "sheets/icons"' 'match = "icons/"' 'kind = "color"' 'gap = 2' >> "$d/game/hada.toml"
+    printf '%s\n' '[[atlas]]' 'file = "sheets/icons"' 'match = "icons/"' 'kind = "color"' 'gap = 2' >> "$d/game/hada.cyml"
     rm "$d/game/art/huge.png"
-    "$hada" build "$d/game/hada.toml" | tail -1 | grep -qx "1 file made, 3 unchanged" || bad "an atlas by rules"
+    "$hada" build "$d/game/hada.cyml" | tail -1 | grep -qx "1 file made, 3 unchanged" || bad "an atlas by rules"
     sed 's#"name":"icons/#"name":"#' "$d/game/made/new/sheets/icons.json" | cmp - "$d/icons.json" || bad "another table by rules"
     cmp "$d/icons.ktx2" "$d/game/made/new/sheets/icons.ktx2" || bad "another atlas by rules"
-    "$hada" build "$d/game/hada.toml" --json | python3 -c 'import json, sys
+    "$hada" build "$d/game/hada.cyml" --json | python3 -c 'import json, sys
 r = json.load(sys.stdin)
 assert r["unchanged"] == 4 and r["files"][0]["table"].endswith("icons.json") and len(r["files"][0]["images"]) == 4, r' \
         || bad "an atlas in the report"
     cp tests/images/huge.png "$d/game/art/icons/"
-    "$hada" build "$d/game/hada.toml" 2>&1 | grep -q "art/icons/huge.png: the image is larger" || bad "the image at fault in an atlas"
+    "$hada" build "$d/game/hada.cyml" 2>&1 | grep -q "art/icons/huge.png: the image is larger" || bad "the image at fault in an atlas"
     rm "$d/game/art/icons/huge.png"
     # Packs by rules: the same file as from the command, and one that lacks an image is told by that image.
     mkdir -p "$d/packs/art/walls"
@@ -367,7 +367,7 @@ assert r["unchanged"] == 4 and r["files"][0]["table"].endswith("icons.json") and
     cp tests/images/ramp.bmp "$d/packs/art/walls/steel-metal.bmp"
     cp tests/images/ramp.png "$d/packs/art/stone-rough.png"
     printf '%s\n' 'from = "art"' 'to = "made"' '[[pack]]' 'file = "*-orm"' 'roughness = "*-rough.png"' 'metalness = "*-metal.bmp"' \
-        '[[pack]]' 'file = "*-orm"' 'roughness = "*-rough.png"' 'occlusion = 0.5' > "$d/packs/hada.toml"
+        '[[pack]]' 'file = "*-orm"' 'roughness = "*-rough.png"' 'occlusion = 0.5' > "$d/packs/hada.cyml"
     (cd "$d/packs" && ../../hada build) > "$d/told" || { cat "$d/told"; bad "build with packs"; }
     [ "$(sed 's/, [0-9]* bytes//' "$d/told" | tr '\n' '|')" = "made/walls/steel-orm.ktx2: 16 x 8, 5 levels, BC7|made/stone-orm.ktx2: \
 16 x 8, 5 levels, BC7|2 files made|" ] || { cat "$d/told"; bad "what build says of packs"; }
@@ -376,15 +376,15 @@ assert r["unchanged"] == 4 and r["files"][0]["table"].endswith("icons.json") and
     cmp "$d/steel.ktx2" "$d/packs/made/walls/steel-orm.ktx2" && cmp "$d/stone.ktx2" "$d/packs/made/stone-orm.ktx2" \
         || bad "build and pack make different files"
     rm "$d/packs/art/walls/steel-rough.png"
-    "$hada" build "$d/packs/hada.toml" 2>&1 | grep -q "art/walls/steel-rough.png: a pack needs this image" || bad "an image that a pack lacks"
-    "$hada" build "$d/packs/hada.toml" --json | python3 -c 'import json, sys
+    "$hada" build "$d/packs/hada.cyml" 2>&1 | grep -q "art/walls/steel-rough.png: a pack needs this image" || bad "an image that a pack lacks"
+    "$hada" build "$d/packs/hada.cyml" --json | python3 -c 'import json, sys
 r = json.load(sys.stdin)
 f = r["files"][0]
 assert r["failed"] == 1 and len(f["images"]) == 2 and f["at"] == f["images"][0] and "table" not in f, r' || bad "a pack in the report"
     cp tests/images/ramp.png "$d/packs/art/walls/steel-rough.png"
     for i in "atlas" "atlas a.ktx2" "atlas a.ktx2 b.png" "atlas a.jpg b.png --kind color" "atlas a.ktx2 b.png --kind color --gap 3" \
         "atlas a.ktx2 b.png --kind color --gap x" "atlas a.ktx2 b.png --kind color --format bc5" "atlas --kind color a.ktx2" \
-        "build a.toml b.toml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
+        "build a.cyml b.cyml" "build rules.txt" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
@@ -397,25 +397,25 @@ assert r["failed"] == 1 and len(f["images"]) == 2 and f["at"] == f["images"][0] 
     cp tests/images/two.gif "$d/look/art/b.gif"
     cp tests/images/huge.png "$d/look/art/c.png"
     printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*.gif"' 'kind = "color"' '[[rule]]' 'match = "*-height.png"' \
-        'kind = "normal"' 'from = "height"' 'repeats = true' > "$d/look/hada.toml"
-    (cd "$d/look" && ../../hada check hada.toml) > "$d/told"
+        'kind = "normal"' 'from = "height"' 'repeats = true' > "$d/look/hada.cyml"
+    (cd "$d/look" && ../../hada check hada.cyml) > "$d/told"
     [ $? -eq 1 ] && [ "$(cut -d: -f1,2 "$d/told" | tr '\n' '|')" = "art/a-height.png: opacity|art/a-height.png: colored|\
 art/a-height.png: seam-sides|art/b.gif: odd-sides|art/c.png: rules|art/c.png: unreadable|3 images, 6 problems|" ] || { cat "$d/told"; bad "what check says by rules"; }
     [ ! -e "$d/look/made" ] || bad "check makes a file"
-    sed 's/art/fine/; s/\*.gif/*/; s/-height.png/.png/' "$d/look/hada.toml" > "$d/look/fine.toml"
+    sed 's/art/fine/; s/\*.gif/*/; s/-height.png/.png/' "$d/look/hada.cyml" > "$d/look/fine.cyml"
     mkdir -p "$d/look/fine"
     cp tests/images/plain.jpg "$d/look/fine/"
-    "$hada" check "$d/look/fine.toml" > "$d/told" || { cat "$d/told"; bad "check, by rules without a problem"; }
+    "$hada" check "$d/look/fine.cyml" > "$d/told" || { cat "$d/told"; bad "check, by rules without a problem"; }
     [ "$(cat "$d/told")" = "1 image, 0 problems" ] || { cat "$d/told"; bad "what check says of it"; }
     rm "$d/packs/art/walls/steel-rough.png"
-    "$hada" check "$d/packs/hada.toml" > "$d/told"
+    "$hada" check "$d/packs/hada.cyml" > "$d/told"
     [ $? -eq 1 ] && grep -q "steel-rough.png: rules: a pack needs this image" "$d/told" && [ "$(tail -1 "$d/told")" = "2 images, 4 problems" ] \
         || { cat "$d/told"; bad "check, of a pack that lacks an image"; }
     cp tests/images/ramp.png "$d/packs/art/walls/steel-rough.png"
-    echo 'form = "art"' > "$d/look/wrong.toml"
-    "$hada" check "$d/look/wrong.toml" 2> "$d/told"
-    [ $? -eq 1 ] && grep -q "look/wrong.toml: form: there is no such key" "$d/told" || { cat "$d/told"; bad "check, by wrong rules"; }
-    for i in "check a.toml --kind color" "check --repeats a.toml" "check" "check --kind color" "check a.png --kind" "check a.png --kind wood" "check a.png --jobs 2"; do
+    echo 'form = "art"' > "$d/look/wrong.cyml"
+    "$hada" check "$d/look/wrong.cyml" 2> "$d/told"
+    [ $? -eq 1 ] && grep -q "look/wrong.cyml: form: there is no such key" "$d/told" || { cat "$d/told"; bad "check, by wrong rules"; }
+    for i in "check a.cyml --kind color" "check --repeats a.cyml" "check" "check --kind color" "check a.png --kind" "check a.png --kind wood" "check a.png --jobs 2"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
@@ -467,7 +467,7 @@ art/a-height.png: seam-sides|art/b.gif: odd-sides|art/c.png: rules|art/c.png: un
     cp "$OUT/oak" "$d/all/bin/oak"
     printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' '[[pack]]' 'file = "*-orm"' \
         'roughness = "*-rough.png"' 'metalness = 1' '[[texture]]' 'file = "wood/board"' 'program = "bin/oak"' \
-        'set = { size = 64, rings = 4 }' > "$d/all/hada.toml"
+        'set = { size = 64, rings = 4 }' > "$d/all/hada.cyml"
     (cd "$d/all" && ../../hada build) > "$d/told" 2>&1
     [ $? -eq 1 ] && [ ! -e "$d/all/made" ] && [ "$(cat "$d/told")" = "hada: bin/oak: the rules want to start this program: \
 --programs allows it" ] || { cat "$d/told"; bad "a program that nobody has allowed"; }
@@ -478,35 +478,35 @@ made/wood/board-orm.ktx2: 64 x 64, 7 levels, BC7|5 files made|" ] || { cat "$d/t
     "$OUT/oak" build "$d/four" --set size=64 --set rings=4 > /dev/null
     for i in color normal orm; do cmp "$d/four/oak-$i.ktx2" "$d/all/made/wood/board-$i.ktx2" || bad "build has another oak"; done
     [ "$(find "$d/all/made" | wc -l)" -eq 8 ] || { find "$d/all/made"; bad "a program leaves something behind"; }
-    "$hada" build "$d/all/hada.toml" --programs | grep -qx "0 files made, 5 unchanged" || bad "an oak without a change"
-    sed -i 's/rings = 4/rings = 5/' "$d/all/hada.toml"
-    "$hada" build "$d/all/hada.toml" --programs > "$d/told"
+    "$hada" build "$d/all/hada.cyml" --programs | grep -qx "0 files made, 5 unchanged" || bad "an oak without a change"
+    sed -i 's/rings = 4/rings = 5/' "$d/all/hada.cyml"
+    "$hada" build "$d/all/hada.cyml" --programs > "$d/told"
     [ "$(tail -1 "$d/told")" = "3 files made, 2 unchanged" ] && [ "$(grep -c wood/board- "$d/told")" -eq 3 ] \
         || { cat "$d/told"; bad "another number of rings"; }
     echo >> "$d/all/bin/oak"
-    "$hada" build "$d/all/hada.toml" --programs | tail -1 | grep -qx "3 files made, 2 unchanged" || bad "another program"
-    sed -i 's/rings = 5/rings = 900/' "$d/all/hada.toml"
-    "$hada" build "$d/all/hada.toml" --programs > "$d/told" 2>&1
+    "$hada" build "$d/all/hada.cyml" --programs | tail -1 | grep -qx "3 files made, 2 unchanged" || bad "another program"
+    sed -i 's/rings = 5/rings = 900/' "$d/all/hada.cyml"
+    "$hada" build "$d/all/hada.cyml" --programs > "$d/told" 2>&1
     [ $? -eq 1 ] && grep -q "bin/oak: the program can't be started, or it failed" "$d/told" \
         && grep -q "^    oak: rings=900: the value lies outside" "$d/told" && [ "$(tail -1 "$d/told")" = "0 files made, 2 unchanged, 3 failed" ] \
         || { cat "$d/told"; bad "a program that fails"; }
-    "$hada" build "$d/all/hada.toml" --programs --json | python3 -c 'import json, sys
+    "$hada" build "$d/all/hada.cyml" --programs --json | python3 -c 'import json, sys
 r = json.load(sys.stdin)
 f = r["files"][2]
 assert r["failed"] == 3 and f["program"].endswith("bin/oak") and f["said"].startswith("oak: rings=900") and "image" not in f, r' \
         || bad "a program in the report"
-    "$hada" check "$d/all/hada.toml" | tail -1 | grep -q "^2 images, " || bad "check, of rules with a program"
+    "$hada" check "$d/all/hada.cyml" | tail -1 | grep -q "^2 images, " || bad "check, of rules with a program"
     # One that would leave a trace, whatever it is started with.
     printf '#!/bin/sh\ntouch "%s"\n' "$PWD/$d/trace" > "$d/all/bin/oak"
-    for i in "build $d/all/hada.toml" "build $d/all/hada.toml --again --prune --json" "check $d/all/hada.toml"; do
+    for i in "build $d/all/hada.cyml" "build $d/all/hada.cyml --again --prune --json" "check $d/all/hada.cyml"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ ! -e "$d/trace" ] || bad "a program was started without being allowed: $i"
     done
-    "$hada" build "$d/all/hada.toml" --programs > /dev/null 2>&1
+    "$hada" build "$d/all/hada.cyml" --programs > /dev/null 2>&1
     [ $? -eq 1 ] && [ -e "$d/trace" ] || bad "...or not started when it was"
     rm "$d/all/bin/oak"
-    "$hada" build "$d/all/hada.toml" --programs 2>&1 | grep -q "bin/oak: the file can't be read" || bad "a program that isn't there"
+    "$hada" build "$d/all/hada.cyml" --programs 2>&1 | grep -q "bin/oak: the file can't be read" || bad "a program that isn't there"
     echo "one build makes images, packs and the oak, starts no program unasked, and another oak changes only the oak"
     # A build from another program, as the guide shows it.
     python3 - docs/guides/a-whole-folder.md "$OUT/other.cyr" <<'PY' || bad "the build in the guide"
@@ -518,7 +518,7 @@ PY
     mkdir -p "$d/other/art"
     cp tests/images/ramp.png "$d/other/art/a.png"
     cp tests/images/make.py "$d/other/art/b.png"
-    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/other/hada.toml"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/other/hada.cyml"
     (cd "$d/other" && ../../other) > "$d/told"
     [ $? -eq 1 ] && [ "$(grep -v ' of ' "$d/told" | tr '\n' '|')" = "made/a.ktx2 was made|art/b.png: this is not a PNG, JPEG, BMP or \
 GIF, or a sort that is not supported|" ] || { cat "$d/told"; bad "the guide's build"; }
@@ -600,10 +600,10 @@ CYR
     cmp "$d/icons.ktx2" "$d/game/made/new/sheets/icons.ktx2" || bad "an atlas has other bytes on Windows"
     cp "$d/game/made/new/hada.state" "$d/windows.state"
     (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 4 unchanged" || bad "what Windows made is made again"
-    "$hada" build "$d/game/hada.toml" --again > /dev/null
+    "$hada" build "$d/game/hada.cyml" --again > /dev/null
     cmp "$d/windows.state" "$d/game/made/new/hada.state" || bad "the state is another one on Windows"
     cyrius build --win examples/oak.cyr "$d/all/bin/oak.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building oak.exe"; }
-    sed -i 's/rings = 900/rings = 4/' "$d/all/hada.toml"
+    sed -i 's/rings = 900/rings = 4/' "$d/all/hada.cyml"
     # Windows looks for bin/oak.exe beside hada.exe first. There lies another program, which must not be the one.
     mkdir -p "$OUT/bin"
     cp "$hada.exe" "$OUT/bin/oak.exe"
@@ -617,10 +617,10 @@ CYR
     mkdir -p "$d/out/game/art" "$d/out/game/made"
     cp tests/images/ramp.png "$d/out/game/art/a.png"
     echo precious > "$d/out/mine.txt"
-    printf '%s\n' 'from = "art"' 'to = "made"' '[[atlas]]' "file = '..\\..\\outside'" 'match = "*"' 'kind = "color"' > "$d/out/game/hada.toml"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[atlas]]' "file = '..\\..\\outside'" 'match = "*"' 'kind = "color"' > "$d/out/game/hada.cyml"
     (cd "$d/out/game" && wine ../../../hada.exe build 2>&1) | grep -q "atlas 1: file: it has to be a name that stays" \
         || bad "a name that leads out of the folder on Windows"
-    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/out/game/hada.toml"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/out/game/hada.cyml"
     i=$(sha256sum < "$d/out/mine.txt" | cut -c1-64)
     printf 'hada.state 1\n%s %s ..\\..\\mine.txt\n' "$i" "$i" > "$d/out/game/made/hada.state"
     (cd "$d/out/game" && wine ../../../hada.exe build --prune) > /dev/null 2>&1

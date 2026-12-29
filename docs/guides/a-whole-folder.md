@@ -1,8 +1,8 @@
 # A whole folder
 
-`hada build` makes all textures of a game. A file says how, `hada.toml` unless told otherwise:
+`hada build` makes all textures of a game. A file says how, `hada.cyml` unless told otherwise:
 
-```toml
+```cyml
 from = "textures"          # where the images are, seen from this file
 to = "build/textures"      # where the files go
 
@@ -31,11 +31,27 @@ skip = true
 ```
 
 ```sh
-build/hada build                                  # hada.toml, in this folder
-build/hada build game/hada.toml --effort draft    # another one, and everything as a draft
+build/hada build                                  # hada.cyml, in this folder
+build/hada build game/hada.cyml --effort draft    # another one, and everything as a draft
 ```
 
 `textures/ui/button.png` becomes `build/textures/ui/button.ktx2`.
+
+The name of the file has to end in `.cyml`.
+
+### Notes
+
+Below a line `---` a CYML file has room for notes in Markdown. hada doesn't read them:
+
+```cyml
+[[rule]]
+match = "ui/"
+size = 512
+---
+# Why the interface is small
+
+No button is ever drawn larger than 256 texels.
+```
 
 ## Which images
 
@@ -69,7 +85,7 @@ follow.
 
 ## Many small images in one
 
-```toml
+```cyml
 [[atlas]]
 file = "icons"             # becomes icons.ktx2 and icons.json
 match = "icons/"
@@ -103,7 +119,7 @@ Without rules it goes as well: `hada atlas icons.ktx2 art/icons --kind color`.
 
 Roughness, metalness and occlusion often come as an image each, and the graphics card wants them in one:
 
-```toml
+```cyml
 [[pack]]
 file = "*-orm"             # walls/steel-orm.ktx2
 roughness = "*-rough.png"  # walls/steel-rough.png
@@ -122,7 +138,7 @@ The `*` is what the surface is called. Every surface that has all these images g
 **One that lacks an image is an error**, and the image is named. Otherwise steel without its metalness would turn into something else, and nobody would be told. When
 some surfaces have fewer maps, say so with a second pack: the first one whose images are all there takes the surface.
 
-```toml
+```cyml
 [[pack]]                   # stone and wood: no metal
 file = "*-orm"
 roughness = "*-rough.png"
@@ -143,7 +159,7 @@ An image that a rule skips, or that an atlas has taken, isn't there for a pack.
 
 A texture that is [a program](writing-a-texture.md) is made with all the others:
 
-```toml
+```cyml
 [[texture]]
 file = "wood/oak"          # wood/oak-color.ktx2, wood/oak-normal.ktx2 and wood/oak-orm.ktx2
 program = "build/oak"      # seen from this file
@@ -211,7 +227,7 @@ Every file of rules needs a folder of its own for its files.
 ## What looks wrong
 
 ```sh
-build/hada check hada.toml
+build/hada check hada.cyml
 ```
 
 looks at every image that the rules build, and makes no file. Each is taken for what the rules make of it: heights for heights, although a normal map comes out, and
@@ -224,7 +240,7 @@ art/walls/brick-nrm.png: looks-normal: it looks like a normal map
 
 Where a rule says `repeats = true`, the edges have to meet:
 
-```toml
+```cyml
 [[rule]]
 match = "walls/"
 repeats = true
@@ -262,7 +278,7 @@ fn main(): i64 {
     alloc_init();
     var b: HadaBuild;
     hada_build_init(&b);                             # and then b.effort, b.again, b.prune or b.programs, if you like
-    hada_build_start(&b, "hada.toml");
+    hada_build_start(&b, "hada.cyml");
     while (hada_build_busy(&b) == 1) {               # once for each picture that a window draws
         print_num(b.done);
         print(" of ", 4);

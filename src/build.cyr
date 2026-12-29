@@ -3,7 +3,7 @@
 #
 #     var b: HadaBuild;
 #     hada_build_init(&b);
-#     var bad = hada_build(&b, "hada.toml");
+#     var bad = hada_build(&b, "hada.cyml");
 #     ... b.made, b.same, b.failed ...
 #     hada_build_drop(&b);
 #

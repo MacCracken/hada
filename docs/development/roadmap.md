@@ -14,6 +14,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | **0.3.0** | Everything in one build | M5 | released 2026-12-29 |
 | **0.4.0** | More surfaces | M6 | released 2026-12-29 |
 | **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
+| **0.5.1** | Rules in CYML | | released 2026-12-29 |
 | **0.6.0** | In the engine | M8 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -49,14 +50,14 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 
 ## 0.3.0 — Everything in one build (M5) ✅
 
-*Done when* one `hada.toml` names painted images, maps that are packed, and the oak; one `hada build` makes them all; and another number of rings makes only the
+*Done when* one `hada.cyml` names painted images, maps that are packed, and the oak; one `hada build` makes them all; and another number of rings makes only the
 oak again.
 
 - [x] **5.1 Packed maps by rules** (2026-12-28). `[[pack]]` puts `steel-rough.png` and `steel-metal.png` into one file, for every surface whose images are named like
       that. One that lacks an image is an error.
 - [x] **5.2 Computed textures by rules** (2026-12-28). `[[texture]]` names a program and its parameters, and its maps are made again when either changes. It is started
       only with `--programs`, as a file of rules may come from a stranger ([ADR 0018](../adr/0018-programs-start-only-when-allowed.md)).
-- [x] **5.3 Checks by rules** (2026-12-28). `hada check hada.toml` looks at every image as the kind that its rule gives it, and at the edges of those that are said to repeat.
+- [x] **5.3 Checks by rules** (2026-12-28). `hada check hada.cyml` looks at every image as the kind that its rule gives it, and at the edges of those that are said to repeat.
 - [x] **5.4 Cut-outs keep their size** (2026-12-28). A leaf got thinner with every level. With the opacity from which the game shows it, each level keeps as much of the
       leaf as the first one has ([ADR 0017](../adr/0017-a-cut-out-keeps-its-size.md)).
 - [x] **5.5 Many small images at once** (2026-12-28). More than half of the time for 300 icons was waiting: each file was put safely on the disk before the next one
@@ -96,6 +97,7 @@ window itself is still to show it. Until then a program without a window stands 
 - [x] **6.4 Heights with 16 bits** (2026-12-29), moved here from 0.4.0. A PNG with 16 bits gives them all to its normal map, so gentle slopes have no steps. chitra 1.5.0 keeps
       them (T5).
 - [x] **Release 0.5.0** (2026-12-29)
+- [x] **Release 0.5.1** (2026-12-29): the rules of a folder are a CYML file, `hada.cyml`, and no longer TOML.
 
 Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the
 window does.
@@ -115,12 +117,12 @@ It waits for kiran's port, and for nothing before it but 7.3. When the port is d
 
 ## 0.9.0 — Hardening
 
-- [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.toml`, and of the reports. Whatever is to change changes here, with a guide for projects
+- [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.cyml`, and of the reports. Whatever is to change changes here, with a guide for projects
       from before.
 - [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It
       goes when mabda has an effort for BC7 (T1) and the maintainer has moved the pin.
 - [ ] **9.3 The hardening pass** (P(-1)): what is [worked around](plan.md#worked-around-to-be-repaired-later) is gone or still has its reason; cleanliness, tests, benchmarks before and after, dead code.
-- [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.toml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
+- [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.cyml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
       their own, as images have one.
 - [ ] **9.5 Documents**: every public function, and the guides read against the code.
 - [ ] **Release 0.9.0**, then only repairs
@@ -138,7 +140,7 @@ What is marked with ° holds today and has to stay so.
 - [ ] Benchmarks recorded for every release
 - [ ] Two users: katachi °, and kiran or the frontend
 - [ ] The security audit has no open finding
-- [ ] From here on a call, a key in `hada.toml` or a command doesn't change its meaning without 2.0.0. The bytes of a texture may, as better compressors come, but
+- [ ] From here on a call, a key in `hada.cyml` or a command doesn't change its meaning without 2.0.0. The bytes of a texture may, as better compressors come, but
       never without a line in the CHANGELOG
 
 ## For every release

@@ -4,8 +4,8 @@
 #   hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]
 #   hada atlas OUT IN... --kind K [--gap N] [HOW]
 #   hada check IN... [--kind K] [--repeats]
-#   hada check RULES.toml
-#   hada build [RULES.toml] [--again] [--prune] [--json] [--programs] [--effort draft|normal|best] [--jobs N]
+#   hada check RULES.cyml
+#   hada build [RULES.cyml] [--again] [--prune] [--json] [--programs] [--effort draft|normal|best] [--jobs N]
 #
 #   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
@@ -31,7 +31,7 @@
 # an image that looks like another kind than K, and with --repeats edges that don't meet. With a file of rules it looks
 # at every image that they build, as the kind that they give it, and at the edges of those that they say repeat.
 #
-# build makes all textures of a game, as the rules in a file say, hada.toml unless told otherwise (src/rules.cyr).
+# build makes all textures of a game, as the rules in a file say, hada.cyml unless told otherwise (src/rules.cyr).
 # --effort then holds for all of them, whatever the rules say. A file is left alone when nothing has changed that goes
 # into it; --again makes all of them. --prune takes files away whose images are no more. --json reports as JSON. Rules
 # can name programs that compute textures. They are started only with --programs: whoever wrote the rules can have
@@ -53,8 +53,8 @@ fn usage(): i64 {
     _hada_warn("       hada pack OUT --roughness X [--occlusion X] [--metalness X] [HOW]\n");
     _hada_warn("       hada atlas OUT IN... --kind K [--gap N] [HOW]\n");
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
-    _hada_warn("       hada check RULES.toml\n");
-    _hada_warn("       hada build [RULES.toml] [--again] [--prune] [--json] [--programs]\n");
+    _hada_warn("       hada check RULES.cyml\n");
+    _hada_warn("       hada build [RULES.cyml] [--again] [--prune] [--json] [--programs]\n");
     _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
     _hada_warn("OUT is a .ktx2, .png or .cyr file, X an image or a number from 0 to 1\n");
     _hada_warn("HOW: [--size N], and for .ktx2 [--effort draft|normal|best]\n");
@@ -314,7 +314,7 @@ fn check(): i64 {
         } elif (load8(word) == 45 || load8(word) == 0) { return usage(); }
         else {
             given = given + 1;
-            ruled = ruled + _hada_ends(word, ".toml");
+            ruled = ruled + _hada_ends(word, ".cyml");
         }
     }
     if (given == 0) { return usage(); }
@@ -325,7 +325,7 @@ fn check(): i64 {
         var word = argv(i);
         if (streq(word, "--kind") == 1) { i = i + 1; continue; }
         if (load8(word) == 45) { continue; }
-        if (_hada_ends(word, ".toml") == 1) {
+        if (_hada_ends(word, ".cyml") == 1) {
             var seen: i64[1];
             seen[0] = 0;
             var n = look_by_rules(word, &seen);
@@ -690,10 +690,10 @@ fn build(): i64 {
         elif (streq(word, "--prune") == 1) { b.prune = 1; }
         elif (streq(word, "--json") == 1) { it.json = 1; }
         elif (streq(word, "--programs") == 1) { b.programs = 1; }
-        elif (path == 0 && load8(word) != 45 && load8(word) != 0) { path = word; }
+        elif (path == 0 && load8(word) != 45 && _hada_ends(word, ".cyml") == 1) { path = word; }
         else { return usage(); }
     }
-    if (path == 0) { path = "hada.toml"; }
+    if (path == 0) { path = "hada.cyml"; }
     b.effort = h.effort;
     b.processes = h.jobs;
     b.tell = &tell_one;

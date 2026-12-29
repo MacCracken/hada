@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.5.0**, released on 2026-12-29, as 0.4.0 and 0.3.0 were. 0.1.0 and 0.2.0 are from the day before.
+**0.5.1**, released on 2026-12-29, as 0.5.0, 0.4.0 and 0.3.0 were. 0.1.0 and 0.2.0 are from the day before.
 
 ## Where it stands
 
@@ -26,7 +26,7 @@
 - **M4 is done** with phase 4.4: an image as a source file, for programs that can't load one.
 - **Phase 5.1 is done**: roughness, metalness and occlusion of every surface are packed by rules, and one that lacks an image is an error.
 - **Phase 5.2 is done**: computed textures are made by rules, and their programs started only with `--programs`.
-- **Phase 5.3 is done**: `hada check hada.toml` looks at every image as the kind that its rule gives it.
+- **Phase 5.3 is done**: `hada check hada.cyml` looks at every image as the kind that its rule gives it.
 - **Phase 5.4 is done**: with `cutoff` a leaf keeps its size in every level.
 - **Phase 5.5 is done**: small images are made side by side.
 - **M5 is done** with that: one build makes painted, packed and computed textures.
@@ -38,6 +38,7 @@
 - **7.4 is decided**: what is made in the window is saved as a list of steps, beside the programs ([ADR 0023](../adr/0023-programs-and-lists.md)).
 - **Phase 6.4 is done**: a normal map from a PNG with 16 bits a channel uses them all.
 - **M7 is done**, hada's half of it. That the surface follows on the model is for the frontend to show.
+- **The rules are CYML** since 0.5.1: `hada.cyml`, read with `bayan_cyml_split`. TOML is gone.
 - **Next: 0.6.0, in the engine**, once kiran's port is done. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
 
 ## Toolchain
@@ -46,7 +47,7 @@
 
 ## Tests
 
-- 18 suites with 1203 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- 18 suites with 1214 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
 - the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28. In the meantime threads
   make a texture, as in a window (2026-12-29)

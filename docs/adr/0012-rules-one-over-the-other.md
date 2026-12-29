@@ -10,9 +10,9 @@ are exceptions.
 
 ## Decision
 
-A file in TOML, `hada.toml` unless told otherwise, names the folder of the images, the folder for the files, and a list of rules. A rule says which images it is
-for and what holds for them. **Every rule that matches counts, from the first to the last, and a later one replaces only what it names.** So a general rule comes
-first, and an exception says only what is different.
+A CYML file, `hada.cyml` unless told otherwise, names the folder of the images, the folder for the files, and a list of rules. Up to 0.5.0 it was TOML, by mistake. A rule
+says which images it is for and what holds for them. **Every rule that matches counts, from the first to the last, and a later one replaces only what it names.** So a general
+rule comes first, and an exception says only what is different.
 
 A pattern without `/` looks at the name alone, wherever the image lies. One with `/` looks at the whole path, and one that ends in `/` means a folder and all
 below it.

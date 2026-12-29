@@ -6,7 +6,7 @@
 ## Context
 
 A computed texture is a program ([ADR 0002](0002-computed-textures-are-programs.md)), and one `hada build` is to make everything. So the rules have to name programs. But a
-`hada.toml` may come from a stranger, with a repository or a pack of textures. Until now building such a folder could do no harm: images are read within limits, and files
+`hada.cyml` may come from a stranger, with a repository or a pack of textures. Until now building such a folder could do no harm: images are read within limits, and files
 stay in their folder. A program can do whatever its user can.
 
 ## Decision

@@ -36,7 +36,7 @@ fn rules(text: cstring): i64 {
     var file: HadaBytes;
     file.data = text;
     file.size = strlen(text);
-    return hada_save(&file, own("hada.toml"));
+    return hada_save(&file, own("hada.cyml"));
 }
 
 # Writes an image of w by h texels of noise as art/`name`: too large to be a small one from 65536 texels on.
@@ -82,7 +82,7 @@ fn whole() {
     copy("tests/images/plain.jpg", own("art/b.jpg"));
     copy("tests/images/ramp.png", own("art/c.png"));
     rules(HEAD);
-    var path = own("hada.toml");
+    var path = own("hada.cyml");
     hada_build_init(&b);
     seen.b = &b;
     b.tell = &tell;
@@ -136,8 +136,8 @@ fn not_begun() {
     seen.b = &b;
     b.tell = &tell;
     b.it = &seen;
-    assert(hada_build(&b, own("none.toml")) == HADA_ERR_FILE && b.stage == HADA_BUILD_PLANS, "no rules");
-    var path = own("hada.toml");
+    assert(hada_build(&b, own("none.cyml")) == HADA_ERR_FILE && b.stage == HADA_BUILD_PLANS, "no rules");
+    var path = own("hada.cyml");
     rules(SLIP);
     assert_eq(hada_build(&b, path), HADA_ERR_RULES, "a slip in them");
     var r: *HadaRules = hada_build_rules(&b);
@@ -234,7 +234,7 @@ fn stopped() {
     b.effort = HADA_DRAFT;
     assert(noise("art/x.png", 260, 260) == 0 && noise("art/y.png", 260, 260) == 0, "two large images");
     b.again = 1;
-    var path = own("hada.toml");
+    var path = own("hada.cyml");
     assert_eq(hada_build(&b, path), HADA_ERR_STOPPED, "a build that is stopped after its first job");
     assert(b.stage == HADA_BUILD_MAKES && b.done == 3 && b.count == 5 && b.made == 3, "...ends before the large ones");
     assert(digest("out/x.ktx2") == 0 && digest("out/y.ktx2") == 0, "...of which there are no files");
@@ -254,7 +254,7 @@ fn apart() {
     test_group("in the background");
     var b: HadaBuild;
     hada_build_init(&b);
-    var path = own("hada.toml");
+    var path = own("hada.cyml");
     b.again = 1;
     b.effort = HADA_DRAFT;
     var x = digest("out/x.ktx2");
@@ -309,7 +309,7 @@ fn refused() {
     b.again = 1;
     b.processes = 1;
     b.prune = 1;
-    var path = own("hada.toml");
+    var path = own("hada.cyml");
     hada_build(&b, path);
     b.prune = 0;
     var live = 0;

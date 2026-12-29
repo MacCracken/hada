@@ -302,9 +302,25 @@ fn mistakes(r: *HadaRules) {
     refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\ncutoff = true\n", "cutoff", 1, "from 0 to 1");
     refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nrepeats = true\nonce = false\n", 0, 1,
       "opposites");
-    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "no TOML at all");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "no CYML at all");
     assert_eq(r.line, 4, "...in its fourth line");
-    assert_eq(hada_rules_read(r, "no such file.toml"), HADA_ERR_FILE, "no file");
+    assert(strstr(r.why, "no CYML") >= 0, "...and says so");
+    assert_eq(hada_rules_read(r, "no such file.cyml"), HADA_ERR_FILE, "no file");
+    hada_rules_drop(r);
+
+    test_group("notes below a line ---");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nsize = 64\n---\n# Why\n\n"
+        + "[[rule]]\nkinds = no key, = and no CYML\n[[entries]]\n---\n"), 0, "aren't read");
+    assert(r.count == 1 && hada_rule(r, 0).size == 64, "...and what stands above them is");
+    assert_eq(parse(r, "from = \"in\"\r\nto = \"out\"\r\n[[rule]]\r\nmatch = \"*\"\r\n---\r\n= notes\r\n"), 0,
+      "...nor with the line ends of Windows");
+    assert(r.count == 1 && streq(r.to, "out") == 1, "...which leave the rest as it is");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"a---b\" # ---\n---"), 0, "or without any");
+    assert(streq(hada_rule(r, 0).pattern, "a---b") == 1, "only a line of its own begins them");
+    assert_eq(parse(r, "\n\n# rules\nfrom = \"in\"\n[[rule]\n---\nnotes\n"), HADA_ERR_RULES, "a slip above them");
+    assert_eq(r.line, 5, "...in the fifth line, with the empty ones");
+    refused(r, "---\nfrom = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\n", 0, 0, "where the images are");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[entries]]\nmatch = \"*\"\n---\nnotes\n", "entries", 0, "no such key");
     hada_rules_drop(r);
 
     test_group("atlases");

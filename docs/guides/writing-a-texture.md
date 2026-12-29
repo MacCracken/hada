@@ -126,7 +126,7 @@ Break up what follows an edge with some noise, or it looks drawn: `hada_smooth((
   one function.
 - **Darker is not only less light.** `hada_shade` keeps the hue, and beside warm colors that looks grey. Blend towards a darker, warmer color.
 - **`check` it** after every change to a pattern. It finds a seam in any of the three maps.
-- **Let the build make it.** With a [`[[texture]]`](a-whole-folder.md#computed-textures) in `hada.toml` it is made together with the painted ones, whenever it has
+- **Let the build make it.** With a [`[[texture]]`](a-whole-folder.md#computed-textures) in `hada.cyml` it is made together with the painted ones, whenever it has
   changed.
 - **It can live in another program**, with a slider for each parameter. For that its file needs [three more lines](in-another-program.md), which the examples have.
 - **Look at drafts.** `--png --set size=512` takes a third of a second for the oak. In `.ktx2` a draft is fast for colors, and no faster for the normal map: BC5

@@ -22,7 +22,7 @@ screenshot of a game, normal maps made from them, and computed images:
 `looks-normal` also asks that most directions look up. A clear blue sky has the length of a direction, and is none.
 
 The kind is still named by the user. Without one only sizes and edges are checked. Whether an image has to repeat is said with `--repeats`. Since 0.3.0 the rules can
-say both, for a whole folder: `hada check hada.toml`.
+say both, for a whole folder: `hada check hada.cyml`.
 
 ## Consequences
 

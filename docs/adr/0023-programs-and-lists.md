@@ -29,7 +29,7 @@ This is the decision alone. The file's form, reading it, and writing it out as a
 
 - **Positive** — Taking back is leaving out the last step, and the window needs only one way to do it, for shapes and surfaces.
 - **Positive** — A list from a stranger runs no code. A program does.
-- **Positive** — A list can be compared and reviewed like the rules in `hada.toml`.
+- **Positive** — A list can be compared and reviewed like the rules in `hada.cyml`.
 - **Negative** — There is a file format to keep working. From 1.0.0 on, old lists have to open.
 - **Negative** — A list comes from strangers and is read, so it has to be checked and fuzzed.
 - **Negative** — A list can do less than a program: no loops, and no patterns of its own.
