@@ -16,10 +16,12 @@ fn declare(p: *HadaParams) {
     return 0;
 }
 
-# How long a texel of it takes in ms, 0 for no time at all, how many there were, and how often it was begun.
+# How long a texel of it takes in ms, 0 for no time at all, how many there were, and how often it was begun. As long as
+# `held` is 1 it waits before it reads its parameters. None of what follows depends on how fast the machine is.
 var slow = 0;
 var texels = 0;
 var begun = 0;
+var held = 0;
 
 # What a texel of it needs.
 struct Even { grey; rough: f64; }
@@ -39,7 +41,7 @@ fn texel(t: *HadaTexel, e: *Even) {
 fn build(m: *HadaMaterial, p: *HadaParams) {
     var e: Even;
     atomic_fetch_add(&begun, 1);
-    if (atomic_load(&slow) > 0) { sleep_ms(200); }   # time to change what it is going to read
+    for (var i = 0; i < 60000 && atomic_load(&held) == 1; i = i + 1) { sleep_ms(1); }
     var fault = hada_param_whole(p, "fault");
     e.grey = hada_param_whole(p, "grey");
     e.rough = hada_param(p, "rough");
@@ -257,24 +259,28 @@ fn following() {
     hada_param_set(p, "grey", 1.0);
     assert_eq(hada_texture_busy(&t), 0, "the same value again is no change");
 
-    # Small ones are slow now: the slider moves on before they are there.
-    atomic_store(&slow, 2);
+    # Small ones have to wait now: the slider moves on before they are there.
+    atomic_store(&held, 1);
     var n = atomic_load(&begun);
     hada_param_set(p, "grey", 2.0);
     hada_texture_follow(&t);
     until_more(&begun, n);
     hada_param_set(p, "grey", 3.0);
     assert_eq(hada_texture_follow(&t), 0, "a change while small ones are made");
+    atomic_store(&slow, 2);
+    atomic_store(&held, 0);
     assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF020202) == 1, "...neither changes nor stops them");
     assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF030303) == 1, "...and those of the last value follow");
-    # The large ones have been begun and would take two seconds.
+    # The large ones have been begun, and would take 20 seconds from now on.
+    atomic_store(&slow, 20);
     n = atomic_load(&texels);
     until_more(&texels, n);
     hada_param_set(p, "grey", 4.0);
     assert_eq(hada_texture_follow(&t), 0, "a change while large ones are made");
+    # There may be 64 of small ones already. Later others at full size would count as well.
+    assert(atomic_load(&texels) - n < 512, "...ends them before all of their texels were computed");
     atomic_store(&slow, 0);
-    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF040404) == 1, "...stops them for small ones");
-    assert(atomic_load(&texels) - n < 1024, "...before all of their texels were computed");
+    assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 8, 0xFF040404) == 1, "...for small ones");
     assert(next_news(&t) == 1 && all_are(&t, HADA_COLOR, 32, 0xFF040404) == 1, "and large ones come in the end");
 
     test_group("following, with mistakes");
