@@ -37,11 +37,15 @@ The image is taken to repeat; `--once` says that it doesn't.
 **Several maps in one**: `hada pack` makes an image of kind `orm`. `--roughness`, `--occlusion` and `--metalness` each take an image, whose red channel counts, or
 a number from 0 to 1. Without them nothing is hidden and nothing is metal; roughness has to be given.
 
+**Cut-outs that keep their size**: a leaf or a fence gets thinner in every smaller copy, as thin parts fade below the opacity from which on the game shows them. Say which
+that is, and each copy shows as much as the image does: `--cutoff 0.5`, the same as glTF's `alphaCutoff`.
+
 **What looks wrong**: `hada check`, for images or whole folders. The exit code is 1 when it finds something.
 
 ```sh
 build/hada check bricks.png --kind color --repeats
 build/hada check textures/normals --kind normal
+build/hada check hada.toml                        # every image as the kind that the rules give it
 ```
 
 It names sides that are no multiples of 4, an image that looks like another kind, a normal map whose y points down, and with `--repeats` edges that don't
@@ -50,7 +54,7 @@ meet. Without `--kind` it looks at sizes and edges only.
 **Many small images in one**: `hada atlas icons.ktx2 icons/ --kind color`. Beside it, `icons.json` says where each lies. No texel mixes two of them, at any level.
 
 **A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.toml` say: what kind an image is by its name or folder, how large it may be,
-with how much effort. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
+with how much effort, and which images are packed into one. Computed textures go along with `--programs`. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
 
 | Option, for `.ktx2` | Does |
 |---|---|

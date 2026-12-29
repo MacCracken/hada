@@ -105,7 +105,7 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M2 Kinds** ✅ | color, normal, packed roughness and metalness, height; normal maps from heights; BC4 and BC5; `check` | each kind has an image that is treated wrongly without its kind, and right with it |
 | **M3 Computed textures** ✅ | patterns that repeat without a seam, parameters, all maps of a material at once | katachi's stool is made of oak, and `katachi-view` shows it |
 | **M4 A whole folder** ✅ | rules by name or folder, only what has changed, several processes, a report as JSON; atlases; pixels as a Cyrius source file for games without a loader | a game builds its textures with one command |
-| **M5 Everything in one build** | packed maps, computed textures and checks by the same rules; cut-outs that keep their size | one build makes painted, packed and computed textures, and only what has changed |
+| **M5 Everything in one build** ✅ | packed maps, computed textures and checks by the same rules; cut-outs that keep their size | one build makes painted, packed and computed textures, and only what has changed |
 | **M6 More surfaces** | more patterns; what a texel can't know alone; heights with 16 bits | stone, steel and cloth beside the oak, and a model of katachi wears one |
 | **M7 Ready for the frontend**, hada's half | a texture in memory, small previews, the build as one call | a slider changes the oak on the model while it is moved |
 | **M8 In the engine** | kiran's `PreprocessPipeline` calls it, soorat draws it; after kiran's port | a scene in kiran shows a KTX2 file made here with its bumps |

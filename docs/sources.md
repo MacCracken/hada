@@ -9,6 +9,7 @@ The methods that hada's code will follow. A function names its source in its com
 | File format | Khronos Group, *KTX File Format Specification*, version 2.0 | 1.2 |
 | What a texel's bytes mean | Khronos Group, *Khronos Data Format Specification*, version 1.3 | 1.2 |
 | BC1 to BC7 | mabda's own sources; Microsoft, *Direct3D 11 Functional Specification*, chapter 19 | 1.2 |
+| Cut-outs that keep their size | Castaño (2010), *Computing Alpha Mipmaps*, The Witness (development blog) | 5.4 |
 | Slopes from heights | Scharr (2000), *Optimale Operatoren in der Digitalen Bildverarbeitung*, dissertation, Heidelberg | 2.2 |
 | Soft noise | Perlin (2002), *Improving Noise*, SIGGRAPH 02 | 3.1 |
 | Chance that repeats | Steele, Lea, Flood (2014), *Fast Splittable Pseudorandom Number Generators*, OOPSLA 14 | 3.1 |

@@ -130,6 +130,197 @@ fn plans(p: *HadaPlan, r: *HadaRules) {
     return 0;
 }
 
+# Tries the rules `a`, `b` and `c` together for the images in own("maps"): what is wrong with the job for the file
+# `file`, or -1 when there is none. `count` gets how many jobs there are.
+fn packed(p: *HadaPlan, r: *HadaRules, a: cstring, b: cstring, c: cstring, file: cstring, count: *i64): i64 {
+    var all: u8[1024];
+    var parts: i64[4];
+    parts[0] = "from = \"maps\"\nto = \"out\"\n";
+    parts[1] = a;
+    parts[2] = b;
+    parts[3] = c;
+    var n = 0;
+    for (var i = 0; i < 4; i = i + 1) {
+        memcpy(&all + n, parts[i], strlen(parts[i]) + 1);
+        n = n + strlen(parts[i]);
+    }
+    var bad = plan(p, r, &all);
+    count[0] = p.count;
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        if (streq(j.file, file) == 1) { return j.error; }
+    }
+    return -1;
+}
+
+const ALL = "[[pack]]\nfile = \"*-orm\"\nocclusion = \"*-o.png\"\nroughness = \"*-r.png\"\nmetalness = \"*-m.png\"\n";
+const ROUGH = "[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\n";
+const COLOR = "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+
+# Which images are packed together.
+fn packs(p: *HadaPlan, r: *HadaRules) {
+    test_group("packs");
+    base = own(".");
+    xmkdir_p(own("maps/walls"), 493);
+    copy("tests/images/ramp.png", own("maps/walls/steel-o.png"));
+    copy("tests/images/ramp.png", own("maps/walls/steel-r.png"));
+    copy("tests/images/ramp.png", own("maps/walls/steel-m.png"));
+    copy("tests/images/ramp.png", own("maps/walls/steel.png"));
+    copy("tests/images/ramp.png", own("maps/walls-r.png"));
+    var n: i64[1];
+    assert_eq(packed(p, r, ALL, ROUGH, COLOR, "walls/steel-orm.ktx2", &n), 0, "three images of a surface are one job");
+    var j: *HadaJob = job(p, "walls/steel-orm");
+    var paths: *i64 = _hada_words(j.paths);
+    assert(j.count == 3 && j.kind == HADA_ORM && j.maps[0] == 1 && j.maps[1] == 2 && j.maps[2] == 3, "each its map");
+    assert(_hada_ends(paths[0], "maps/walls/steel-o.png") == 1 && _hada_ends(paths[2], "maps/walls/steel-m.png") == 1,
+      "in the order of the channels");
+    j = job(p, "walls-orm");
+    assert(n[0] == 3 && j.count == 1 && j.maps[1] == 1 && j.values[0] == 255, "the second pack has what is left");
+    j = job(p, "walls/steel.png");
+    assert(j.count == 0 && j.kind == HADA_COLOR && p.wrong == 0, "...and the rules the rest");
+    assert_eq(packed(p, r, ROUGH, ALL, COLOR, "walls-orm.ktx2", &n), 0, "the other way round");
+    j = job(p, "walls/steel-orm");
+    assert(j.count == 1 && p.wrong == 1, "...the first takes the roughness, and the others are lost: an error");
+
+    test_group("an image that is missing");
+    assert_eq(packed(p, r, ALL, COLOR, "", "walls-orm.ktx2", &n), HADA_ERR_NO_MAP, "is no color without a word");
+    j = job(p, "walls-orm");
+    assert(_hada_ends(j.from, "maps/walls-o.png") == 1 && j.count == 3 && p.wrong == 1, "...but named");
+    packed(p, r, ALL, ROUGH, "[[rule]]\nmatch = \"*\"\nkind = \"color\"\n[[rule]]\nmatch = \"*-m.png\"\n"
+      + "skip = true\n", "", &n);
+    assert(p.wrong == 1 && n[0] == 4, "one that a rule skips is missing as well");
+    j = hada_job(p, 2);
+    assert(j.error == HADA_ERR_NO_MAP && _hada_ends(j.from, "walls/steel-m.png") == 1,
+      "...and named, not the roughness that the second pack has taken");
+    packed(p, r, "[[atlas]]\nfile = \"all\"\nmatch = \"*-m.png\"\nkind = \"mask\"\n", ALL, COLOR, "", &n);
+    j = hada_job(p, 1);
+    assert(p.wrong == 2 && j.error == HADA_ERR_NO_MAP, "...and so is one in an atlas");
+
+    test_group("what packs can't do");
+    assert_eq(packed(p, r, "[[pack]]\nfile = \"*\"\nroughness = \"*-x.png\"\n", "", "", "", &n), -HADA_ERR_RULES,
+      "no such name");
+    assert(r.rule == 1 && r.sort == HADA_IS_PACK, "...in the first of them");
+    assert_eq(packed(p, r, ALL, "[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\nformat = \"bc4\"\n", COLOR,
+        "walls-orm.ktx2", &n), HADA_ERR_SUITS,
+      "one channel for three maps");
+    assert_eq(packed(p, r, "[[pack]]\nfile = \"all/orm\"\nroughness = \"walls-r.png\"\n", COLOR, "",
+        "all/orm.ktx2", &n), 0,
+      "without a *: a single one");
+    assert_eq(packed(p, r, "[[pack]]\nfile = \"x/*\"\nroughness = \"*.png\"\n", "", "",
+        "x/walls/steel.ktx2", &n), 0, "every image");
+    assert_eq(n[0], 5, "...into a file of its own");
+    copy("tests/images/ramp.png", own("maps/..-r.png"));
+    assert_eq(packed(p, r, "[[pack]]\nfile = \"*/orm\"\nroughness = \"*-r.png\"\n", COLOR, "", "../orm.ktx2", &n),
+      HADA_ERR_OUTSIDE, "a surface called .. would lead out of the folder");
+    xunlink(own("maps/..-r.png"));
+    copy("tests/images/ramp.png", own("maps/steel-r.png"));
+    assert_eq(packed(p, r, "[[pack]]\nfile = \"orm\"\nroughness = \"walls/steel-r.png\"\n[[pack]]\nfile = \"orm\"\n"
+        + "roughness = \"walls-r.png\"\n", COLOR, "", "orm.ktx2", &n), HADA_ERR_SAME_NAME, "two of one name");
+    xunlink(own("maps/steel-r.png"));
+    packed(p, r, ALL, ROUGH, COLOR, "", &n);
+    var steps = 0;
+    var clean = 1;
+    while (steps < 200) {
+        hada_plan_drop(p);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_plan(p, r, base);
+        fl_fail_after(-1);
+        hada_plan_drop(p);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code != HADA_ERR_MEMORY) { break; }
+        steps = steps + 1;
+    }
+    assert(hada_plan(p, r, base) == 0 && steps > 40 && steps < 200, "memory refused at each step, and then it works");
+    assert_eq(clean, 1, "...and nothing is lost");
+    return 0;
+}
+
+# Writes `im` as the PNG file `path` and drops it.
+fn put(im: *HadaImage, path: cstring) {
+    var out: HadaBytes;
+    hada_bytes_init(&out);
+    hada_png(im, &out);
+    assert_eq(hada_save(&out, path), 0, "a test image");
+    hada_bytes_drop(&out);
+    return hada_image_drop(im);
+}
+
+# What looks wrong about image `i` of the job `name` by the rules `text`: a set, or the error below 0.
+fn found(p: *HadaPlan, r: *HadaRules, text: cstring, name: cstring, i): i64 {
+    var all: u8[512];
+    var top = "from = \"look\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+    memcpy(&all, top, strlen(top));
+    memcpy(&all + strlen(top), text, strlen(text) + 1);
+    if (plan(p, r, &all) != HADA_ERR_NONE) { return -100; }
+    var set: i64[1];
+    var bad = hada_check_job(job(p, name), i, &set);
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    return set[0];
+}
+
+# Images looked at as the rules take them.
+fn looks(p: *HadaPlan, r: *HadaRules) {
+    test_group("what looks wrong, by rules");
+    var im: HadaImage;
+    hada_image_init(&im);
+    xmkdir_p(own("look"), 493);
+    surface(&im, 64, 64, HADA_HEIGHT, 0);            # grey, and cut out of noise that is larger
+    for (var i = 0; i < 4096; i = i + 1) {
+        store32(im.pixels + 4 * i, load8(im.pixels + 4 * i) * 0x010101 | 0xFF000000);
+    }
+    put(&im, own("look/h.png"));
+    picture(&im, 66, 64, 0);
+    put(&im, own("look/odd.png"));
+    picture(&im, 36, 64, 0);
+    put(&im, own("look/c.png"));
+    copy("tests/images/make.py", own("look/none.png"));
+    var heights = "[[rule]]\nmatch = \"h.png\"\nkind = \"normal\"\nfrom = \"height\"\n";
+    var seams = (1 << HADA_SEAM_SIDES) | (1 << HADA_SEAM_ENDS);
+    var odd = 1 << HADA_ODD_SIDES;
+    assert_eq(found(p, r, heights, "h.png", 0), 0, "heights for a normal map are heights");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"h.png\"\nkind = \"normal\"\n", "h.png", 0), 1 << HADA_LOOKS_HEIGHT,
+      "...and without that word a mistake");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"c.png\"\nkind = \"mask\"\n", "c.png", 0), 1 << HADA_COLORED,
+      "the kind is the one that the rules give");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"h.*\"\nrepeats = true\n", "h.png", 0), seams,
+      "one that is said to repeat");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"*\"\nrepeats = true\n[[rule]]\nmatch = \"h.*\"\nonce = true\n",
+        "h.png", 0), 0, "...and one that isn't");
+    assert_eq(found(p, r, "", "none.png", 0), -HADA_ERR_FORMAT, "one that is no image");
+    assert_eq(found(p, r, "", "odd.png", 0), odd, "odd sides in a KTX2 file");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"*\"\nas = \"png\"\n", "odd.png", 0), 0, "...but not in a PNG");
+    # 66 by 64 becomes 33 by 32, then 16 by 16; 36 by 64 becomes 18 by 32.
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"*\"\nsize = 40\n", "odd.png", 0), odd, "halved once they are odd still");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"*\"\nsize = 16\n", "odd.png", 0), 0, "...and twice they are not");
+    assert_eq(found(p, r, "[[rule]]\nmatch = \"*\"\nsize = 40\n", "c.png", 0), odd, "others become odd by it");
+    var wrong = 0;
+    for (var size = 4; size < 70; size = size + 1) { # as the build itself says
+        plan(p, r, "from = \"look\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\neffort = \"draft\"\n");
+        for (var k = 0; k < 2; k = k + 1) {
+            var j: *HadaJob = job(p, "c.png");
+            if (k == 1) { j = job(p, "odd.png"); }
+            j.size = size;
+            var set: i64[1];
+            hada_check_job(j, 0, &set);
+            if ((hada_do(j, 0, 1) == HADA_ERR_SIDES) != (set[0] == odd)) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "sides are odd exactly when the build refuses them, for every size");
+    assert_eq(found(p, r, "[[atlas]]\nfile = \"s\"\nmatch = \"o*\"\nkind = \"color\"\n", "s", 0), 0,
+      "any sides in an atlas");
+    assert_eq(found(p, r, "[[atlas]]\nfile = \"s\"\nmatch = \"o*\"\nkind = \"mask\"\n", "s", 0), 1 << HADA_COLORED,
+      "...whose kind counts");
+    var pack = "[[pack]]\nfile = \"p\"\nroughness = \"h.png\"\nmetalness = \"c.png\"\n"
+        + "[[rule]]\nmatch = \"h.*\"\nrepeats = true\n";
+    assert(found(p, r, pack, "p", 0) == seams && found(p, r, pack, "p", 1) == 1 << HADA_COLORED,
+      "what is packed is one number, and repeats by itself");
+    var j: *HadaJob = job(p, "p");
+    assert(hada_job_images(j) == 2 && _hada_ends(hada_job_image(j, 1), "look/c.png") == 1, "each image by its path");
+    return 0;
+}
+
 # What is made.
 fn making(p: *HadaPlan, r: *HadaRules) {
     test_group("made as planned");
@@ -212,6 +403,8 @@ fn main() {
     paths();
     plans(&p, &r);
     own_begin();
+    packs(&p, &r);
+    looks(&p, &r);
     making(&p, &r);
     own_end();
     hada_plan_drop(&p);

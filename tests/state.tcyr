@@ -65,14 +65,6 @@ fn digest(path: cstring): i64 {
     return load64(&sum);
 }
 
-# Copies the file `from` to `to`.
-fn copy(from: cstring, to: cstring) {
-    var bytes: HadaBytes;
-    _hada_load(from, 1048576, &bytes);
-    hada_save(&bytes, to);
-    return hada_bytes_drop(&bytes);
-}
-
 # Another image under the same name.
 fn another_image() {
     test_group("the image itself");
@@ -144,6 +136,160 @@ fn an_atlas() {
     return 0;
 }
 
+# A pack: three images, or numbers in their place.
+fn a_pack() {
+    test_group("a pack");
+    var top = "from = \"maps\"\nto = \"out\"\n[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\n";
+    var rules = "from = \"maps\"\nto = \"out\"\n[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\n"
+        + "metalness = \"*-m.png\"\n";
+    xmkdir_p(own("maps"), 493);
+    xunlink(own("out/hada.state"));
+    copy("tests/images/ramp.png", own("maps/a-r.png"));
+    copy("tests/images/ramp.bmp", own("maps/a-m.png"));
+    assert(builds(rules, 0) == 1 && states[HADA_JOB_SAME] == 0, "two images become one file");
+    assert(builds(rules, 0) == 0 && states[HADA_JOB_SAME] == 1 && left == 0, "...once");
+    var made = digest(own("out/a-orm.ktx2"));
+    copy("tests/images/plain.jpg", own("maps/a-m.png"));
+    assert(builds(rules, 0) == 0 && states[HADA_JOB_FAILED] == 1, "maps of two sizes don't go together");
+    copy("tests/images/plain.jpg", own("maps/a-r.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/a-orm.ktx2")) != made, "both of them have changed");
+    copy("tests/images/ramp.png", own("maps/a-r.png"));
+    copy("tests/images/ramp.bmp", own("maps/a-m.png"));
+    assert(builds(rules, 0) == 1 && digest(own("out/a-orm.ktx2")) == made, "and are as before");
+    xunlink(own("out/a-orm.ktx2"));
+    assert(builds(rules, 0) == 1 && digest(own("out/a-orm.ktx2")) == made, "the file is gone, and made as it was");
+    xunlink(own("maps/a-m.png"));
+    assert_eq(builds(rules, 0), -HADA_ERR_NO_MAP, "one of them is missing");
+    var text: u8[256];
+    var last = made;
+    var more: i64[5];
+    more[0] = "";
+    more[1] = "metalness = 1\n";
+    more[2] = "metalness = 1\nocclusion = 0\n";
+    more[3] = "metalness = 1\nocclusion = 0\nsize = 8\n";
+    more[4] = "metalness = 1\nocclusion = 0\nsize = 8\neffort = \"draft\"\n";
+    var other = 0;
+    var once = 0;
+    for (var i = 0; i < 5; i = i + 1) {
+        memcpy(&text, top, strlen(top));
+        memcpy(&text + strlen(top), more[i], strlen(more[i]) + 1);
+        if (builds(&text, 0) == 1 && digest(own("out/a-orm.ktx2")) != last) { other = other + 1; }
+        last = digest(own("out/a-orm.ktx2"));
+        if (builds(&text, 0) == 0) { once = once + 1; }
+    }
+    assert(other == 5 && once == 5, "every number and every setting makes another file, once");
+    # The same image as roughness or as metalness is another file: which map it is counts.
+    copy("tests/images/ramp.png", own("maps/a-m.png"));
+    var swapped = "from = \"maps\"\nto = \"out\"\n[[pack]]\nfile = \"*-orm\"\nroughness = 0\nmetalness = \"*-m.png\"\n"
+        + "[[rule]]\nmatch = \"*-r.png\"\nskip = true\n";
+    var plain = "from = \"maps\"\nto = \"out\"\n[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\nmetalness = 0\n"
+        + "[[rule]]\nmatch = \"*-m.png\"\nskip = true\n";
+    assert(builds(plain, 0) == 1 && builds(swapped, 0) == 1 && builds(plain, 0) == 1, "which map it is counts");
+    return 0;
+}
+
+# Runs the rules `text` as hada build does, the small ones in `processes`: how many jobs were left for hada_do. What
+# became of each job, its error, the image at fault and its file, goes into `sums` as one number.
+fn crowd(text: cstring, again, processes, sums: *i64): i64 {
+    var r: HadaRules;
+    var p: HadaPlan;
+    var before: HadaState;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    hada_state_init(&before);
+    hada_rules_parse(&r, text, strlen(text));
+    assert_eq(hada_plan(&p, &r, own(".")), HADA_ERR_NONE, "a plan");
+    hada_state_read(&before, p.to);
+    var known: *HadaState = &before;
+    if (again == 1) { known = 0; }
+    hada_left_over(&p, &before);
+    memset(&states, 0, 32);
+    var waited = 0;
+    var ahead = 0;
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(&p, i);
+        if (i == ahead) { ahead = hada_do_small(&p, i, known, processes); }
+        if (j.state == HADA_JOB_WAITS) {
+            waited = waited + 1;
+            hada_do(j, known, processes);
+        }
+        states[j.state] = states[j.state] + 1;
+        var made: *HadaMade = hada_job_made(j);
+        sums[i] = digest(j.to) + 7 * made.width + 11 * made.levels + 13 * made.bytes;
+        sums[i] = sums[i] + 100000 * j.error + strlen(j.from);
+    }
+    assert(ahead == p.count && p.count == 69, "all of them were looked at");
+    hada_state_write(&p, &before);
+    hada_state_drop(&before);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+    return waited;
+}
+
+# Small jobs that several processes do side by side.
+fn side_by_side() {
+    test_group("many small ones at once");
+    var rules = "from = \"crowd\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\neffort = \"draft\"\n"
+        + "[[atlas]]\nfile = \"s/few\"\nmatch = \"few-*\"\nkind = \"color\"\n"
+        + "[[atlas]]\nfile = \"s/large\"\nmatch = \"in-*\"\nkind = \"color\"\n"
+        + "[[pack]]\nfile = \"*-orm\"\nroughness = \"*-r.png\"\nmetalness = \"*-m.png\"\n";
+    xmkdir_p(own("crowd/x/y"), 493);
+    xunlink(own("out/hada.state"));
+    var name: u8[32];
+    for (var i = 0; i < 64; i = i + 1) {
+        memcpy(&name, "crowd/x/y/00.png", 17);       # a folder that no file has made yet
+        store8(&name + 10, 48 + i / 10);
+        store8(&name + 11, 48 + i % 10);
+        var from = "tests/images/plain.jpg";
+        if (i % 3 == 0) { from = "tests/images/ramp.png"; }
+        copy(from, own(&name));
+    }
+    copy("tests/images/make.py", own("crowd/x/y/07.png"));       # no image
+    copy("tests/images/huge.png", own("crowd/huge.png"));        # refused
+    copy("tests/images/ramp.png", own("crowd/a-r.png"));
+    copy("tests/images/ramp.png", own("crowd/a-m.png"));
+    copy("tests/images/ramp.png", own("crowd/few-1.png"));
+    copy("tests/images/plain.jpg", own("crowd/few-2.png"));
+    copy("tests/images/ramp.png", own("crowd/in-1.png"));
+    var im: HadaImage;
+    var out: HadaBytes;
+    hada_image_init(&im);
+    hada_bytes_init(&out);
+    hada_image_new(&im, 300, 220);                   # a little more than is small
+    hada_png(&im, &out);
+    hada_save(&out, own("crowd/in-2.png"));
+    hada_save(&out, own("crowd/large.png"));
+    hada_bytes_drop(&out);
+    hada_image_drop(&im);
+    hada_image_new(&im, 256, 256);                   # just small
+    hada_png(&im, &out);
+    hada_save(&out, own("crowd/x/y/11.png"));
+    hada_bytes_drop(&out);
+    hada_image_drop(&im);
+    var alone: i64[69];
+    var together: i64[69];
+    assert_eq(crowd(rules, 1, 1, &alone), 69, "one process does one after the other");
+    assert(states[HADA_JOB_MADE] == 67 && states[HADA_JOB_FAILED] == 2, "67 files, and two that fail");
+    var state = digest(own("out/hada.state"));
+    var counts: i64[3];
+    counts[0] = 2;
+    counts[1] = 5;
+    counts[2] = 64;
+    for (var k = 0; k < 3; k = k + 1) {
+        own_clear(str_from(own("out")));
+        assert_eq(crowd(rules, 1, counts[k], &together), 3,
+          "several leave a large image, a large atlas and a huge one");
+        assert_eq(memeq(&alone, &together, 8 * 69), 1, "...and make the same of every job");
+        assert_eq(digest(own("out/hada.state")), state, "...with the same state");
+    }
+    assert(crowd(rules, 0, 5, &together) == 1 && states[HADA_JOB_SAME] == 67,
+      "a second time nothing is made, and what is large but the same need not wait");
+    copy("tests/images/ramp.png", own("crowd/x/y/20.png"));
+    assert(crowd(rules, 0, 5, &together) == 1 && states[HADA_JOB_MADE] == 1, "...but what has changed");
+    own_clear(str_from(own("out")));
+    return 0;
+}
+
 # Every sort of change to rules and files.
 fn changes() {
     test_group("only what has changed");
@@ -167,12 +313,21 @@ fn changes() {
         0), 1, "shown once");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nsize = 8\n", 0), 1, "smaller");
     assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nformat = \"bc1\"\n", 0), 1, "another format");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\ncutoff = 0.5\n", 0), 1, "cut at half its opacity");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\ncutoff = 0.25\n", 0), 1, "...and at a quarter");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\ncutoff = 0.25\n", 0), 0, "...once");
     assert_eq(builds(RULES, 0), 1, "and back");
     assert_eq(digest(own("state/plain.ktx2")), made, "...to the very same file");
     assert_eq(builds_with("[[rule]]\nmatch = \"*\"\ndepth = 0.5\nonce = true\n", 0), 0,
       "a depth means nothing to colors");
     assert_eq(builds_with("[[rule]]\nmatch = \"ramp.bmp\"\neffort = \"best\"\nformat = \"bc3\"\n", 0), 0,
       "nor an effort to a PNG");
+    assert_eq(builds_with("[[rule]]\nmatch = \"ramp.bmp\"\ncutoff = 0.5\n", 0), 0,
+      "nor a cutoff, as it is the image itself");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"mask\"\n", 0), 1, "a mask");
+    assert_eq(builds_with("[[rule]]\nmatch = \"plain.jpg\"\nkind = \"mask\"\ncutoff = 0.5\n", 0), 0,
+      "...has no opacity");
+    assert_eq(builds(RULES, 0), 1, "and back again");
 
     test_group("a file that was touched");
     var bytes: HadaBytes;
@@ -228,7 +383,7 @@ fn strange() {
     var text: u8[2048];
     var head = strlen(_HADA_STATE_HEAD);
     var wrong = 0;
-    var names: i64[7];
+    var names: i64[8];
     names[0] = "../a";
     names[1] = "/a";
     names[2] = "a/../../b";
@@ -236,13 +391,15 @@ fn strange() {
     names[4] = "./a";
     names[5] = "..";
     names[6] = "a/";
-    for (var i = 0; i < 7; i = i + 1) {
+    names[7] = ".";
+    for (var i = 0; i < 8; i = i + 1) {
         memcpy(&text, bytes.data, head + 130);
         memcpy(&text + head + 130, names[i], strlen(names[i]));
         store8(&text + head + 130 + strlen(names[i]), 10);
         if (files_in(&text, head + 131 + strlen(names[i])) != -1) { wrong = wrong + 1; }
     }
     assert_eq(wrong, 0, "a path that leads out of the folder makes it none: --prune would follow it");
+    assert(_hada_stays("a/...") == 1 && _hada_stays(".a/..b/c.") == 1, "...while names may have points");
     memcpy(&text, bytes.data, head + 130);
     memcpy(&text + head + 130, "b\n", 2);
     memcpy(&text + head + 132, bytes.data + head, 130);
@@ -313,6 +470,8 @@ fn main() {
     own_begin();
     another_image();
     an_atlas();
+    a_pack();
+    side_by_side();
     changes();
     strange();
     own_end();

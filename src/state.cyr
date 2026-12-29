@@ -89,14 +89,25 @@ fn _hada_hex(p, out): i64 {
     return 0;
 }
 
-# 1 when `file` is a path that stays in the folder it is seen from.
+# 1 when `file` is a path that stays in the folder it is seen from: names with one / between them, and none of them "."
+# or "..".
 fn _hada_stays(file: cstring): i64 {
-    if (load8(file) == 0 || load8(file) == 47) { return 0; }
-    var p = _hada_path(".", file);
-    if (p == 0) { return 0; }
-    var ok = streq(p, file) == 1 && _hada_inside(p, ".") == 1;
-    fl_free(p);
-    return ok;
+    var begin = 0;
+    var i = 0;
+    while (1 == 1) {
+        var c = load8(file + i);
+        if (c == 47 || c == 0) {
+            var n = i - begin;
+            if (n == 0) { return 0; }
+            var dots = 0;
+            while (dots < n && load8(file + begin + dots) == 46) { dots = dots + 1; }
+            if (dots == n && n < 3) { return 0; }
+            if (c == 0) { return 1; }
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
 }
 
 # Takes the `len` bytes at `bytes` as a state into `s`, which holds nothing yet: 1, or 0 when they are none, cut off or

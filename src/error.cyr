@@ -32,6 +32,12 @@ enum HadaErrorCode {
     HADA_ERR_GAP = 25;               # a gap that is no power of two up to 64
     HADA_ERR_ROOM = 26;              # images that don't fit into one atlas
     HADA_ERR_NAMES = 27;             # images of an atlas whose names become one in a source file
+    HADA_ERR_NO_MAP = 28;            # an image that a pack needs and that isn't there
+    HADA_ERR_OUTSIDE = 29;           # a surface whose name leads out of the folder for the files
+    HADA_ERR_CUTOFF = 30;            # an opacity to cut at that is 0 or less, or above 1
+    HADA_ERR_PROGRAM = 31;           # rules that name a program, and nobody has allowed to start it
+    HADA_ERR_RAN = 32;               # a program that can't be started, or that failed
+    HADA_ERR_MAPS = 33;              # a program that didn't make its three files
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -65,5 +71,11 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_GAP) { return "the gap has to be 0, 1, 2, 4, 8, 16, 32 or 64"; }
     if (code == HADA_ERR_ROOM) { return "the images don't fit into an atlas of this size"; }
     if (code == HADA_ERR_NAMES) { return "two images of the atlas would get the same name in the source file"; }
+    if (code == HADA_ERR_NO_MAP) { return "a pack needs this image, and it isn't there or is used already"; }
+    if (code == HADA_ERR_OUTSIDE) { return "its file would lie outside of the folder for the files"; }
+    if (code == HADA_ERR_CUTOFF) { return "the opacity to cut at has to be above 0, and at most 1"; }
+    if (code == HADA_ERR_PROGRAM) { return "the rules want to start this program: --programs allows it"; }
+    if (code == HADA_ERR_RAN) { return "the program can't be started, or it failed"; }
+    if (code == HADA_ERR_MAPS) { return "the program didn't make a color, a normal and an orm file as it should"; }
     return "unknown error";
 }

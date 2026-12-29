@@ -96,6 +96,86 @@ fn patterns() {
     return 0;
 }
 
+# 1 when the image `path` belongs to the surface `want` by `pattern`, or to none when that is 0, and the pattern leads
+# back to it.
+fn surface_is(pattern: cstring, path: cstring, want: cstring): i64 {
+    var got: i64[1];
+    _hada_surface(pattern, path, &got);
+    if (got[0] == 0 || want == 0) {
+        if (got[0] != 0) { fl_free(got[0]); }
+        return got[0] == want;
+    }
+    var back = _hada_surface_path(pattern, got[0]);
+    var ok = streq(got[0], want) == 1 && streq(back, path) == 1;
+    fl_free(back);
+    fl_free(got[0]);
+    return ok;
+}
+
+# What a surface is called, by the names of its images.
+fn surfaces() {
+    test_group("the surface that an image belongs to");
+    assert(surface_is("*-rough.png", "steel-rough.png", "steel") == 1, "what the * stands for");
+    assert(surface_is("*-rough.png", "walls/old/steel-rough.png", "walls/old/steel") == 1, "...and its folder");
+    assert(surface_is("rough-*.png", "walls/rough-steel.png", "walls/steel") == 1, "at the end of the name");
+    assert(surface_is("rough/*.png", "rough/steel.png", "steel") == 1, "a folder for each map");
+    assert(surface_is("rough/*.png", "rough/old/steel.png", 0) == 1, "...and not below it");
+    assert(surface_is("rough/**.png", "rough/old/steel.png", "old/steel") == 1, "...but with **");
+    assert(surface_is("*/rough.png", "steel/rough.png", "steel") == 1, "a folder for each surface");
+    assert(surface_is("rough.png", "walls/steel/rough.png", "walls/steel/") == 1, "...wherever it lies");
+    assert(surface_is("walls/rough.png", "walls/rough.png", "") == 1, "a single one");
+    assert(surface_is("*-rough.png", "-rough.png", 0) == 1, "one without a name is none");
+    assert(surface_is("*-rough.png", "steel-metal.png", 0) == 1 && surface_is("a*a", "a", 0) == 1, "nor is another");
+    var p = _hada_surface_path("orm-*", "walls/steel");
+    var q = _hada_surface_path("packed/*-orm", "walls/steel");
+    var o = _hada_surface_path("orm", "walls/steel/");
+    assert_eq(streq(p, "walls/orm-steel"), 1, "its file, in the same folder");
+    assert_eq(streq(q, "packed/walls/steel-orm"), 1, "...in one for all");
+    assert_eq(streq(o, "walls/steel/orm"), 1, "...or in its own");
+    fl_free(p);
+    fl_free(q);
+    fl_free(o);
+    # A * that stands for nothing is the only difference to hada_matches.
+    var signs: i64[4];
+    signs[0] = "a";
+    signs[1] = "b";
+    signs[2] = "/";
+    signs[3] = "a";
+    var wrong = 0;
+    var fit = 0;
+    for (var i = 0; i < 40000; i = i + 1) {
+        var pattern: u8[32];
+        var bare: u8[32];
+        var path: u8[32];
+        piece(&pattern, &signs, 4, 2);
+        var at = strlen(&pattern);
+        var star = below(3);
+        memcpy(&bare, &pattern, at);
+        memset(&pattern + at, 42, star);
+        piece(&pattern + at + star, &signs, 4, 2);
+        memcpy(&bare + at, &pattern + at + star, strlen(&pattern + at + star) + 1);
+        piece(&path, &signs, 4, 7);
+        var got: i64[1];
+        _hada_surface(&pattern, &path, &got);
+        if (got[0] == 0) {
+            # Not even when the * stands for one character or more.
+            if (hada_matches(&pattern, &path) == 1 && load8(&pattern + strlen(&pattern) - 1) != 47) {
+                if (star == 0 || hada_matches(&bare, &path) == 0) { wrong = wrong + 1; }
+            }
+            continue;
+        }
+        fit = fit + 1;
+        if (hada_matches(&pattern, &path) == 0) { wrong = wrong + 1; }
+        var back = _hada_surface_path(&pattern, got[0]);
+        if (streq(back, &path) == 0) { wrong = wrong + 1; }
+        fl_free(back);
+        fl_free(got[0]);
+    }
+    assert_eq(wrong, 0, "40,000 random ones, against hada_matches and there and back");
+    assert(fit > 1000, "...of which many fit");
+    return 0;
+}
+
 const TOP = "from = \"in\"\nto = \"out\"\n";
 
 # Reads the rules `text`: an error code.
@@ -144,6 +224,24 @@ fn together(r: *HadaRules) {
     assert(a.skip == 1 && a.once == 1 && a.slopes == 1 && a.kind == 0 && a.effort == HADA_NORMAL, "left out");
     hada_rules_for(r, "bc", &a);
     assert(a.skip == 0 && a.once == 0 && a.slopes == 0 && a.depth == 1.0 && a.format == HADA_BC5, "...and taken back");
+    parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"a*\"\nrepeats = true\n[[rule]]\nmatch = \"*b\"\n"
+      + "once = true\n[[rule]]\nmatch = \"*c\"\nrepeats = false\n[[rule]]\nmatch = \"abc\"\nrepeats = true\n");
+    hada_rules_for(r, "x", &a);
+    assert(a.repeats == 0 && a.once == 0, "nothing was said about repeating");
+    hada_rules_for(r, "a", &a);
+    assert(a.repeats == 1 && a.once == 0, "it repeats");
+    hada_rules_for(r, "ab", &a);
+    assert(a.repeats == 0 && a.once == 1, "...but this one is shown once");
+    hada_rules_for(r, "ac", &a);
+    assert(a.repeats == 0 && a.once == 1, "...said the other way");
+    hada_rules_for(r, "abc", &a);
+    assert(a.repeats == 1 && a.once == 0, "...and taken back");
+    parse(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"a*\"\ncutoff = 0.25\n"
+      + "[[rule]]\nmatch = \"*b\"\ncutoff = 0\n");
+    hada_rules_for(r, "a", &a);
+    assert(a.cutoff == 0.25, "a cutoff");
+    hada_rules_for(r, "ab", &a);
+    assert(a.cutoff == 0.0, "...and taken back");
     return 0;
 }
 
@@ -199,6 +297,11 @@ fn mistakes(r: *HadaRules) {
         refused(r, &text, keys[i], 2, "it has to be");
     }
     refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nkinds = \"color\"\n", "kinds", 1, "no such key");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nrepeats = 1\n", "repeats", 1, "true or false");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\ncutoff = 1.5\n", "cutoff", 1, "from 0 to 1");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\ncutoff = true\n", "cutoff", 1, "from 0 to 1");
+    refused(r, "from = \"in\"\nto = \"out\"\n[[rule]]\nmatch = \"*\"\nrepeats = true\nonce = false\n", 0, 1,
+      "opposites");
     assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n\n[[rule]\n"), HADA_ERR_RULES, "no TOML at all");
     assert_eq(r.line, 4, "...in its fourth line");
     assert_eq(hada_rules_read(r, "no such file.toml"), HADA_ERR_FILE, "no file");
@@ -238,7 +341,7 @@ fn mistakes(r: *HadaRules) {
         var top = "from = \"in\"\nto = \"out\"\n[[atlas]]\n";
         memcpy(&text, top, strlen(top));
         memcpy(&text + strlen(top), wrong[i], strlen(wrong[i]) + 1);
-        var ok = parse(r, &text) == HADA_ERR_RULES && r.rule == 1 && r.sheet == 1;
+        var ok = parse(r, &text) == HADA_ERR_RULES && r.rule == 1 && r.sort == HADA_IS_ATLAS;
         if (ok == 1) { ok = strstr(r.why, why[i]) >= 0; }
         assert_eq(ok, 1, why[i]);
     }
@@ -263,14 +366,197 @@ fn mistakes(r: *HadaRules) {
     return 0;
 }
 
+# Packs, and what is wrong with them.
+fn packs(r: *HadaRules) {
+    test_group("packs");
+    assert_eq(parse(r, "from = \"in\"\nto = \"out\"\n[[pack]]\nfile = \"*-orm\"\nroughness = \"*-rough.png\"\n"
+        + "metalness = 0.5\n"
+        + "[[pack]]\nfile = \"o\"\nocclusion = \"a.png\"\nroughness = 1\neffort = \"best\"\nsize = 64\nas = \"png\"\n"),
+      0, "two, and no rule");
+    assert(r.packs == 2 && r.count == 0 && r.atlases == 0, "...are enough");
+    var a: *HadaRule = hada_bundle(r, 0);
+    assert(streq(a.file, "*-orm") == 1 && streq(a.maps[1], "*-rough.png") == 1, "names");
+    assert(a.maps[0] == 0 && a.values[0] == 255 && a.maps[2] == 0 && a.values[2] == 128, "and numbers: 0.5 is 128");
+    assert(a.kind == HADA_ORM && a.effort == HADA_NORMAL && a.as == HADA_AS_KTX2 && a.size == 0, "what it doesn't say");
+    a = hada_bundle(r, 1);
+    assert(a.values[1] == 255 && a.values[2] == 0 && a.effort == HADA_BEST && a.size == 64 && a.as == HADA_AS_PNG,
+      "...and what the other says");
+    var wrong: i64[14];
+    var why: i64[14];
+    wrong[0] = "roughness = \"*.png\"\n";
+    why[0] = "how its files are called";
+    wrong[1] = "file = \"*\"\nmetalness = \"*.png\"\n";
+    why[1] = "where the roughness comes from";
+    wrong[2] = "file = \"*\"\nroughness = 1\n";
+    why[2] = "has to be an image";
+    wrong[3] = "file = \"a\"\nroughness = \"*.png\"\n";
+    why[3] = "needs one *";
+    wrong[4] = "file = \"*\"\nroughness = \"a.png\"\n";
+    why[4] = "needs one *";
+    wrong[5] = "file = \"*\"\nroughness = \"*.png\"\nmetalness = \"m.png\"\n";
+    why[5] = "needs one *";
+    wrong[6] = "file = \"*\"\nroughness = \"*-*.png\"\n";
+    why[6] = "needs one *";
+    wrong[7] = "file = \"?\"\nroughness = \"?.png\"\n";
+    why[7] = "needs one *";
+    wrong[8] = "roughness = 1.5\n";
+    why[8] = "from 0 to 1";
+    wrong[9] = "metalness = -1\n";
+    why[9] = "from 0 to 1";
+    wrong[10] = "occlusion = true\n";
+    why[10] = "from 0 to 1";
+    wrong[11] = "file = \"../*\"\n";
+    why[11] = "stays in the folder";
+    wrong[12] = "kind = \"orm\"\n";
+    why[12] = "a pack has no such key";
+    wrong[13] = "roughness = \"***.png\"\nfile = \"*\"\n";
+    why[13] = "needs one *";
+    for (var i = 0; i < 14; i = i + 1) {
+        var text: u8[256];
+        var top = "from = \"in\"\nto = \"out\"\n[[pack]]\n";
+        memcpy(&text, top, strlen(top));
+        memcpy(&text + strlen(top), wrong[i], strlen(wrong[i]) + 1);
+        var ok = parse(r, &text) == HADA_ERR_RULES && r.rule == 1 && r.sort == HADA_IS_PACK;
+        if (ok == 1) { ok = strstr(r.why, why[i]) >= 0; }
+        assert_eq(ok, 1, wrong[i]);
+    }
+    refused(r, "from = \"in\"\nto = \"out\"\npack = 1\n", "pack", 0, "begin with [[pack]]");
+    assert(streq(hada_sort_name(HADA_IS_RULE), "rule") == 1 && streq(hada_sort_name(HADA_IS_ATLAS), "atlas") == 1
+      && streq(hada_sort_name(HADA_IS_PACK), "pack") == 1 && streq(hada_sort_name(HADA_IS_TEXTURE), "texture") == 1,
+      "what the tables are called");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 40) {
+        hada_rules_drop(r);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = parse(r, "from = \"in\"\nto = \"out\"\n[[pack]]\nfile = \"*\"\nroughness = \"*r\"\n"
+          + "metalness = \"*m\"\n");
+        fl_fail_after(-1);
+        hada_rules_drop(r);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps == 6 && clean == 1, "memory refused for two folders, the list and three names, and nothing is lost");
+    return 0;
+}
+
+# Computed textures, and what is wrong with them.
+fn textures(r: *HadaRules) {
+    test_group("computed textures");
+    assert_eq(parse(r, "to = \"out\"\n[[texture]]\nfile = \"wood/oak\"\nprogram = \"build/oak\"\n"
+        + "set = { rings = 14, wander = 2.50, tiny = 1e-7, low = -3 }\n"
+        + "[[texture]]\nfile = \"b\"\nprogram = \"b\"\nas = \"png\"\n[texture.set]\nx-1_y = 0\n"
+        + "[[texture]]\nfile = \"c\"\nprogram = \"c\"\neffort = \"best\"\nset = {}\n"), 0, "three, without images");
+    assert(r.textures == 3 && r.count + r.atlases + r.packs == 0 && r.from == 0, "...are enough");
+    var a: *HadaRule = hada_craft(r, 0);
+    var sets: *i64 = _hada_words(a.sets);
+    assert(streq(a.file, "wood/oak") == 1 && streq(a.program, "build/oak") == 1 && a.many == 4, "what it says");
+    assert(streq(sets[0], "rings=14") == 1 && streq(sets[1], "wander=2.5") == 1 && streq(sets[2], "tiny=1e-7") == 1
+      && streq(sets[3], "low=-3") == 1, "...and its parameters, in their order");
+    assert(a.effort == HADA_NORMAL && a.as == HADA_AS_KTX2, "what it doesn't say");
+    a = hada_craft(r, 1);
+    sets = _hada_words(a.sets);
+    assert(a.many == 1 && streq(sets[0], "x-1_y=0") == 1 && a.as == HADA_AS_PNG, "parameters in a table of their own");
+    a = hada_craft(r, 2);
+    assert(a.many == 0 && a.effort == HADA_BEST, "none");
+    var wrong: i64[18];
+    var why: i64[18];
+    wrong[0] = "file = \"a\"\n";
+    why[0] = "which program";
+    wrong[1] = "program = \"a\"\n";
+    why[1] = "how its files are called";
+    wrong[2] = "program = \"\"\n";
+    why[2] = "path of a program";
+    wrong[3] = "program = [\"rm\", \"-rf\"]\n";
+    why[3] = "path of a program";
+    wrong[4] = "file = \"../a\"\n";
+    why[4] = "stays in the folder";
+    wrong[5] = "as = \"cyr\"\n";
+    why[5] = "\"ktx2\" or \"png\"";
+    wrong[6] = "size = 64\n";
+    why[6] = "a texture has no such key";
+    wrong[7] = "format = \"bc7\"\n";
+    why[7] = "a texture has no such key";
+    wrong[8] = "set = [1]\n";
+    why[8] = "table of at most 64 numbers";
+    wrong[9] = "set = { a = \"1 --png\" }\n";
+    why[9] = "table of at most 64 numbers";
+    wrong[10] = "set = { a = true }\n";
+    why[10] = "table of at most 64 numbers";
+    wrong[11] = "set = { a = inf }\n";
+    why[11] = "table of at most 64 numbers";
+    wrong[12] = "set = { a = nan }\n";
+    why[12] = "table of at most 64 numbers";
+    wrong[13] = "set = { \"a b\" = 1 }\n";
+    why[13] = "a parameter's name";
+    wrong[14] = "set = { \"a=1 --png x\" = 1 }\n";
+    why[14] = "a parameter's name";
+    wrong[15] = "set = { -a = 1 }\n";
+    why[15] = "a parameter's name";
+    wrong[16] = "set = { \"\" = 1 }\n";
+    why[16] = "a parameter's name";
+    wrong[17] = "set = { a = { b = 1 } }\n";
+    why[17] = "table of at most 64 numbers";
+    for (var i = 0; i < 18; i = i + 1) {
+        var text: u8[256];
+        var top = "to = \"out\"\n[[texture]]\n";
+        memcpy(&text, top, strlen(top));
+        memcpy(&text + strlen(top), wrong[i], strlen(wrong[i]) + 1);
+        var ok = parse(r, &text) == HADA_ERR_RULES && r.rule == 1 && r.sort == HADA_IS_TEXTURE;
+        if (ok == 1) { ok = strstr(r.why, why[i]) >= 0; }
+        assert_eq(ok, 1, wrong[i]);
+    }
+    var many: u8[2048];
+    var top = "to = \"out\"\n[[texture]]\nfile = \"a\"\nprogram = \"a\"\n[texture.set]\n";
+    for (var n = 64; n < 66; n = n + 1) {
+        var at = strlen(top);
+        memcpy(&many, top, at);
+        for (var i = 0; i < n; i = i + 1) {
+            memcpy(&many + at, "p00 = 1\n", 9);
+            store8(&many + at + 1, 48 + i / 10);
+            store8(&many + at + 2, 48 + i % 10);
+            at = at + 8;
+        }
+        assert_eq(parse(r, &many), HADA_ERR_RULES * (n == 65), "64 parameters, and one more");
+    }
+    refused(r, "to = \"out\"\ntexture = 1\n", "texture", 0, "begin with [[texture]]");
+    refused(r, "to = \"out\"\n[[texture]]\nfile = \"a\"\nprogram = \"a\"\n[[rule]]\nmatch = \"*\"\n", 0, 0,
+      "where the images are");
+    refused(r, "from = \"in\"\n[[texture]]\nfile = \"a\"\nprogram = \"a\"\n", 0, 0, "where the files go");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 40) {
+        hada_rules_drop(r);
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = parse(r, "to = \"o\"\n[[texture]]\nfile = \"a\"\nprogram = \"b\"\n"
+          + "set = { c = 1, d = 2.5 }\n");
+        fl_fail_after(-1);
+        hada_rules_drop(r);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps == 7 && clean == 1,
+      "memory refused for a folder, the list, two texts, the parameters and each of them");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     begin();
     var r: HadaRules;
     hada_rules_init(&r);
     patterns();
+    surfaces();
     together(&r);
     mistakes(&r);
+    packs(&r);
+    textures(&r);
     hada_rules_drop(&r);
     return done();
 }

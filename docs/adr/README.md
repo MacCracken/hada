@@ -36,3 +36,6 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0013](0013-told-by-checksum.md) | What has changed is told by checksum | — |
 | [0014](0014-an-atlas-has-no-seams.md) | An atlas has only as many levels as its borders last | — |
 | [0015](0015-texels-as-a-table-of-words.md) | A source file holds texels as a table of words | — |
+| [0016](0016-a-surface-is-packed-whole.md) | A surface is packed whole or not at all | — |
+| [0017](0017-a-cut-out-keeps-its-size.md) | A cut-out keeps its size when it is known where it is cut | — |
+| [0018](0018-programs-start-only-when-allowed.md) | Rules start a program only when whoever builds allows it | — |

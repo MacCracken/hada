@@ -1,0 +1,215 @@
+# program.cyr — starting the program of a computed texture (src/run.cyr) and taking over the files that it makes.
+#
+# A file of rules may come from a stranger, so no program is started unless whoever builds has said so: that is what
+# `allowed` is for (ADR 0018). It is started by its path and without a shell, as
+#
+#     PROGRAM build FOLDER --effort normal --jobs 8 --set rings=14
+#
+# into a new, empty folder. There it has to make three files that end in -color, -normal and -orm. They are looked at,
+# taken into memory, and the folder is gone again.
+
+const _HADA_PART = "/hada.part-";                    # what that folder is called, in the one for the files
+const _HADA_PARTS = 64;                              # how many there may be: one is left when a build is stopped
+const _HADA_SAID = 400;                              # how much is kept of what a program says when it fails
+
+# A program: its path to open, the folder for the files, and its parameters, `many` words at `sets`. `allowed` is 1 when
+# it may be started. `waiting` has a bit for each map that is still to be handed on, `same` is 1 when all of them were
+# made before, and `error` is what went wrong. `maps` are its files, color, normals and orm, and `said` is the first
+# line of what it said when it failed.
+struct HadaProgram { path; folder; sets; many; allowed; waiting; same; error; maps: HadaBytes[3]; said: u8[400]; }
+
+# Its file for map `k`.
+fn _hada_program_map(g: *HadaProgram, k): *HadaBytes {
+    var p = g;
+    return p + offsetof(HadaProgram, maps) + k * sizeof(HadaBytes);
+}
+
+# What it said when it failed, or an empty text.
+#must_use
+fn hada_program_said(g: *HadaProgram): cstring { var p = g; return p + offsetof(HadaProgram, said); }
+
+# Frees what the program `g` holds.
+fn _hada_program_drop(g: *HadaProgram): i64 {
+    if (g.path != 0) { fl_free(g.path); }
+    _hada_texts_free(g.sets, g.many);
+    for (var k = 0; k < 3; k = k + 1) { hada_bytes_drop(_hada_program_map(g, k)); }
+    memset(g, 0, sizeof(HadaProgram));
+    return 0;
+}
+
+# The path of the program `path`, seen from the folder `base`, or 0 when memory is refused.
+fn _hada_program_path(base: cstring, path: cstring): i64 {
+    var seen = _hada_path(base, path);
+    #ifdef CYRIUS_TARGET_WIN
+    if (seen != 0) {
+        if (file_exists(seen) == 1) { return seen; }
+        var n = strlen(seen);
+        var p = fl_alloc(n + 5);
+        if (p != 0) {
+            memcpy(p, seen, n);
+            memcpy(p + n, ".exe", 5);
+        }
+        fl_free(seen);
+        return p;
+    }
+    #endif
+    return seen;
+}
+
+# What the program at `path` is started by: a name that means this one file and no other. A mere name would be looked
+# for among the system's programs, and Windows looks for "bin/oak.exe" beside hada's own program first.
+fn _hada_program_name(path: cstring): cstring {
+    var front = 2;
+    if (load8(path) == 47) { front = 0; }
+    if (load8(path) == 46) { if (load8(path + 1) == 46 && load8(path + 2) == 47) { front = 0; } }
+    #ifdef CYRIUS_TARGET_WIN
+    if (load8(path) != 0) { if (load8(path + 1) == 58) { front = 0; } }          # C:
+    #endif
+    var p = alloc(front + strlen(path) + 1);
+    memcpy(p, "./", front);
+    memcpy(p + front, path, strlen(path) + 1);
+    #ifdef CYRIUS_TARGET_WIN
+    for (var i = 0; load8(p + i) != 0; i = i + 1) { if (load8(p + i) == 47) { store8(p + i, 92); } }
+    #endif
+    return p;
+}
+
+# The path of part `i` in `folder`, or 0 when memory is refused.
+fn _hada_part_path(folder: cstring, i): i64 {
+    var digits: u8[32];
+    fmt_int_buf(i, &digits);
+    var n = strlen(folder);
+    var m = strlen(_HADA_PART);
+    var p = fl_alloc(n + m + strlen(&digits) + 1);
+    if (p == 0) { return 0; }
+    memcpy(p, folder, n);
+    memcpy(p + n, _HADA_PART, m);
+    memcpy(p + n + m, &digits, strlen(&digits) + 1);
+    return p;
+}
+
+# Takes away the folder `part` and the files in it: 1, or 0 when something stays.
+fn _hada_part_drop(part: cstring): i64 {
+    var all = dir_list_full(str_from(part));
+    for (var i = 0; i < vec_len(all); i = i + 1) { xunlink(str_cstr(vec_get(all, i))); }
+    return xrmdir(part) == 0;
+}
+
+# Takes away what builds that were stopped have left in `folder`: how many. A link is none of them, wherever it leads.
+fn hada_prune_parts(folder: cstring): i64 {
+    var n = 0;
+    for (var i = 0; i < _HADA_PARTS; i = i + 1) {
+        var part = _hada_part_path(folder, i);
+        if (part == 0) { return n; }
+        if (is_dir(str_from(part)) == 1 && is_symlink(str_from(part)) == 0) { n = n + _hada_part_drop(part); }
+        fl_free(part);
+    }
+    return n;
+}
+
+# The number of 4 bytes at `p`, the highest first.
+fn _hada_big(p): i64 { return load8(p) << 24 | load8(p + 1) << 16 | load8(p + 2) << 8 | load8(p + 3); }
+
+# What the file `file`, written `as` a HadaAs, says of itself, into `told`: 1, or 0 when it is no such file.
+fn hada_file_told(file: *HadaBytes, as, told: *HadaMade): i64 {
+    memset(told, 0, sizeof(HadaMade));
+    var p = file.data;
+    told.as = as;
+    told.bytes = file.size;
+    if (as == HADA_AS_PNG) {
+        if (file.size < 33) { return 0; }
+        if (memeq(p, "\x89PNG\r\n\x1a\n", 8) == 0 || memeq(p + 12, "IHDR", 4) == 0) { return 0; }
+        told.width = _hada_big(p + 16);
+        told.height = _hada_big(p + 20);
+        return told.width > 0 && told.height > 0;
+    }
+    if (as != HADA_AS_KTX2 || file.size < _HADA_KTX2_LEVELS) { return 0; }
+    if (memeq(p, "\xabKTX 20\xbb\r\n\x1a\n", 12) == 0) { return 0; }
+    var vulkan = load32(p + 12) & 0xFFFFFFFF;
+    for (var format = HADA_BC1; format <= HADA_BC7; format = format + 1) {
+        if (_hada_vulkan(format, 0) == vulkan || _hada_vulkan(format, 1) == vulkan) { told.format = format; }
+    }
+    told.width = load32(p + 20) & 0xFFFFFFFF;
+    told.height = load32(p + 24) & 0xFFFFFFFF;
+    told.levels = load32(p + 40) & 0xFFFFFFFF;
+    return told.format != 0 && told.width > 0 && told.height > 0 && told.levels > 0;
+}
+
+# The words that the program `g` is started with, to make its files in `part`.
+fn _hada_program_words(g: *HadaProgram, part: cstring, as, effort, processes) {
+    var efforts: i64[3];
+    _hada_efforts(&efforts);
+    var words = vec_new();
+    vec_push(words, _hada_program_name(g.path));
+    vec_push(words, "build");
+    vec_push(words, part);
+    if (as == HADA_AS_PNG) { vec_push(words, "--png"); }
+    else {
+        vec_push(words, "--effort");
+        vec_push(words, efforts[effort - 1]);
+    }
+    var digits = alloc(32);
+    fmt_int_buf(processes, digits);
+    vec_push(words, "--jobs");
+    vec_push(words, digits);
+    var sets: *i64 = _hada_words(g.sets);
+    for (var i = 0; i < g.many; i = i + 1) {
+        vec_push(words, "--set");
+        vec_push(words, sets[i]);
+    }
+    return words;
+}
+
+# Takes the three files in `part` into the program's `maps`: an error code. There has to be exactly one of each.
+fn _hada_program_take(g: *HadaProgram, part: cstring, as): i64 {
+    var ends: i64[3];
+    ends[0] = "-color";
+    ends[1] = "-normal";
+    ends[2] = "-orm";
+    var all = dir_list_full(str_from(part));
+    for (var k = 0; k < 3; k = k + 1) {
+        var found = 0;
+        for (var i = 0; i < vec_len(all); i = i + 1) {
+            var path = str_cstr(vec_get(all, i));
+            var stem = _hada_ending(path);
+            var n = strlen(ends[k]);
+            if (streq(path + stem, _hada_as_ending(as)) == 0 || stem < n) { continue; }
+            if (memeq(path + stem - n, ends[k], n) == 0) { continue; }
+            found = found + 1;
+            if (found > 1) { return HADA_ERR_MAPS; }
+            var bad = _hada_load(path, _HADA_FILE, _hada_program_map(g, k));
+            if (bad != HADA_ERR_NONE) { return bad; }
+        }
+        var told: HadaMade;
+        if (found == 0) { return HADA_ERR_MAPS; }
+        if (hada_file_told(_hada_program_map(g, k), as, &told) == 0) { return HADA_ERR_MAPS; }
+    }
+    return HADA_ERR_NONE;
+}
+
+# Starts the program `g`, waits for it, and takes over its files: an error code. When it fails, `said` has the first
+# line that it wrote to its error output.
+fn _hada_program_run(g: *HadaProgram, as, effort, processes): i64 {
+    var said = hada_program_said(g);
+    memset(said, 0, _HADA_SAID);
+    for (var k = 0; k < 3; k = k + 1) { hada_bytes_drop(_hada_program_map(g, k)); }          # from the last time
+    if (g.allowed != 1) { return HADA_ERR_PROGRAM; }
+    if (xmkdir_p(g.folder, 493) != 0) { return HADA_ERR_WRITE; }
+    var part = 0;
+    for (var i = 0; i < _HADA_PARTS && part == 0; i = i + 1) {               # one that wasn't there before
+        part = _hada_part_path(g.folder, i);
+        if (part == 0) { return HADA_ERR_MEMORY; }
+        if (xmkdir(part, 448) == 0) { continue; }    # 0700
+        fl_free(part);
+        part = 0;
+    }
+    if (part == 0) { return HADA_ERR_WRITE; }
+    var status: i64[2];
+    exec_feed(_hada_program_words(g, part, as, effort, processes), "", 0, said, _HADA_SAID - 1, 0, &status);
+    var bad = HADA_ERR_RAN;
+    if (status[0] == 0) { bad = _hada_program_take(g, part, as); }
+    _hada_part_drop(part);
+    fl_free(part);
+    for (var i = 0; load8(said + i) != 0; i = i + 1) { if (load8(said + i) < 32) { store8(said + i, 0); } }
+    return bad;
+}

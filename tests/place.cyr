@@ -26,6 +26,14 @@ fn own_begin() {
     return assert_eq(xmkdir_p(place, 493), 0, "a folder of its own");
 }
 
+# Copies the file `from` to `to`.
+fn copy(from: cstring, to: cstring) {
+    var bytes: HadaBytes;
+    _hada_load(from, 1048576, &bytes);
+    hada_save(&bytes, to);
+    return hada_bytes_drop(&bytes);
+}
+
 # Takes away `folder` and all that is in it.
 fn own_clear(folder: Str) {
     var all = dir_list_full(folder);

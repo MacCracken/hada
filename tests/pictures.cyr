@@ -104,6 +104,24 @@ fn stripes(im: *HadaImage, n, clear): i64 {
     return HADA_ERR_NONE;
 }
 
+# Fills a new image of n by n texels with thin twigs, green and with soft rims, and nothing between them: a cut-out
+# whose parts are too thin for its smaller copies.
+fn twigs(im: *HadaImage, n): i64 {
+    var bad = hada_image_new(im, n, n);
+    if (bad != HADA_ERR_NONE) { return bad; }
+    for (var i = 0; i < n * n; i = i + 1) {
+        var x = i % n * 16;
+        var y = i / n * 16;
+        var far: f64 = f64_abs(smooth(x, y, 16) - 0.5) * 16.0;   # 0 in the middle of a twig
+        var a: f64 = 255.0 * (1.4 - far);
+        if (a < 0.0) { a = 0.0; }
+        if (a > 255.0) { a = 255.0; }
+        var c = (60 + (hash(x, y) & 31)) | ((120 + (hash(y, x) & 63)) << 8) | (40 << 16);
+        store32(im.pixels + 4 * i, c | part(a, 3));
+    }
+    return HADA_ERR_NONE;
+}
+
 # One number as a byte in place `k` of a texel.
 fn part(x: f64, k): i64 { return f64_to(x + 0.5) << (8 * k); }
 

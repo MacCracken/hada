@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.2.0**, released on 2026-12-28, as 0.1.0 was.
+**0.2.0**, released on 2026-12-28, as 0.1.0 was. All phases of 0.3.0 are done, and not released yet.
 
 ## Where it stands
 
@@ -24,7 +24,13 @@
 - **Phase 4.2 is done**: a second build makes only what has changed, and reports as text or JSON.
 - **Phase 4.3 is done**: many small images in one, by `hada atlas` or by rules.
 - **M4 is done** with phase 4.4: an image as a source file, for programs that can't load one.
-- **Next: 0.3.0, everything in one build**: packed maps, computed textures and checks by the same rules ([roadmap](roadmap.md)).
+- **Phase 5.1 is done**: roughness, metalness and occlusion of every surface are packed by rules, and one that lacks an image is an error.
+- **Phase 5.2 is done**: computed textures are made by rules, and their programs started only with `--programs`.
+- **Phase 5.3 is done**: `hada check hada.toml` looks at every image as the kind that its rule gives it.
+- **Phase 5.4 is done**: with `cutoff` a leaf keeps its size in every level.
+- **Phase 5.5 is done**: small images are made side by side.
+- **M5 is done** with that: one build makes painted, packed and computed textures.
+- **Next: the release 0.3.0**, then 0.4.0, more surfaces ([roadmap](roadmap.md)).
 
 ## Toolchain
 
@@ -32,8 +38,8 @@
 
 ## Tests
 
-- 14 suites with 761 checks, run on x86_64, aarch64 (qemu) and Windows (wine)
-- the mipmaps of 64 images, 19 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
+- 16 suites with 1003 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- the mipmaps of 64 images, 20 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28
 - limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses
@@ -51,12 +57,15 @@ On 2026-12-28 at a load of 4, for 1024 × 1024 and in turns with phase 1.3: opaq
 
 `hada convert` with a photo of 768 × 512 and eight processes: 0.3 s as a draft, 0.7 s normal, 4.9 s best.
 
+Keeping the size of a cut-out adds 7 ms to 139 ms for the mipmaps of 1024 × 1024 texels with transparency, at a load of 19 (2026-12-28).
+
 A pattern at 256 × 256 places on one core: noise 6 ms, five layers of it 32 ms, grain 5 ms, rings 21 ms, bricks 2 ms.
 
 Oak with all its maps at 1024 × 1024, at a load of 14: 1.4 s as PNG, 4.4 s as KTX2 with eight processes; 3.2 s and 27 s with one. A draft takes 2.5 s and 15 s,
 nearly all of it for the normal map, as BC5 knows no efforts.
 
-`hada build` with 306 images, 300 of them 64 × 64 and 6 of 1024 × 1024: 11.5 s the first time, 0.04 s when nothing has changed. A small image takes 16 ms.
+`hada build` with 306 images, 300 of them 64 × 64 and 6 of 1024 × 1024: 11.5 s the first time, 0.04 s when nothing has changed. A small image takes 16 ms. That was
+0.2.0. Since 5.5 small images are made side by side: 100 of 64 × 64 take 2.8 s instead of 5.1 s, the middle one of seven runs each, in turns, at a load of 22.
 
 ## Dependencies
 

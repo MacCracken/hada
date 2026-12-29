@@ -1,0 +1,237 @@
+# cutout.tcyr — cut-outs that keep their size: which byte is shown, how opacities are bent, and what each level shows.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+include "tests/random.cyr"
+
+var cuts: i64[7] = { 1, 2, 51, 128, 200, 254, 255 };
+
+# How many of the `n` texels at `p` have an opacity of `t` or more.
+fn shown(p, n, t): i64 {
+    var sum = 0;
+    for (var i = 0; i < n; i = i + 1) { if (load8(p + 4 * i + 3) >= t) { sum = sum + 1; } }
+    return sum;
+}
+
+# 1 when level `l` shows, from `t` on, as near to `want` texels as any cut through the opacities of the same level
+# before, `old`, could: tried one by one.
+fn nearest(l: *HadaLevel, old: *HadaLevel, want, t): i64 {
+    var n = l.width * l.height;
+    var least = want;                                # nothing is shown
+    for (var v = 1; v < 256; v = v + 1) {
+        var off = shown(old.pixels, n, v) - want;
+        if (off < 0) { off = -off; }
+        if (off < least) { least = off; }
+    }
+    var got = shown(l.pixels, n, t) - want;
+    if (got < 0) { got = -got; }
+    return got == least;
+}
+
+# 1 when both levels have the same colors, and their opacities the same order: what was alike still is, and what was
+# more isn't less.
+fn only_bent(l: *HadaLevel, old: *HadaLevel): i64 {
+    var to: i64[256];
+    memset(&to, 255, 2048);                          # -1: not seen yet
+    for (var i = 0; i < l.width * l.height; i = i + 1) {
+        var a = load32(l.pixels + 4 * i);
+        var b = load32(old.pixels + 4 * i);
+        if (((a ^ b) & 0xFFFFFF) != 0) { return 0; }
+        var from = b >> 24 & 255;
+        if (to[from] >= 0 && to[from] != (a >> 24 & 255)) { return 0; }
+        to[from] = a >> 24 & 255;
+    }
+    var last = 0;
+    for (var v = 0; v < 256; v = v + 1) {
+        if (to[v] < 0) { continue; }
+        if (to[v] < last) { return 0; }
+        last = to[v];
+    }
+    return to[0] <= 0;
+}
+
+# Checks every level of `im` at `cutoff`, whose first byte that is shown is `t`: how many are wrong.
+fn wrong_levels(im: *HadaImage, cutoff: f64, t): i64 {
+    var m: HadaMipmaps;
+    var old: HadaMipmaps;
+    hada_mipmaps_init(&m);
+    hada_mipmaps_init(&old);
+    hada_mipmaps(im, HADA_COLOR, &m);
+    hada_mipmaps(im, HADA_COLOR, &old);
+    var before = im.pixels;
+    var bad = hada_keep_cut(&m, cutoff) != HADA_ERR_NONE;
+    var all = im.width * im.height;
+    var whole = shown(im.pixels, all, t);
+    for (var k = 1; k < m.count; k = k + 1) {
+        var l: *HadaLevel = hada_level(&m, k);
+        var n = l.width * l.height;
+        var want = whole * n / all;                  # the nearest whole number to the same part
+        if (2 * (whole * n - want * all) >= all) { want = want + 1; }
+        if (nearest(l, hada_level(&old, k), want, t) == 0) { bad = bad + 1; }
+        if (only_bent(l, hada_level(&old, k)) == 0) { bad = bad + 1; }
+    }
+    if (im.pixels != before || shown(im.pixels, all, t) != whole) { bad = bad + 1; }
+    hada_mipmaps_drop(&m);
+    hada_mipmaps_drop(&old);
+    return bad;
+}
+
+# Which byte is the first that is shown, and how the others are bent.
+fn bytes() {
+    test_group("the opacity that is shown");
+    assert(_hada_shown_from(0.5) == 128 && _hada_shown_from(1.0) == 255, "127 is less than half of 255, 128 is more");
+    assert(_hada_shown_from(0.2) == 51 && _hada_shown_from(0.000001) == 1, "0.2 is 51 of 255, and none is never shown");
+    var wrong = 0;
+    for (var k = 1; k < 256; k = k + 1) {
+        if (_hada_shown_from(f64_from(k) / 255.0) != k) { wrong = wrong + 1; }
+        if (_hada_shown_from((f64_from(k) - 0.5) / 255.0) != k) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "every byte by its own part of 1, and by one a little less");
+    assert(hada_cutoff_ok(0.0) == 0 && hada_cutoff_ok(-0.5) == 0 && hada_cutoff_ok(1.01) == 0, "0, or beyond 1");
+
+    test_group("opacities that are bent");
+    assert(_hada_bent(64, 64, 128) == 128 && _hada_bent(32, 64, 128) == 64, "64 becomes 128, and its half the half");
+    assert_eq(_hada_bent(160, 65, 160), 208, "halfway from 65 to 255 becomes halfway from 160 to 255");
+    for (var i = 0; i < 7; i = i + 1) {
+        var t = cuts[i];
+        for (var v = 1; v <= 256; v = v + 1) {
+            var last = 0;
+            for (var a = 0; a < 256; a = a + 1) {
+                var x = _hada_bent(a, v, t);
+                if ((a >= v) != (x >= t) || x < last || x > 255) { wrong = wrong + 1; }
+                if (v == t && x != a) { wrong = wrong + 1; }
+                last = x;
+            }
+            if (_hada_bent(0, v, t) != 0 || (v < 256 && last != 255)) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "each is shown when it has to be, none passes another, and 0 and 255 stay");
+    return 0;
+}
+
+# What each level shows.
+fn each_level(im: *HadaImage) {
+    test_group("each level shows as much as the image");
+    twigs(im, 128);
+    assert_eq(wrong_levels(im, 0.5, 128), 0, "thin twigs, cut in the middle");
+    assert_eq(wrong_levels(im, 0.2, 51), 0, "...at their rims");
+    assert_eq(wrong_levels(im, 1.0, 255), 0, "...where nothing shines through");
+    hada_image_drop(im);
+    picture(im, 100, 60, 1);
+    assert_eq(wrong_levels(im, 0.5, 128), 0, "a large hole, and odd sizes");
+    hada_image_drop(im);
+    var wrong = 0;
+    for (var i = 0; i < 60; i = i + 1) {
+        hada_image_new(im, 1 + below(40), 1 + below(40));
+        var few = below(4);                          # chance, or only some opacities, or nearly nothing
+        for (var k = 0; k < im.width * im.height; k = k + 1) {
+            var v = next_word() & 0xFFFFFFFF;
+            if (few == 1) { v = (v & 0xFFFFFF) | ((v >> 31) * 255 << 24); }
+            if (few == 2 && below(20) > 0) { v = v & 0xFFFFFF; }
+            store32(im.pixels + 4 * k, v);
+        }
+        var t = 1 + below(255);
+        wrong = wrong + wrong_levels(im, f64_from(t) / 255.0, t);
+        hada_image_drop(im);
+    }
+    assert_eq(wrong, 0, "60 random images and cuts: no other cut through a level comes nearer");
+    return 0;
+}
+
+# How many of 10,000 texels level `k` of the file `out` shows at half opacity, once the graphics card has unpacked it.
+# The image was `side` texels wide and high.
+fn seen(out: *HadaBytes, told: *HadaMade, side, k): i64 {
+    var w = side >> k;
+    var back = fl_alloc(4 * w * w);
+    var at = out.data + 80 + 24 * k;
+    mabda_bc_decode(_hada_mabda(told.format), out.data + load64(at), load64(at + 8), w, w, back, 4 * w * w, 4 * w);
+    var part = 10000 * shown(back, w * w, 128) / (w * w);
+    fl_free(back);
+    return part;
+}
+
+# The same in a file, compressed.
+fn files(im: *HadaImage) {
+    test_group("in a file");
+    var h: HadaHow;
+    var out: HadaBytes;
+    var small: HadaBytes;
+    var told: HadaMade;
+    hada_bytes_init(&out);
+    hada_bytes_init(&small);
+    memset(&h, 0, sizeof(HadaHow));
+    h.jobs = 1;
+    h.effort = HADA_DRAFT;
+    twigs(im, 128);
+    hada_make(im, HADA_COLOR, HADA_AS_KTX2, &h, &out, &told);
+    var whole = seen(&out, &told, 128, 0);
+    var thin = seen(&out, &told, 128, 3);
+    hada_bytes_drop(&out);
+    fmt_int(whole);
+    print(" of 10000 at first, and an eighth as wide ", 42);
+    fmt_int(thin);
+    println("");
+    assert(4 * thin < 3 * whole, "without a cutoff more than a quarter of the twigs is gone");
+    h.cutoff = 0.5;
+    var far = 0;
+    for (var effort = HADA_DRAFT; effort <= HADA_NORMAL; effort = effort + 1) {
+        h.effort = effort;
+        hada_bytes_drop(&out);
+        hada_make(im, HADA_COLOR, HADA_AS_KTX2, &h, &out, &told);
+        for (var k = 1; k < 4; k = k + 1) {
+            var off = seen(&out, &told, 128, k) - whole;
+            if (off < -200 || off > 200) { far = far + 1; }
+        }
+    }
+    assert_eq(far, 0, "with one each level is within 2 of 100, in BC3 and in BC7");
+    # A smaller first level has as much of the twigs as the image had, not as what was left of them.
+    h.size = 32;
+    hada_make(im, HADA_COLOR, HADA_AS_KTX2, &h, &small, &told);
+    var a = out.data + 80 + 48;
+    var b = small.data + 80;
+    assert(told.width == 32 && load64(a + 8) == load64(b + 8), "halved twice");
+    assert_eq(memeq(out.data + load64(a), small.data + load64(b), load64(b + 8)), 1, "...it is the very level");
+    hada_bytes_drop(&out);
+    hada_bytes_drop(&small);
+    h.cutoff = 1.5;
+    assert_eq(hada_make(im, HADA_COLOR, HADA_AS_KTX2, &h, &out, &told), HADA_ERR_CUTOFF, "a cutoff above 1");
+    assert_eq(hada_make(im, HADA_MASK, HADA_AS_KTX2, &h, &out, &told), HADA_ERR_NONE, "...means nothing to a mask");
+    hada_bytes_drop(&out);
+    hada_image_drop(im);
+    return 0;
+}
+
+# What has nothing to cut.
+fn others(im: *HadaImage) {
+    test_group("nothing to cut");
+    var m: HadaMipmaps;
+    hada_mipmaps_init(&m);
+    picture(im, 32, 32, 0);
+    hada_mipmaps(im, HADA_COLOR, &m);
+    var l: *HadaLevel = hada_level(&m, 1);
+    var c = load32(l.pixels);
+    assert(hada_keep_cut(&m, 0.5) == HADA_ERR_NONE && load32(l.pixels) == c, "an image that hides everything");
+    assert_eq(hada_keep_cut(&m, 0.0), HADA_ERR_CUTOFF, "at an opacity of 0");
+    hada_mipmaps_drop(&m);
+    hada_mipmaps(im, HADA_MASK, &m);
+    assert_eq(hada_keep_cut(&m, 0.5), HADA_ERR_KIND, "only colors have an opacity");
+    hada_mipmaps_drop(&m);
+    hada_image_drop(im);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    var im: HadaImage;
+    hada_image_init(&im);
+    bytes();
+    each_level(&im);
+    files(&im);
+    others(&im);
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

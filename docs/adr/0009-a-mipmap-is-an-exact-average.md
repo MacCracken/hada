@@ -26,7 +26,8 @@ The image goes through row by row. Each level keeps two rows of its own, so that
 - **Positive** — Cut-out textures get no dark edges, and brightness stays the same on every level.
 - **Negative** — An average is softer than sharpening filters such as Kaiser's or Lanczos's. Textures seen from far away look a little calmer.
 - **Neutral** — A cut-out leaf still gets thinner from level to level, as its opacity is averaged. Keeping its area takes the threshold at
-  which the game cuts it (glTF's `alphaCutoff`), and the kind doesn't know that. It can become an option when a texture needs it.
+  which the game cuts it (glTF's `alphaCutoff`), and the kind doesn't know that. It can become an option when a texture needs it. Since 0.3.0 it is one
+  ([ADR 0017](0017-a-cut-out-keeps-its-size.md)).
 
 ## Alternatives considered
 

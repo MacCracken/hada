@@ -17,9 +17,24 @@
 #     match = "icons/"
 #     kind = "color"
 #
+#     [[pack]]
+#     file = "*-orm"             # steel-orm.ktx2, for every surface that has these images
+#     roughness = "*-rough.png"
+#     metalness = "*-metal.png"
+#
+#     [[rule]]
+#     match = "walls/"
+#     repeats = true             # hada check looks whether its edges meet
+#
+#     [[texture]]
+#     file = "wood/oak"          # wood/oak-color.ktx2, wood/oak-normal.ktx2 and wood/oak-orm.ktx2
+#     program = "build/oak"      # a computed texture (src/run.cyr), seen from this file
+#     set = { rings = 14, size = 1024 }
+#
 # Every rule that matches an image counts, from the first to the last, and a later one replaces only what it names. A
 # key that doesn't exist is an error, so that a slip of the pen can't go unnoticed. An image that an atlas matches goes
-# into the first such atlas and becomes no file of its own.
+# into the first such atlas and becomes no file of its own. So does one that is packed: the first pack whose images are
+# all there takes them.
 
 # What a file becomes.
 enum HadaAs {
@@ -39,17 +54,37 @@ enum HadaRuleField {
     _HADA_SAYS_DEPTH = 64;
     _HADA_SAYS_ONCE = 128;
     _HADA_SAYS_SKIP = 256;
+    _HADA_SAYS_MAP = 512;            # occlusion from an image; roughness and metalness are the next two bits
+    _HADA_SAYS_REPEATS = 4096;
+    _HADA_SAYS_CUTOFF = 8192;
+    _HADA_SAYS_PROGRAM = 16384;
+}
+
+# What a table of the file is.
+enum HadaRuleSort {
+    HADA_IS_RULE = 0;
+    HADA_IS_ATLAS = 1;
+    HADA_IS_PACK = 2;
+    HADA_IS_TEXTURE = 3;
 }
 
 # One rule: which images it is for, and what it says of them. `size` is the most texels a side may have, or 0. `slopes`
 # is 1 when the image holds heights that a normal map is to be made from, `depth` and `once` as hada_normals takes them.
-# An atlas is a rule too: `file` is the name of its file without the ending, and `gap` the width of the borders.
-struct HadaRule { pattern; says; kind; effort; format; size; as; slopes; depth: f64; once; skip; file; gap; }
+# `repeats` is 1 when the rule says that the image repeats, so that its edges have to meet; it is the opposite of
+# `once`, and both are 0 when nothing was said. `cutoff` is the opacity from which on a game shows a color, or 0.
+# An atlas is a rule too: `file` is the name of its file without the ending, and `gap` the width of the borders. So is a
+# pack: `maps` are the names of its images, occlusion, roughness and metalness, and for one that is 0 the byte in
+# `values` holds everywhere. These names and `file` have one * each, for what the surface is called, or none. And so is
+# a texture: `program` is the program that computes it, and `sets` are `many` words, texts such as "rings=14".
+struct HadaRule { pattern; says; kind; effort; format; size; as; slopes; depth: f64; once; repeats; cutoff: f64; skip;
+    file; gap; maps: i64[3]; values: i64[3]; program; sets; many; }
 
-# The rules, `count` at `list`, the `atlases` at `sheets`, and the two folders as the file names them. When reading
-# failed, `why` says why, `word` which key it was, or 0, and `rule` in which rule, from 1, or 0; `sheet` is 1 when that
-# is an atlas. Or else `line` is the line of the file, or 0.
-struct HadaRules { list; count; sheets; atlases; from; to; why; word; rule; sheet; line; }
+# The rules, `count` at `list`, the `atlases` at `sheets`, the `packs` at `bundles`, the `textures` at `crafts`, and the
+# two folders as the file names them. `from` is 0 when there are only textures. When reading failed, `why` says why,
+# `word` which key it was, or 0, and `rule` in which table of its `sort` (a HadaRuleSort), from 1, or 0. Or else `line`
+# is the line of the file, or 0.
+struct HadaRules { list; count; sheets; atlases; bundles; packs; crafts; textures; from; to; why; word; rule; sort;
+    line; }
 
 # The rule at `p`.
 fn _hada_rule_at(p): *HadaRule { return p; }
@@ -62,25 +97,56 @@ fn hada_rule(r: *HadaRules, i): *HadaRule { return r.list + i * sizeof(HadaRule)
 #must_use
 fn hada_sheet(r: *HadaRules, i): *HadaRule { return r.sheets + i * sizeof(HadaRule); }
 
+# Pack `i`, from 0.
+#must_use
+fn hada_bundle(r: *HadaRules, i): *HadaRule { return r.bundles + i * sizeof(HadaRule); }
+
+# Texture `i`, from 0.
+#must_use
+fn hada_craft(r: *HadaRules, i): *HadaRule { return r.crafts + i * sizeof(HadaRule); }
+
+# What a table is called in the file: "rule", "atlas", "pack" or "texture".
+#must_use
+fn hada_sort_name(sort): cstring {
+    if (sort == HADA_IS_ATLAS) { return "atlas"; }
+    if (sort == HADA_IS_PACK) { return "pack"; }
+    if (sort == HADA_IS_TEXTURE) { return "texture"; }
+    return "rule";
+}
+
 # Makes `r` an empty set of rules. Call it on a new record before anything else.
 fn hada_rules_init(r: *HadaRules): i64 {
     memset(r, 0, sizeof(HadaRules));
     return 0;
 }
 
-# Frees what `r` holds and leaves it empty.
-fn hada_rules_drop(r: *HadaRules): i64 {
-    for (var i = 0; i < r.count; i = i + 1) {
-        var a: *HadaRule = hada_rule(r, i);
-        if (a.pattern != 0) { fl_free(a.pattern); }
-    }
-    for (var i = 0; i < r.atlases; i = i + 1) {
-        var a: *HadaRule = hada_sheet(r, i);
+# Frees the `n` texts at `texts`, and the words that lead to them.
+fn _hada_texts_free(texts: *i64, n): i64 {
+    if (texts == 0) { return 0; }
+    for (var i = 0; i < n; i = i + 1) { if (texts[i] != 0) { fl_free(texts[i]); } }
+    return fl_free(texts);
+}
+
+# Frees the `n` tables at `list` and what they hold.
+fn _hada_rules_free(list, n): i64 {
+    for (var i = 0; i < n; i = i + 1) {
+        var a: *HadaRule = _hada_rule_at(list + i * sizeof(HadaRule));
         if (a.pattern != 0) { fl_free(a.pattern); }
         if (a.file != 0) { fl_free(a.file); }
+        for (var k = 0; k < 3; k = k + 1) { if (a.maps[k] != 0) { fl_free(a.maps[k]); } }
+        if (a.program != 0) { fl_free(a.program); }
+        _hada_texts_free(a.sets, a.many);
     }
-    if (r.list != 0) { fl_free(r.list); }
-    if (r.sheets != 0) { fl_free(r.sheets); }
+    if (list != 0) { fl_free(list); }
+    return 0;
+}
+
+# Frees what `r` holds and leaves it empty.
+fn hada_rules_drop(r: *HadaRules): i64 {
+    _hada_rules_free(r.list, r.count);
+    _hada_rules_free(r.sheets, r.atlases);
+    _hada_rules_free(r.bundles, r.packs);
+    _hada_rules_free(r.crafts, r.textures);
     if (r.from != 0) { fl_free(r.from); }
     if (r.to != 0) { fl_free(r.to); }
     if (r.word != 0) { fl_free(r.word); }
@@ -148,11 +214,8 @@ fn _hada_glob(pattern, m, s, n): i64 {
 fn hada_matches(pattern: cstring, path: cstring): i64 {
     var m = strlen(pattern);
     var n = strlen(path);
-    var slash = 0;
-    for (var i = 0; i < m; i = i + 1) { if (load8(pattern + i) == 47) { slash = 1; } }
-    if (slash == 0) {
-        var name = 0;
-        for (var i = 0; i < n; i = i + 1) { if (load8(path + i) == 47) { name = i + 1; } }
+    if (_hada_name_at(pattern) == 0) {
+        var name = _hada_name_at(path);
         return _hada_glob(pattern, m, path + name, n - name);
     }
     if (load8(pattern + m - 1) != 47) { return _hada_glob(pattern, m, path, n); }
@@ -160,6 +223,76 @@ fn hada_matches(pattern: cstring, path: cstring): i64 {
         if (load8(path + i) == 47) { if (_hada_glob(pattern, m, path, i + 1) == 1) { return 1; } }
     }
     return 0;
+}
+
+# Where the * of `pattern` begins, and how many signs it has: 1, 2 for **, or 0 when there is none; it then begins at
+# the end. A negative number of signs when there are several, or a ?.
+fn _hada_star(pattern: cstring) {
+    var m = strlen(pattern);
+    var at = m;
+    var n = 0;
+    for (var i = 0; i < m; i = i + 1) {
+        var c = load8(pattern + i);
+        if (c == 63) { return (i, -1); }
+        if (c != 42) { continue; }
+        if (n == 0) { at = i; }
+        elif (n == 2 || i != at + 1) { return (at, -1); }
+        n = n + 1;
+    }
+    return (at, n);
+}
+
+# Where the name of `path` begins, behind its last /.
+fn _hada_name_at(path: cstring): i64 {
+    var name = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (load8(path + i) == 47) { name = i + 1; } }
+    return name;
+}
+
+# What the surface is called whose image `path` is, when that fits `pattern` as hada_matches has it: what stands in the
+# place of its *, at least one character. When `pattern` has no /, the folder comes before it: "walls/steel" for
+# "walls/steel-rough.png" and "*-rough.png". Without a * it is the folder alone. A text of its own in `out`, or 0 there
+# when it doesn't fit. An error code.
+fn _hada_surface(pattern: cstring, path: cstring, out: *i64): i64 {
+    out[0] = 0;
+    var at, star = _hada_star(pattern);
+    var n = strlen(path);
+    var rest = strlen(pattern) - at - star;          # how much stands behind the *
+    var folder = 0;
+    var slash = _hada_name_at(pattern) > 0;
+    if (slash == 0) { folder = _hada_name_at(path); }
+    var len = n - folder - at - rest;                # how much the * stands for
+    if (len < 0 || (star == 0 && len > 0) || (star > 0 && len == 0)) { return HADA_ERR_NONE; }
+    var from = path + folder + at;
+    if (memeq(path + folder, pattern, at) == 0 || memeq(from + len, pattern + at + star, rest) == 0) {
+        return HADA_ERR_NONE;
+    }
+    for (var i = 0; i < len && star == 1; i = i + 1) { if (load8(from + i) == 47) { return HADA_ERR_NONE; } }
+    var p = fl_alloc(folder + len + 1);
+    if (p == 0) { return HADA_ERR_MEMORY; }
+    memcpy(p, path, folder);
+    memcpy(p + folder, from, len);
+    store8(p + folder + len, 0);
+    out[0] = p;
+    return HADA_ERR_NONE;
+}
+
+# The other way round: the path that `pattern` means for the surface called `surface`, as a text of its own, or 0 when
+# memory is refused.
+fn _hada_surface_path(pattern: cstring, surface: cstring): i64 {
+    var at, star = _hada_star(pattern);
+    var rest = strlen(pattern) - at - star;
+    var folder = 0;
+    if (_hada_name_at(pattern) == 0) { folder = _hada_name_at(surface); }
+    var len = 0;
+    if (star > 0) { len = strlen(surface) - folder; }
+    var p = fl_alloc(folder + at + len + rest + 1);
+    if (p == 0) { return 0; }
+    memcpy(p, surface, folder);
+    memcpy(p + folder, pattern, at);
+    memcpy(p + folder + at, surface + folder, len);
+    memcpy(p + folder + at + len, pattern + at + star, rest + 1);
+    return p;
 }
 
 # ── reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -189,6 +322,15 @@ fn _hada_rule_is_text(v): i64 {
     return str_len(s) > 0;
 }
 
+# The number `v`, or -1 when it isn't one from 0 to 1.
+fn _hada_rule_part(v): f64 {
+    var x: f64 = -1.0;
+    if (bayan_json_v_is_int(v) == 1) { x = f64_from(bayan_json_v_int(v)); }
+    if (bayan_json_v_is_float(v) == 1) { x = bayan_json_v_float(v); }
+    if (x >= 0.0 && x <= 1.0) { return x; }
+    return -1.0;
+}
+
 # The place of the text `v` among the `n` words at `words`, from 1, or 0.
 fn _hada_rule_word(v, words: *i64, n): i64 {
     if (bayan_json_v_is_str(v) == 0) { return 0; }
@@ -196,16 +338,135 @@ fn _hada_rule_word(v, words: *i64, n): i64 {
     return 0;
 }
 
-# Takes key `key` with value `v` into the atlas `a`: 0, or what is wrong. A text stays 0 when memory is refused.
-fn _hada_sheet_take(a: *HadaRule, key, v): cstring {
-    if (str_eq_cstr(key, "file") == 1) {
-        if (_hada_rule_is_text(v) == 0) { return "it has to be a name such as \"icons\", without an ending"; }
-        a.file = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
-        if (a.file != 0) {
-            if (_hada_stays(a.file) == 0) { return "it has to be a name that stays in the folder for the files"; }
+# Takes `v` as the name of the file of an atlas or a pack: 0, or what is wrong.
+fn _hada_file_take(a: *HadaRule, v): cstring {
+    if (_hada_rule_is_text(v) == 0) { return "it has to be a name such as \"icons\", without an ending"; }
+    a.file = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
+    if (a.file != 0) {
+        if (_hada_stays(a.file) == 0) { return "it has to be a name that stays in the folder for the files"; }
+    }
+    return 0;
+}
+
+# Takes key `key` with value `v` into the pack `a`: 0, or what is wrong. A text stays 0 when memory is refused.
+fn _hada_pack_take(a: *HadaRule, key, v): cstring {
+    var words: i64[3];
+    if (str_eq_cstr(key, "file") == 1) { return _hada_file_take(a, v); }
+    _hada_maps(&words);
+    for (var k = 0; k < 3; k = k + 1) {
+        if (str_eq_cstr(key, words[k]) == 0) { continue; }
+        var x: f64 = _hada_rule_part(v);
+        if (x >= 0.0) {
+            a.values[k] = f64_to(255.0 * x + 0.5);
+            return 0;
         }
+        if (_hada_rule_is_text(v) == 0) {
+            return "it has to be a name such as \"*-rough.png\", or a number from 0 to 1";
+        }
+        a.says = a.says | (_HADA_SAYS_MAP << k);
+        a.maps[k] = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
         return 0;
     }
+    var known = str_eq_cstr(key, "effort") + str_eq_cstr(key, "format") + str_eq_cstr(key, "size")
+    + str_eq_cstr(key, "as");
+    if (known == 0) { return "a pack has no such key"; }
+    return _hada_rule_take(a, key, v);
+}
+
+# The text "name=value" for a parameter, or 0 when memory is refused. `value` is a whole number, or a finite one, which
+# is written as the shortest decimal that reads back the same.
+fn _hada_set_text(name: Str, value): i64 {
+    var digits: u8[64];
+    var n = 0;
+    if (bayan_json_v_is_int(value) == 1) {
+        fmt_int_buf(bayan_json_v_int(value), &digits);
+        n = strlen(&digits);
+    } else { n = fmt_float_serde_buf(bayan_json_v_float(value), &digits); }
+    var p = fl_alloc(str_len(name) + n + 2);
+    if (p == 0) { return 0; }
+    memcpy(p, str_data(name), str_len(name));
+    store8(p + str_len(name), 61);
+    memcpy(p + str_len(name) + 1, &digits, n);
+    store8(p + str_len(name) + 1 + n, 0);
+    return p;
+}
+
+# Takes the table `v` as the parameters of the texture `a`: 0, or what is wrong. A text stays 0 when memory is refused,
+# as do all of them. Only names and numbers come this far, so that nothing else can reach the program.
+fn _hada_sets_take(a: *HadaRule, v): cstring {
+    var wrong = "it has to be a table of at most 64 numbers, such as { rings = 14, size = 1024 }";
+    if (bayan_json_v_is_obj(v) == 0) { return wrong; }
+    var n = bayan_json_v_obj_len(v);
+    if (n > _HADA_PARAMS) { return wrong; }
+    for (var i = 0; i < n; i = i + 1) {
+        var value = bayan_json_v_obj_val(v, i);
+        if (bayan_json_v_is_int(value) == 0) {
+            if (bayan_json_v_is_float(value) == 0) { return wrong; }
+            var x: f64 = bayan_json_v_float(value);
+            if (!(x - x == 0.0)) { return wrong; }   # infinite, or no number
+        }
+        if (_hada_name_fits(str_data(bayan_json_v_obj_key(v, i)), str_len(bayan_json_v_obj_key(v, i))) == 0) {
+            return "a parameter's name has letters, digits, _ and -, and begins with a letter";
+        }
+    }
+    if (n == 0) { return 0; }
+    a.many = n;
+    a.sets = fl_alloc(8 * n);
+    if (a.sets == 0) { return 0; }
+    memset(a.sets, 0, 8 * n);
+    var sets: *i64 = _hada_words(a.sets);
+    for (var i = 0; i < n; i = i + 1) {
+        sets[i] = _hada_set_text(bayan_json_v_obj_key(v, i), bayan_json_v_obj_val(v, i));
+    }
+    return 0;
+}
+
+# Takes key `key` with value `v` into the texture `a`: 0, or what is wrong. A text stays 0 when memory is refused.
+fn _hada_craft_take(a: *HadaRule, key, v): cstring {
+    if (str_eq_cstr(key, "file") == 1) { return _hada_file_take(a, v); }
+    if (str_eq_cstr(key, "set") == 1) { return _hada_sets_take(a, v); }
+    if (str_eq_cstr(key, "program") == 1) {
+        if (_hada_rule_is_text(v) == 0) { return "it has to be the path of a program, such as \"build/oak\""; }
+        a.says = a.says | _HADA_SAYS_PROGRAM;
+        a.program = _hada_text(str_data(bayan_json_v_str(v)), str_len(bayan_json_v_str(v)));
+        return 0;
+    }
+    if (str_eq_cstr(key, "as") == 1) {
+        var why = _hada_rule_take(a, key, v);
+        if (why != 0 || a.as == HADA_AS_SOURCE) { return "it has to be \"ktx2\" or \"png\""; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "effort") == 0) { return "a texture has no such key"; }
+    return _hada_rule_take(a, key, v);
+}
+
+# 1 when memory was refused for one of the parameters of `a`.
+fn _hada_sets_lost(a: *HadaRule): i64 {
+    if (a.many > 0 && a.sets == 0) { return 1; }
+    var sets: *i64 = _hada_words(a.sets);
+    for (var i = 0; i < a.many; i = i + 1) { if (sets[i] == 0) { return 1; } }
+    return 0;
+}
+
+# What is wrong with the pack `a` as a whole, or 0.
+fn _hada_pack_wrong(a: *HadaRule): cstring {
+    if (a.file == 0) { return "it doesn't say how its files are called"; }
+    if (a.maps[1] == 0 && a.values[1] < 0) { return "it doesn't say where the roughness comes from"; }
+    if (a.maps[0] == 0 && a.maps[1] == 0 && a.maps[2] == 0) { return "one of its maps has to be an image"; }
+    var at, star = _hada_star(a.file);
+    var same = star >= 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        if (a.maps[k] == 0) { continue; }
+        var from, one = _hada_star(a.maps[k]);
+        if (one < 0 || (one > 0) != (star > 0)) { same = 0; }
+    }
+    if (same == 0) { return "each name needs one *, which stands for the surface, or none of them has one"; }
+    return 0;
+}
+
+# Takes key `key` with value `v` into the atlas `a`: 0, or what is wrong. A text stays 0 when memory is refused.
+fn _hada_sheet_take(a: *HadaRule, key, v): cstring {
+    if (str_eq_cstr(key, "file") == 1) { return _hada_file_take(a, v); }
     if (str_eq_cstr(key, "gap") == 1) {
         a.gap = -1;
         if (bayan_json_v_is_int(v) == 1) { a.gap = bayan_json_v_int(v); }
@@ -278,11 +539,20 @@ fn _hada_rule_take(a: *HadaRule, key, v): cstring {
         if (hada_depth_ok(a.depth) == 0) { return "it has to be a number from -1 to 1, and not 0"; }
         return 0;
     }
-    if (str_eq_cstr(key, "once") == 1 || str_eq_cstr(key, "skip") == 1) {
+    if (str_eq_cstr(key, "cutoff") == 1) {
+        a.says = a.says | _HADA_SAYS_CUTOFF;
+        a.cutoff = _hada_rule_part(v);
+        if (a.cutoff < 0.0) { return "it has to be a number from 0 to 1, and 0 takes it back"; }
+        return 0;
+    }
+    if (str_eq_cstr(key, "once") == 1 || str_eq_cstr(key, "repeats") == 1 || str_eq_cstr(key, "skip") == 1) {
         if (bayan_json_v_is_bool(v) == 0) { return "it has to be true or false"; }
         if (str_eq_cstr(key, "once") == 1) {
             a.says = a.says | _HADA_SAYS_ONCE;
             a.once = bayan_json_v_bool(v);
+        } elif (str_eq_cstr(key, "repeats") == 1) {
+            a.says = a.says | _HADA_SAYS_REPEATS;
+            a.repeats = bayan_json_v_bool(v);
         } else {
             a.says = a.says | _HADA_SAYS_SKIP;
             a.skip = bayan_json_v_bool(v);
@@ -292,19 +562,61 @@ fn _hada_rule_take(a: *HadaRule, key, v): cstring {
     return "there is no such key";
 }
 
-# Takes the tables `v`, which stand under `key`, as rules, or as atlases with `sheet` 1: an error code.
-fn _hada_rules_list(r: *HadaRules, key, v, sheet): i64 {
+# Fills in what holds for the table `a` of its `sort` when it doesn't say.
+fn _hada_rule_usual(a: *HadaRule, sort): i64 {
+    if (sort == HADA_IS_RULE) { return 0; }          # there it is hada_rules_for that knows
+    a.effort = HADA_NORMAL;
+    a.as = HADA_AS_KTX2;
+    if (sort == HADA_IS_ATLAS) {
+        a.gap = 4;
+        a.size = 4096;
+    }
+    if (sort != HADA_IS_PACK) { return 0; }
+    a.kind = HADA_ORM;
+    a.values[0] = 255;                               # nothing is hidden, and nothing is metal
+    a.values[1] = -1;                                # this one has to be said
+    return 0;
+}
+
+# What the table `a` of its `sort` lacks or holds wrongly, once all its keys are taken, or 0.
+fn _hada_rule_wrong(a: *HadaRule, sort): cstring {
+    if (sort == HADA_IS_PACK) { return _hada_pack_wrong(a); }
+    if (sort == HADA_IS_TEXTURE) {
+        if (a.program == 0) { return "it doesn't say which program makes it"; }
+        if (a.file == 0) { return "it doesn't say how its files are called"; }
+        return 0;
+    }
+    if (a.pattern == 0) { return "it doesn't say which images it is for"; }
+    if ((a.says & _HADA_SAYS_ONCE) != 0 && (a.says & _HADA_SAYS_REPEATS) != 0) {
+        return "once and repeats are opposites: it can say only one of them";
+    }
+    if (sort == HADA_IS_RULE) { return 0; }
+    if (a.file == 0) { return "it doesn't say how its file is called"; }
+    if (a.kind == 0) { return "it doesn't say what kind its images are"; }
+    return 0;
+}
+
+# Takes the tables `v`, which stand under `key`, as those of a `sort`: an error code.
+fn _hada_rules_list(r: *HadaRules, key, v, sort): i64 {
     var how = "rules begin with [[rule]]";
-    if (sheet == 1) { how = "atlases begin with [[atlas]]"; }
+    if (sort == HADA_IS_ATLAS) { how = "atlases begin with [[atlas]]"; }
+    if (sort == HADA_IS_PACK) { how = "packs begin with [[pack]]"; }
+    if (sort == HADA_IS_TEXTURE) { how = "textures begin with [[texture]]"; }
     var n = 0;
     if (bayan_json_v_is_arr(v) == 1) { n = bayan_json_v_arr_len(v); }
     if (n == 0) { return _hada_rules_fail(r, how, key, 0); }
     var list = fl_alloc(n * sizeof(HadaRule));
     if (list == 0) { return HADA_ERR_MEMORY; }
     memset(list, 0, n * sizeof(HadaRule));
-    if (sheet == 1) {
+    if (sort == HADA_IS_ATLAS) {
         r.sheets = list;
         r.atlases = n;
+    } elif (sort == HADA_IS_PACK) {
+        r.bundles = list;
+        r.packs = n;
+    } elif (sort == HADA_IS_TEXTURE) {
+        r.crafts = list;
+        r.textures = n;
     } else {
         r.list = list;
         r.count = n;
@@ -312,31 +624,32 @@ fn _hada_rules_list(r: *HadaRules, key, v, sheet): i64 {
     for (var k = 0; k < n; k = k + 1) {
         var table = bayan_json_v_arr_get(v, k);
         if (bayan_json_v_is_obj(table) == 0) { return _hada_rules_fail(r, how, key, 0); }
-        r.sheet = sheet;                             # only looked at when something is wrong with one
+        r.sort = sort;                               # only looked at when something is wrong with one
         var a: *HadaRule = _hada_rule_at(list + k * sizeof(HadaRule));
-        if (sheet == 1) {
-            a.gap = 4;
-            a.effort = HADA_NORMAL;
-            a.as = HADA_AS_KTX2;
-            a.size = 4096;
-        }
+        _hada_rule_usual(a, sort);
         var named = 0;
         var filed = 0;
         for (var j = 0; j < bayan_json_v_obj_len(table); j = j + 1) {
             var name = bayan_json_v_obj_key(table, j);
+            var value = bayan_json_v_obj_val(table, j);
             var why = 0;
-            if (sheet == 1) { why = _hada_sheet_take(a, name, bayan_json_v_obj_val(table, j)); }
-            else { why = _hada_rule_take(a, name, bayan_json_v_obj_val(table, j)); }
+            if (sort == HADA_IS_ATLAS) { why = _hada_sheet_take(a, name, value); }
+            elif (sort == HADA_IS_PACK) { why = _hada_pack_take(a, name, value); }
+            elif (sort == HADA_IS_TEXTURE) { why = _hada_craft_take(a, name, value); }
+            else { why = _hada_rule_take(a, name, value); }
             if (why != 0) { return _hada_rules_fail(r, why, name, k + 1); }
             if (str_eq_cstr(name, "match") == 1) { named = 1; }
             if (str_eq_cstr(name, "file") == 1) { filed = 1; }
         }
-        if (named == 0) { return _hada_rules_fail(r, "it doesn't say which images it is for", 0, k + 1); }
-        if (sheet == 1 && filed == 0) { return _hada_rules_fail(r, "it doesn't say how its file is called", 0, k + 1); }
-        if (sheet == 1 && a.kind == 0) {
-            return _hada_rules_fail(r, "it doesn't say what kind its images are", 0, k + 1);
+        # Texts that memory was refused for come first: they would look as if nobody had named them.
+        var lost = (named == 1 && a.pattern == 0) || (filed == 1 && a.file == 0);
+        for (var j = 0; j < 3; j = j + 1) {
+            if ((a.says & (_HADA_SAYS_MAP << j)) != 0 && a.maps[j] == 0) { lost = 1; }
         }
-        if (a.pattern == 0 || (sheet == 1 && a.file == 0)) { return HADA_ERR_MEMORY; }
+        if ((a.says & _HADA_SAYS_PROGRAM) != 0 && a.program == 0) { lost = 1; }
+        if (lost == 1 || _hada_sets_lost(a) == 1) { return HADA_ERR_MEMORY; }
+        var lacks = _hada_rule_wrong(a, sort);
+        if (lacks != 0) { return _hada_rules_fail(r, lacks, 0, k + 1); }
     }
     return HADA_ERR_NONE;
 }
@@ -353,16 +666,20 @@ fn _hada_rules_take(r: *HadaRules, root): i64 {
             if (str_eq_cstr(key, "from") == 1) { r.from = text; } else { r.to = text; }
             continue;
         }
-        var sheet = str_eq_cstr(key, "atlas");
-        if (sheet == 0 && str_eq_cstr(key, "rule") == 0) {
-            return _hada_rules_fail(r, "there is no such key", key, 0);
+        var sort = -1;
+        for (var k = HADA_IS_RULE; k <= HADA_IS_TEXTURE; k = k + 1) {
+            if (str_eq_cstr(key, hada_sort_name(k)) == 1) { sort = k; }
         }
-        var bad = _hada_rules_list(r, key, v, sheet);
+        if (sort < 0) { return _hada_rules_fail(r, "there is no such key", key, 0); }
+        var bad = _hada_rules_list(r, key, v, sort);
         if (bad != HADA_ERR_NONE) { return bad; }
     }
-    if (r.from == 0) { return _hada_rules_fail(r, "it doesn't say where the images are: from", 0, 0); }
+    var images = r.count + r.atlases + r.packs;
+    if (r.from == 0 && (images > 0 || r.textures == 0)) {
+        return _hada_rules_fail(r, "it doesn't say where the images are: from", 0, 0);
+    }
     if (r.to == 0) { return _hada_rules_fail(r, "it doesn't say where the files go: to", 0, 0); }
-    if (r.count + r.atlases == 0) { return _hada_rules_fail(r, "it has no [[rule]]", 0, 0); }
+    if (images + r.textures == 0) { return _hada_rules_fail(r, "it has no [[rule]]", 0, 0); }
     return HADA_ERR_NONE;
 }
 
@@ -420,7 +737,15 @@ fn hada_rules_for(r: *HadaRules, path: cstring, out: *HadaRule): i64 {
         if ((a.says & _HADA_SAYS_AS) != 0) { out.as = a.as; }
         if ((a.says & _HADA_SAYS_FROM) != 0) { out.slopes = a.slopes; }
         if ((a.says & _HADA_SAYS_DEPTH) != 0) { out.depth = a.depth; }
-        if ((a.says & _HADA_SAYS_ONCE) != 0) { out.once = a.once; }
+        if ((a.says & _HADA_SAYS_ONCE) != 0) {
+            out.once = a.once;
+            if (a.once == 1) { out.repeats = 0; }
+        }
+        if ((a.says & _HADA_SAYS_REPEATS) != 0) {
+            out.repeats = a.repeats;
+            out.once = 1 - a.repeats;
+        }
+        if ((a.says & _HADA_SAYS_CUTOFF) != 0) { out.cutoff = a.cutoff; }
         if ((a.says & _HADA_SAYS_SKIP) != 0) { out.skip = a.skip; }
     }
     return 0;

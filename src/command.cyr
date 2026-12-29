@@ -127,6 +127,14 @@ fn _hada_formats(words: *i64): i64 {
     return 5;
 }
 
+# Those for the maps of a packed image, in the order of its channels.
+fn _hada_maps(words: *i64): i64 {
+    words[0] = "occlusion";
+    words[1] = "roughness";
+    words[2] = "metalness";
+    return 3;
+}
+
 # The kind called `word`, or 0.
 #must_use
 fn hada_kind_named(word: cstring): i64 {
@@ -137,7 +145,8 @@ fn hada_kind_named(word: cstring): i64 {
 # How a file is to be made, as the command line or a rule says; each is 0 when it says nothing. `size` is the most
 # texels that a side may have: the image is halved until it keeps to that. `levels` is how many levels the file may
 # have. A source file needs a `title`, what its tables are called, and for an atlas its places in `atlas` and `names`.
-struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; }
+# `cutoff` is the opacity from which on a game shows a color, for one that keeps its size (src/cutout.cyr), or 0.
+struct HadaHow { effort; format; jobs; size; levels; title; atlas; names; cutoff: f64; }
 
 # Takes the option `word` with its `value`, if it is one of those: 1, or 0 when it isn't or makes no sense.
 fn _hada_how(h: *HadaHow, word: cstring, value: cstring): i64 {
@@ -183,7 +192,11 @@ fn hada_make(im: *HadaImage, kind, as, h: *HadaHow, out: *HadaBytes, told: *Hada
     hada_mipmaps_init(&m);
     memset(told, 0, sizeof(HadaMade));
     var bad = hada_mipmaps(im, kind, &m);
-    if (bad != HADA_ERR_NONE) { return bad; }
+    if (bad == HADA_ERR_NONE && kind == HADA_COLOR && h.cutoff != 0.0) { bad = hada_keep_cut(&m, h.cutoff); }
+    if (bad != HADA_ERR_NONE) {
+        hada_mipmaps_drop(&m);
+        return bad;
+    }
     # The same chain without its first levels, as long as they are too large. It holds nothing of its own.
     var small: HadaMipmaps;
     memcpy(&small, &m, sizeof(HadaMipmaps));

@@ -25,6 +25,26 @@ fn chain(name: cstring, kind, w, h, alpha, rounds) {
     return hada_image_drop(&im);
 }
 
+# Bending the opacity of every mipmap of 1024 by 1024 texels, so that a cut-out keeps its size.
+fn cut() {
+    var im: HadaImage;
+    var m: HadaMipmaps;
+    hada_image_init(&im);
+    hada_mipmaps_init(&m);
+    hada_image_new(&im, 1024, 1024);
+    for (var i = 0; i < 1048576; i = i + 1) { store32(im.pixels + 4 * i, (i * 2654435761 >> 8 & 255) << 24); }
+    hada_mipmaps(&im, HADA_COLOR, &m);
+    var b = bench_new("keep_cut_1024");
+    for (var i = 0; i < 20; i = i + 1) {
+        bench_start(b);
+        hada_keep_cut(&m, 0.3 + 0.02 * f64_from(i));
+        bench_stop(b);
+    }
+    bench_report(b);
+    hada_mipmaps_drop(&m);
+    return hada_image_drop(&im);
+}
+
 # One pattern at each of 256 by 256 places.
 fn pattern(name: cstring, k) {
     var sum: f64 = 0.0;
@@ -58,6 +78,7 @@ fn main(): i64 {
     chain("mipmaps_256", HADA_COLOR, 256, 256, 255, 50);
     chain("mipmaps_1024", HADA_COLOR, 1024, 1024, 255, 5);
     chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);
+    cut();
     chain("mipmaps_1023", HADA_COLOR, 1023, 1023, 255, 5);
     chain("mipmaps_1024_normal", HADA_NORMAL, 1024, 1024, 255, 5);
     chain("mipmaps_1024_orm", HADA_ORM, 1024, 1024, 255, 5);

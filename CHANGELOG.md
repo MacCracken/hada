@@ -4,11 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`[[pack]]`** in the rules — roughness, metalness and occlusion of every surface go into one file, told by their names: `steel-rough.png` and `steel-metal.png`
+  become `steel-orm.ktx2` ([guide](docs/guides/a-whole-folder.md#several-maps-in-one), [ADR 0016](docs/adr/0016-a-surface-is-packed-whole.md)). A surface that lacks
+  one of its images is an error.
+- **`[[texture]]`** in the rules, and **`hada build --programs`** — a computed texture is made together with all the others, and again when its program or a parameter has
+  changed ([guide](docs/guides/a-whole-folder.md#computed-textures)). Without `--programs` no program is started: the rules may come from a stranger
+  ([ADR 0018](docs/adr/0018-programs-start-only-when-allowed.md)).
+- **`hada check hada.toml`** — looks at every image that the rules build, as the kind that they give it. With `repeats = true` in a rule also at its edges
+  ([guide](docs/guides/a-whole-folder.md#what-looks-wrong)).
+- **`--cutoff`**, and `cutoff` in a rule — a leaf, a fence or another cut-out no longer gets thinner in every smaller copy: each shows as much of it as the image
+  ([ADR 0017](docs/adr/0017-a-cut-out-keeps-its-size.md)).
+
 ### Changed
+- `hada build` makes small images side by side, about twice as fast: 100 icons take 2.8 s instead of 5.1 s on a busy machine (the middle one of seven runs each, in
+  turns; Ryzen 7 5800H at a load of 22, 2026-12-28).
+- `HadaRules.sheet` is `sort` now: a rule, an atlas or a pack.
 - sigil 3.16.2 → 3.14.9, the version that cyrius 6.7.24 ships. The checksums are the same, so nothing is made again. What this and other workarounds leave open is in the [plan](docs/development/plan.md#worked-around-to-be-repaired-later).
 - The [roadmap](docs/development/roadmap.md) has work phases for every release up to 1.0.0. The engine moves from 0.3.0 to 0.6.0, as it waits for kiran's port.
 
 ### Fixed
+- When memory was refused for the name of an atlas, the error blamed the name.
 - [ADR 0014](docs/adr/0014-an-atlas-has-no-seams.md) said that mabda loads no array of textures. It does, without mipmaps.
 
 ## [0.2.0] - 2026-12-28

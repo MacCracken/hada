@@ -28,7 +28,8 @@ is.
 - **Positive** — A slip of the pen, such as `kidn`, can't turn a normal map into a color.
 - **Negative** — A new image with an unusual name stops the build until a rule covers it. `match = "*"` with `kind = "color"` as the first rule avoids that, and is
   then a decision that stands in the file.
-- **Neutral** — An image becomes one file. Maps that are to be packed need `hada pack`, or a program.
+- **Neutral** — An image becomes one file. Maps that are to be packed need `hada pack`, or a program. Since 0.3.0 a `[[pack]]` does it
+  ([ADR 0016](0016-a-surface-is-packed-whole.md)).
 
 ## Alternatives considered
 

@@ -52,15 +52,15 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 *Done when* one `hada.toml` names painted images, maps that are packed, and the oak; one `hada build` makes them all; and another number of rings makes only the
 oak again.
 
-- [ ] **5.1 Packed maps by rules.** `[[pack]]` puts `steel-rough.png` and `steel-metal.png` into one file, for every surface whose images are named like that. Today
-      it takes a call of `hada pack` for each.
-- [ ] **5.2 Computed textures by rules.** `[[texture]]` names a program and its parameters, and its maps are made again when either changes. Before it, a decision:
-      may a file of rules start programs? It may come from a stranger.
-- [ ] **5.3 Checks by rules.** `hada check hada.toml` looks at every image as the kind that its rule gives it, and at the edges of those that are said to repeat.
-- [ ] **5.4 Cut-outs keep their size.** A leaf gets thinner with every level today. With the opacity from which the game shows it, each level keeps as much of the
-      leaf as the first one has ([ADR 0009](../adr/0009-a-mipmap-is-an-exact-average.md)).
-- [ ] **5.5 Many small images at once.** 300 icons take 4.8 s, and more than half of that is waiting: each file is put safely on the disk before the next one
-      begins. Several at a time could halve it. If they don't, it stays as it is.
+- [x] **5.1 Packed maps by rules** (2026-12-28). `[[pack]]` puts `steel-rough.png` and `steel-metal.png` into one file, for every surface whose images are named like
+      that. One that lacks an image is an error.
+- [x] **5.2 Computed textures by rules** (2026-12-28). `[[texture]]` names a program and its parameters, and its maps are made again when either changes. It is started
+      only with `--programs`, as a file of rules may come from a stranger ([ADR 0018](../adr/0018-programs-start-only-when-allowed.md)).
+- [x] **5.3 Checks by rules** (2026-12-28). `hada check hada.toml` looks at every image as the kind that its rule gives it, and at the edges of those that are said to repeat.
+- [x] **5.4 Cut-outs keep their size** (2026-12-28). A leaf got thinner with every level. With the opacity from which the game shows it, each level keeps as much of the
+      leaf as the first one has ([ADR 0017](../adr/0017-a-cut-out-keeps-its-size.md)).
+- [x] **5.5 Many small images at once** (2026-12-28). More than half of the time for 300 icons was waiting: each file was put safely on the disk before the next one
+      began. Several at a time take about half as long.
 - [ ] **Release 0.3.0**
 
 ## 0.4.0 — More surfaces (M6)

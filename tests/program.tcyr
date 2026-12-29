@@ -1,0 +1,390 @@
+# program.tcyr — computed textures by rules: their programs are started only when that is allowed, with the right words,
+# and what they make is looked at. The suite is its own program: started with `build` it is one that does what its
+# parameter `fault` says.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/pictures.cyr"
+include "tests/place.cyr"
+
+# ── the program ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The number that the word --set `name`=... gives, or 0.
+fn given(name: cstring): i64 {
+    for (var i = 3; i + 1 < argc(); i = i + 1) {
+        var word = argv(i + 1);
+        var n = strlen(name);
+        if (streq(argv(i), "--set") == 0 || strlen(word) <= n) { continue; }
+        if (memeq(word, name, n) == 1 && load8(word + n) == 61) { return _hada_whole(word + n + 1, 1000); }
+    }
+    return 0;
+}
+
+# Writes `file` into the folder that the program was given, as `name`.
+fn write_as(file: *HadaBytes, name: cstring) {
+    var path = _hada_path(argv(2), name);
+    if (hada_save(file, path) != HADA_ERR_NONE) { sys_exit_group(9); }
+    return fl_free(path);
+}
+
+# Writes what a program has to write, and does wrong what `fault` says: the exit code.
+fn act(): i64 {
+    var fault = given("fault");
+    if (fault == 1) {                                # says how it was started
+        for (var i = 1; i < argc(); i = i + 1) {
+            if (i == 2) { eprint("FOLDER", 6); } else { eprint(argv(i), strlen(argv(i))); }
+            eprint(" ", 1);
+        }
+        eprint("\nand more\n", 10);
+        return 3;
+    }
+    var png = streq(argv(3), "--png");
+    var names: i64[4];
+    names[0] = "it-color.ktx2";
+    names[1] = "it-normal.ktx2";
+    names[2] = "it-orm.ktx2";
+    names[3] = "another-color.ktx2";
+    if (png == 1) {
+        names[0] = "it-color.png";
+        names[1] = "it-normal.png";
+        names[2] = "it-orm.png";
+    }
+    for (var k = 0; k < 3 + (fault == 2); k = k + 1) {           # 2: a color too many
+        if (fault == 3 && k == 1) { continue; }      # 3: no normals
+        var im: HadaImage;
+        var out: HadaBytes;
+        var told: HadaMade;
+        var h: HadaHow;
+        hada_image_init(&im);
+        hada_bytes_init(&out);
+        memset(&h, 0, sizeof(HadaHow));
+        h.jobs = 1;
+        h.effort = HADA_DRAFT;
+        var kind = HADA_COLOR + k % 3;
+        var side = 16 + 4 * given("more");
+        if (kind == HADA_COLOR) { picture(&im, side, side, 0); } else { surface(&im, side, side, kind, 0); }
+        var as = HADA_AS_KTX2;
+        if (png == 1) { as = HADA_AS_PNG; }
+        hada_make(&im, kind, as, &h, &out, &told);
+        if (fault == 4 && k == 2) { store8(out.data + 1, 0); }   # 4: one that is no such file
+        write_as(&out, names[k]);
+        hada_bytes_drop(&out);
+        hada_image_drop(&im);
+    }
+    if (fault == 5) { return 1; }                    # 5: all is there, and it says that it failed
+    return 0;
+}
+
+# ── the suite ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+var states: i64[4];                                  # how many jobs ended in each state
+var last = 0;                                        # the error of the last job of the texture
+var said: u8[400];                                   # and what its program said
+
+# Runs the rules that `texture` ends, for one image and one texture, as hada build does: how many files were made, or
+# what is wrong with the plan below 0. `starts` 1 allows programs.
+fn builds(texture: cstring, starts): i64 {
+    var text: u8[4096];
+    var parts: i64[8];
+    parts[0] = "from = \"";
+    parts[1] = own("art");
+    parts[2] = "\"\nto = \"";
+    parts[3] = own("out");
+    parts[4] = "\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n[[texture]]\nprogram = \"";
+    parts[5] = argv(0);
+    parts[6] = "\"\nfile = \"wood/oak\"\n";
+    parts[7] = texture;
+    var n = 0;
+    for (var i = 0; i < 8; i = i + 1) {
+        for (var k = 0; load8(parts[i] + k) != 0; k = k + 1) {
+            var c = load8(parts[i] + k);
+            if (c == 92) { c = 47; }                 # Windows takes / as well
+            store8(&text + n, c);
+            n = n + 1;
+        }
+    }
+    var r: HadaRules;
+    var p: HadaPlan;
+    var before: HadaState;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    hada_state_init(&before);
+    p.starts = starts;
+    var bad = hada_rules_parse(&r, &text, n);
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(&p, &r, "."); }
+    memset(&states, 0, 32);
+    if (bad == HADA_ERR_NONE && p.wrong > 0) {
+        var j: *HadaJob = hada_job(&p, 1);
+        bad = j.error;
+    }
+    if (bad == HADA_ERR_NONE) { bad = hada_state_read(&before, p.to); }
+    if (bad == HADA_ERR_NONE) {
+        hada_left_over(&p, &before);
+        for (var i = 0; i < p.count; i = i + 1) {
+            var j: *HadaJob = hada_job(&p, i);
+            hada_do(j, &before, 3);
+            states[j.state] = states[j.state] + 1;
+            last = j.error;
+            if (j.program != 0) { memcpy(&said, hada_program_said(j.program), 400); }
+        }
+        bad = hada_state_write(&p, &before);
+    }
+    hada_state_drop(&before);
+    hada_plan_drop(&p);
+    hada_rules_drop(&r);
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    return states[HADA_JOB_MADE];
+}
+
+# How many files and folders lie in the folder `name`.
+fn entries(name: cstring): i64 { return vec_len(dir_list(str_from(name))); }
+
+# What a file says of itself.
+fn headers() {
+    test_group("what a file says of itself");
+    var im: HadaImage;
+    var out: HadaBytes;
+    var told: HadaMade;
+    var made: HadaMade;
+    var h: HadaHow;
+    hada_image_init(&im);
+    hada_bytes_init(&out);
+    memset(&h, 0, sizeof(HadaHow));
+    h.jobs = 1;
+    h.effort = HADA_DRAFT;
+    picture(&im, 44, 12, 0);
+    var wrong = 0;
+    for (var format = HADA_BC1; format <= HADA_BC7; format = format + 1) {
+        h.format = format;
+        var kind = HADA_COLOR;
+        if (format == HADA_BC4) { kind = HADA_MASK; }
+        if (format == HADA_BC5) { kind = HADA_NORMAL; }
+        if (hada_make(&im, kind, HADA_AS_KTX2, &h, &out, &made) != HADA_ERR_NONE) { wrong = wrong + 1; }
+        if (hada_file_told(&out, HADA_AS_KTX2, &told) != 1) { wrong = wrong + 1; }
+        if (memeq(&told, &made, sizeof(HadaMade)) == 0) { wrong = wrong + 1; }
+        hada_bytes_drop(&out);
+    }
+    assert_eq(wrong, 0, "a KTX2 file of each format: just what was made");
+    h.format = 0;
+    hada_make(&im, HADA_COLOR, HADA_AS_KTX2, &h, &out, &made);
+    assert_eq(hada_file_told(&out, HADA_AS_PNG, &told), 0, "it is no PNG");
+    store32(out.data + 12, 37);
+    assert_eq(hada_file_told(&out, HADA_AS_KTX2, &told), 0, "one without blocks, VK_FORMAT_R8G8B8A8_UNORM");
+    hada_bytes_drop(&out);
+    hada_make(&im, HADA_COLOR, HADA_AS_PNG, &h, &out, &made);
+    assert(hada_file_told(&out, HADA_AS_PNG, &told) == 1 && told.width == 44 && told.height == 12, "a PNG");
+    assert_eq(hada_file_told(&out, HADA_AS_KTX2, &told), 0, "...which is no KTX2 file");
+    for (var n = 0; n < 33; n = n + 1) {
+        out.size = n;
+        wrong = wrong + hada_file_told(&out, HADA_AS_PNG, &told) + hada_file_told(&out, HADA_AS_KTX2, &told);
+    }
+    assert_eq(wrong, 0, "nor is what was cut off");
+    hada_bytes_drop(&out);
+    hada_image_drop(&im);
+    return 0;
+}
+
+# That nothing starts without being allowed.
+fn permission() {
+    test_group("a program that nobody has allowed");
+    assert_eq(builds("", 0), -HADA_ERR_PROGRAM, "is found before anything is written");
+    assert_eq(is_dir(str_from(own("out"))), 0, "...and nothing is");
+    # Whoever takes the jobs without looking at the plan starts none either.
+    var g: HadaProgram;
+    var j: HadaJob;
+    memset(&g, 0, sizeof(HadaProgram));
+    memset(&j, 0, sizeof(HadaJob));
+    g.path = argv(0);
+    g.folder = own("out");
+    j.program = &g;
+    j.as = HADA_AS_KTX2;
+    j.effort = HADA_NORMAL;
+    assert(hada_do(&j, 0, 1) == HADA_ERR_PROGRAM && j.state == HADA_JOB_FAILED, "a job alone starts none");
+    assert_eq(is_dir(str_from(own("out"))), 0, "...nor makes its folder");
+    assert(hada_do(&j, 0, 0) == HADA_ERR_NONE && j.state == HADA_JOB_WAITS, "and it is no small one");
+    return 0;
+}
+
+# What a program makes, and when it is started again.
+fn making() {
+    test_group("three files from a program");
+    assert_eq(builds("", 1), 4, "an image and three maps");
+    assert_eq(entries(own("out")), 3, "a file, a folder and the state, and nothing else");
+    assert_eq(entries(own("out/wood")), 3, "...and three files");
+    assert(builds("", 1) == 0 && states[HADA_JOB_SAME] == 4, "a second time nothing is made");
+    assert_eq(builds("set = { more = 1 }\n", 1), 3, "another parameter makes the texture again, and only that");
+    assert(builds("set = { more = 1 }\n", 1) == 0, "...once");
+    assert_eq(builds("effort = \"best\"\nset = { more = 1 }\n", 1), 3, "another effort as well");
+    assert_eq(builds("", 1), 3, "and back");
+    xunlink(own("out/wood/oak-normal.ktx2"));
+    assert_eq(builds("", 1), 3, "one that is gone brings all three back: they belong together");
+    assert(builds("as = \"png\"\n", 1) == 3 && file_exists(own("out/wood/oak-orm.png")) == 1, "as PNG");
+    var one: HadaBytes;
+    var two: HadaBytes;
+    _hada_load(own("out/wood/oak-color.ktx2"), 65536, &one);
+    _hada_load(own("out/wood/oak-orm.ktx2"), 65536, &two);
+    var a: HadaMade;
+    var b: HadaMade;
+    assert(hada_file_told(&one, HADA_AS_KTX2, &a) == 1 && hada_file_told(&two, HADA_AS_KTX2, &b) == 1
+      && a.width == 16 && a.levels == 5 && b.width == 16, "the very files that it made");
+    hada_bytes_drop(&one);
+    hada_bytes_drop(&two);
+    return 0;
+}
+
+# One of the three jobs by itself, and again.
+fn alone() {
+    test_group("one job of the three alone");
+    var g: HadaProgram;
+    var jobs: HadaJob[3];
+    memset(&g, 0, sizeof(HadaProgram));
+    memset(&jobs, 0, 3 * sizeof(HadaJob));
+    g.path = argv(0);
+    g.folder = own("alone");
+    g.allowed = 1;
+    for (var k = 0; k < 3; k = k + 1) {
+        var j: *HadaJob = _hada_job_at(&jobs + k * sizeof(HadaJob));
+        j.program = &g;
+        j.map = k;
+        j.kind = HADA_COLOR + k;
+        j.as = HADA_AS_KTX2;
+        j.effort = HADA_NORMAL;
+        j.to = own("alone/two.ktx2");
+    }
+    var live = fl_live_count();
+    var two: *HadaJob = _hada_job_at(&jobs + sizeof(HadaJob));
+    assert(hada_do(two, 0, 1) == HADA_ERR_NONE && two.state == HADA_JOB_MADE, "it starts the program");
+    var made: *HadaMade = hada_job_made(two);
+    assert(made.format == HADA_BC5 && file_exists(own("alone/two.ktx2")) == 1, "...and takes the normals");
+    assert_eq(hada_do(two, 0, 1), HADA_ERR_NONE, "a second time it starts it again");
+    g.path = 0;                                      # it isn't the program's to free
+    _hada_program_drop(&g);
+    return assert_eq(fl_live_count(), live, "...and nothing is lost");
+}
+
+# Programs that fail.
+fn faults() {
+    test_group("a program that fails");
+    assert_eq(builds("set = { fault = 1, much = -0.5, tiny = 1e-7 }\n", 1), 0, "makes nothing");
+    assert(states[HADA_JOB_FAILED] == 3 && last == HADA_ERR_RAN, "...of the three");
+    assert_eq(streq(&said, "build FOLDER --effort normal --jobs 3 --set fault=1 --set much=-0.5 --set tiny=1e-7 "), 1,
+      "how it was started, by the first line that it said");
+    assert(builds("as = \"png\"\nset = { fault = 1 }\n", 1) == 0
+      && streq(&said, "build FOLDER --png --jobs 3 --set fault=1 ") == 1, "...and for a PNG");
+    assert(builds("set = { fault = 2 }\n", 1) == 0 && last == HADA_ERR_MAPS, "two colors");
+    assert(builds("set = { fault = 3 }\n", 1) == 0 && last == HADA_ERR_MAPS, "no normals");
+    assert(builds("set = { fault = 4 }\n", 1) == 0 && last == HADA_ERR_MAPS, "one that is no KTX2 file");
+    assert(builds("set = { fault = 5 }\n", 1) == 0 && last == HADA_ERR_RAN, "all of them, and an exit code of 1");
+    assert(load8(&said) == 0, "...of which it says nothing");
+    assert_eq(entries(own("out")), 3, "no folder of a program is left");
+    return 0;
+}
+
+# 1 when the program at `path` is started as `want`, with the signs that Windows has between folders.
+fn starts_as(path: cstring, want: cstring): i64 {
+    var name = _hada_program_name(path);
+    for (var i = 0; load8(name + i) != 0; i = i + 1) { if (load8(name + i) == 92) { store8(name + i, 47); } }
+    return streq(name, want);
+}
+
+# The folders that programs write into.
+fn folders() {
+    test_group("the folder that a program writes into");
+    xmkdir_p(own("out/hada.part-0"), 493);
+    copy("tests/images/ramp.png", own("out/hada.part-0/it-color.ktx2"));
+    copy("tests/images/ramp.png", own("away"));
+    xmkdir_p(own("other"), 493);
+    copy("tests/images/ramp.png", own("other/mine.png"));
+    var links = 0;
+    #ifndef CYRIUS_TARGET_WIN
+    links = xsymlink("../other", own("out/hada.part-1")) == 0;
+    #endif
+    assert_eq(builds("set = { more = 2 }\n", 1), 3, "one that is there already is not taken");
+    assert_eq(file_exists(own("out/hada.part-0/it-color.ktx2")), 1, "...nor emptied");
+    assert_eq(hada_prune_parts(own("out")), 1, "what a stopped build has left can be taken away");
+    assert_eq(is_dir(str_from(own("out/hada.part-0"))), 0, "...gone");
+    assert_eq(file_exists(own("other/mine.png")), 1, "a link that has such a name leads nowhere");
+    if (links == 1) { xunlink(own("out/hada.part-1")); }
+    test_group("which program is meant");
+    assert(starts_as("oak", "./oak") == 1 && starts_as("bin/oak", "./bin/oak") == 1,
+      "never one of the same name elsewhere");
+    assert(starts_as("../oak", "../oak") == 1 && starts_as("/bin/oak", "/bin/oak") == 1, "a path that says so itself");
+    assert(starts_as("..oak", "./..oak") == 1 && starts_as(".oak/oak", "./.oak/oak") == 1,
+      "names may begin with points");
+    var there = _hada_program_path("tests", "images/ramp.png");
+    var gone = _hada_program_path("game", "../oak");
+    assert_eq(streq(there, "tests/images/ramp.png"), 1, "seen from the file of rules");
+    #ifdef CYRIUS_TARGET_WIN
+    assert_eq(streq(gone, "oak.exe"), 1, "on Windows .exe may be left out");
+    assert_eq(starts_as("C:/oak.exe", "C:/oak.exe"), 1, "and a path may begin with a drive");
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    assert_eq(streq(gone, "oak"), 1, "whether it is there or not");
+    #endif
+    fl_free(there);
+    fl_free(gone);
+    return 0;
+}
+
+# Memory that is refused while a texture is planned.
+fn memory() {
+    test_group("memory refused");
+    var r: HadaRules;
+    var p: HadaPlan;
+    hada_rules_init(&r);
+    hada_plan_init(&p);
+    var text = "to = \"out\"\n[[texture]]\nprogram = \"x\"\nfile = \"a\"\n[texture.set]\nb = 1\nc = 2.5\n";
+    assert_eq(hada_rules_parse(&r, text, strlen(text)), HADA_ERR_NONE, "textures alone need no folder of images");
+    var steps = 0;
+    var clean = 1;
+    while (steps < 60) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_plan(&p, &r, ".");
+        fl_fail_after(-1);
+        var count = p.count;
+        hada_plan_drop(&p);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code != HADA_ERR_MEMORY) {
+            assert(code == HADA_ERR_NONE && count == 3, "in the end it is planned");
+            break;
+        }
+        steps = steps + 1;
+    }
+    assert(steps > 15 && steps < 60 && clean == 1, "at each step, and nothing is lost");
+    hada_rules_drop(&r);
+    return 0;
+}
+
+# Runs the suite, or the program.
+fn main() {
+    args_init();
+    if (argc() > 2) {
+        if (streq(argv(1), "build") == 1) {
+            alloc_init();
+            return act();
+        }
+    }
+    begin();
+    headers();
+    memory();
+    own_begin();
+    xmkdir_p(own("art"), 493);
+    copy("tests/images/ramp.png", own("art/a.png"));
+    permission();
+    #ifdef CYRIUS_ARCH_AARCH64
+    # qemu runs this suite, and can start another program only on a machine that is set up for it.
+    println("the programs themselves are tried on the other targets");
+    #endif
+    #ifndef CYRIUS_ARCH_AARCH64
+    making();
+    alone();
+    faults();
+    folders();
+    #endif
+    own_end();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

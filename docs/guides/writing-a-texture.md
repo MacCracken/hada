@@ -83,5 +83,7 @@ What there is to compute with is in [Patterns](patterns.md).
   one function.
 - **Darker is not only less light.** `hada_shade` keeps the hue, and beside warm colors that looks grey. Blend towards a darker, warmer color.
 - **`check` it** after every change to a pattern. It finds a seam in any of the three maps.
+- **Let the build make it.** With a [`[[texture]]`](a-whole-folder.md#computed-textures) in `hada.toml` it is made together with the painted ones, whenever it has
+  changed.
 - **Look at drafts.** `--png --set size=512` takes a third of a second for the oak. In `.ktx2` a draft is fast for colors, and no faster for the normal map: BC5
   knows no efforts.

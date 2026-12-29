@@ -1,7 +1,7 @@
 # samples.cyr — the images whose files the gate looks at: every format and kind, transparency, narrow and tiny ones.
 # Include it after tests/pictures.cyr.
 
-const SAMPLES = 16;
+const SAMPLES = 17;
 
 struct Sample { name; w; h; clear; kind; format; effort; }
 
@@ -25,6 +25,7 @@ fn sample(i, s: *Sample): i64 {
     if (i == 13) { s.name = "bumps"; s.format = HADA_BC7; s.kind = HADA_NORMAL; }
     if (i == 14) { s.name = "height"; s.format = HADA_BC4; s.kind = HADA_HEIGHT; s.w = 20; s.h = 48; s.clear = 1; }
     if (i == 15) { s.name = "few"; s.format = HADA_BC7; }
+    if (i == 16) { s.name = "cut"; s.format = HADA_BC7; }
     if (i == 9) { s.name = "best"; s.format = HADA_BC7; s.effort = HADA_BEST; }
     if (i == 10) { s.name = "draft"; s.format = HADA_BC7; s.effort = HADA_DRAFT; }
     if (i == 8) { s.name = "dot"; s.format = HADA_BC1; s.w = 4; s.h = 4; }
@@ -37,9 +38,12 @@ fn make(s: *Sample, im: *HadaImage, m: *HadaMipmaps, out: *HadaBytes): i64 {
     hada_mipmaps_init(m);
     hada_bytes_init(out);
     var bad = HADA_ERR_NONE;
-    if (s.kind == HADA_COLOR) { bad = picture(im, s.w, s.h, s.clear); }
+    var cut = streq(s.name, "cut");                  # thin twigs that keep their size
+    if (cut == 1) { bad = twigs(im, s.w); }
+    elif (s.kind == HADA_COLOR) { bad = picture(im, s.w, s.h, s.clear); }
     else { bad = surface(im, s.w, s.h, s.kind, s.clear); }
     if (bad == HADA_ERR_NONE) { bad = hada_mipmaps(im, s.kind, m); }
+    if (bad == HADA_ERR_NONE && cut == 1) { bad = hada_keep_cut(m, 0.5); }
     if (bad == HADA_ERR_NONE) {
         var o: HadaOptions;
         hada_options(&o, m, s.effort);

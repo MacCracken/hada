@@ -25,6 +25,7 @@ responsibly through **GitHub Security Advisories**:
 
 This policy covers the hada library and its command. Files from others are the main risk: `hada` reads images that may be hostile, such as a small
 file that claims to be a huge picture. A computed texture is a program, so building someone else's runs their code; that is by design.
+A file of rules can name such programs, and `hada build` starts none of them without `--programs`. A way around that is a vulnerability.
 Vulnerabilities in dependencies should be reported to the respective upstream projects.
 
 ## Disclosure

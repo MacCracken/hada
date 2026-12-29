@@ -41,16 +41,21 @@ fn _hada_param_find(p: *HadaParams, name, n): i64 {
     return -1;
 }
 
-# 1 when `s` can be typed as a name: letters, digits, _ and -, beginning with a letter.
-fn _hada_name_ok(s): i64 {
-    if (s == 0) { return 0; }
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+# 1 when the `n` bytes at `s` can be typed as a name: letters, digits, _ and -, beginning with a letter.
+fn _hada_name_fits(s, n): i64 {
+    for (var i = 0; i < n; i = i + 1) {
         var c = load8(s + i);
         var letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
         var other = (c >= 48 && c <= 57) || c == 95 || c == 45;
         if (letter == 0 && (other == 0 || i == 0)) { return 0; }
     }
-    return load8(s) != 0;
+    return n > 0;
+}
+
+# The same for a text.
+fn _hada_name_ok(s): i64 {
+    if (s == 0) { return 0; }
+    return _hada_name_fits(s, strlen(s));
 }
 
 # Adds a parameter: an error code.
