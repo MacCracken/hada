@@ -23,7 +23,8 @@ for seams.
 - **Positive** — Texels don't know each other, so several processes share the work and the bytes stay the same.
 - **Negative** — A texel can't look at its neighbours. What needs them, such as blur or worn edges, has to come from a pattern. Since 0.4.0 it can know how it lies
   among them ([ADR 0019](0019-heights-first.md)).
-- **Neutral** — A graph of nodes can come later as a second way in, and write such a program.
+- **Neutral** — A graph of nodes can come later as a second way in, and write such a program. Decided on 2026-12-29: it is a list of steps
+  ([ADR 0023](0023-programs-and-lists.md)).
 
 ## Alternatives considered
 

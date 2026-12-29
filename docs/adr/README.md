@@ -43,3 +43,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0020](0020-a-texture-inside-another-program.md) | A texture is built into the program that shows it | — |
 | [0021](0021-small-first-in-threads.md) | Maps follow a slider: small first, made by threads | — |
 | [0022](0022-the-build-is-one-call.md) | The build is one call, in place or in the background | — |
+| [0023](0023-programs-and-lists.md) | A texture is written as a program, or made in the window as a list | — |

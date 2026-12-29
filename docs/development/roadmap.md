@@ -90,11 +90,14 @@ of the same release. This is what the frontend needs from hada.
       into PNG takes twice as long as computing them, so a window has to take the pixels.
 - [x] **7.3 The build as one call** (2026-12-29), which says how far it is and can be stopped, in place or in the background. The loop was in the command, and whoever builds a
       folder would have had to write it again ([ADR 0022](../adr/0022-the-build-is-one-call.md)).
-- [ ] **7.4 A decision**: is a texture from the window a program, a graph of nodes, or both? katachi has the same question about models (its phase 7.2), and there should
-      be one answer.
+- [x] **7.4 A decision** (2026-12-29): what is written is a program, and what is made in the window is saved as a list of steps. The same goes for katachi's models, its
+      phase 7.2 ([ADR 0023](../adr/0023-programs-and-lists.md)).
 - [ ] **6.4 Heights with 16 bits**, moved here from 0.4.0. They are cut down to 8 when they are read, and gentle slopes come in steps. It needs chitra to keep them (T5); 1.4.2 doesn't, and
       it is the newest (2026-12-29).
 - [ ] **Release 0.5.0**
+
+Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the
+window does.
 
 ## 0.6.0 — In the engine (M8)
 

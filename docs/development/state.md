@@ -36,7 +36,8 @@
 - **Phase 7.1 is done**, not released yet: another program includes a texture and gets its maps in memory ([guide](../guides/in-another-program.md)).
 - **Phase 7.2 is done**, not released yet: the maps follow a slider, small ones first, made by threads while the window goes on drawing.
 - **Phase 7.3 is done**, not released yet: a whole build is one call, which a window can follow and stop ([guide](../guides/a-whole-folder.md#from-another-program)).
-- **Next: 7.4**, a decision: is a texture from the window a program, a graph of nodes, or both ([roadmap](roadmap.md))? 6.4 still waits for chitra.
+- **7.4 is decided**: what is made in the window is saved as a list of steps, beside the programs ([ADR 0023](../adr/0023-programs-and-lists.md)).
+- **Next: 6.4**, heights with 16 bits, once chitra has released the call for them ([roadmap](roadmap.md)). Then 0.5.0.
 
 ## Toolchain
 
