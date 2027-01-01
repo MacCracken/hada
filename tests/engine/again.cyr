@@ -1,0 +1,132 @@
+# again.cyr — kiran's shelf with the changes that hada asks for (docs/development/requests/kiran-2.0.0.md): a picture that
+# has changed is read again, and a KTX2 file is a picture. It needs no graphics card. scripts/engine.sh builds it from
+# kiran's release, and runs it in a folder with solid.png, other.png, clear.png, and the KTX2 files that hada makes of
+# them. The exit code is how many of its checks failed.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/soorat-gltf.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "lib/kiran-models.cyr"
+
+var failed = 0;
+
+# One check.
+fn check(right, what: cstring): i64 {
+    if (right == 1) { return 1; }
+    failed = failed + 1;
+    print("FAILED: ", 8);
+    println(what);
+    return 0;
+}
+
+# Makes the file `to` a copy of `from`.
+fn copy(from: cstring, to: cstring): i64 {
+    var n = 0;
+    var bytes = file_read_whole_a(fl_allocator(), from, 1 << 20, &n);
+    if (bytes == 0) { return 0; }
+    var right = file_write_atomic(to, bytes, n) == 0;
+    fl_free(bytes);
+    return right;
+}
+
+# The number of a picture on the shelf, or -1.
+fn number(s: *KiranShelf, path: cstring): i64 {
+    var err: KiranError;
+    var t, v = kiran_shelf_picture(s, str_from(path), &err);
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# The same for one that is read again.
+fn again(s: *KiranShelf, path: cstring): i64 {
+    var err: KiranError;
+    var t, v = kiran_shelf_picture_again(s, str_from(path), &err);
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# The first pixel of a picture.
+fn first(s: *KiranShelf, id): i64 {
+    var p: *KiranShelfPicture = kiran_shelf_pixels(s, id);
+    if (p == 0) { return -1; }
+    return load32(p.pixels);
+}
+
+# A picture that changes, breaks and comes back.
+fn changes(s: *KiranShelf) {
+    copy("solid.png", "now.png");
+    var other = number(s, "other.png");
+    var id = number(s, "now.png");
+    var p: *KiranShelfPicture = kiran_shelf_pixels(s, id);
+    var before = first(s, id);
+    var version = p.version;
+    var bytes = s.picture_bytes;
+    check(id == 2 && p.width == 16 && bytes == 2 * 4 * 16 * 16, "two pictures of 16 by 16");
+    check(again(s, "nobody.png") == 0, "a picture that nobody shows isn't read");
+    copy("other.png", "now.png");
+    check(again(s, "now.png") == id, "it keeps its number");
+    p = kiran_shelf_pixels(s, id);
+    check(first(s, id) == first(s, other) && first(s, id) != before, "it is the other picture now");
+    check(p.version == version + 1 && s.picture_bytes == bytes, "in the next version, and takes the same room");
+    check(number(s, "now.png") == id && vec_len(s.pictures) == 2, "it is there once");
+
+    # What filters have made of it goes; of other pictures it stays.
+    var said: KiranFilterSaid;
+    memset(&said, 0, sizeof(KiranFilterSaid));
+    var of_now = _kiran_shelf_add_changed(s, id, &said, 1, fl_alloc(64), 4, 4);
+    var of_other = _kiran_shelf_add_changed(s, other, &said, 1, fl_alloc(64), 4, 4);
+    again(s, "now.png");
+    check(kiran_shelf_pixels(s, of_now) == 0 && kiran_shelf_pixels(s, of_other) != 0, "only its own filtered picture goes");
+    check(s.changed_bytes == 64, "...and its room is free");
+
+    version = kiran_shelf_pixels(s, id).version;
+    file_write_atomic("now.png", "no picture", 10);
+    check(again(s, "now.png") == 0 && first(s, id) == first(s, other), "a broken one is passed over");
+    xunlink("now.png");
+    check(again(s, "now.png") == 0 && first(s, id) == first(s, other), "and one that is gone");
+    check(kiran_shelf_pixels(s, id).version == version && s.picture_bytes == bytes, "nothing has changed then");
+    return 0;
+}
+
+# KTX2 files among the others.
+fn packed(s: *KiranShelf) {
+    var bytes = s.picture_bytes;
+    var solid = number(s, "solid.ktx2");
+    var p: *KiranShelfPicture = kiran_shelf_shown(s, solid);
+    check(p != 0 && kiran_shelf_pixels(s, solid) == 0, "a KTX2 file is shown, and has no pixels");
+    if (p == 0) { return 0; }
+    check(p.width == 16 && p.height == 16 && p.through == 0, "16 by 16, and solid by its mark");
+    check(s.picture_bytes == bytes + p.size, "it takes the room of its file");
+    check(kiran_shelf_shown(s, number(s, "clear.ktx2")).through == 1, "one without the mark may be seen through");
+    check(kiran_shelf_shown(s, number(s, "draft.ktx2")).through == 0, "BC1 without opacity is solid");
+    check(kiran_asset_kind_of("ktx2") == KIRAN_ASSET_TEXTURE, "a texture by its name");
+    copy("solid.ktx2", "now.ktx2");
+    var id = number(s, "now.ktx2");
+    copy("solid.png", "now.ktx2");
+    check(again(s, "now.ktx2") == id && kiran_shelf_pixels(s, id) != 0, "a PNG in its place has pixels");
+    copy("clear.ktx2", "now.ktx2");
+    check(again(s, "now.ktx2") == id && kiran_shelf_pixels(s, id) == 0, "and the other way round");
+    bytes = s.picture_bytes;
+    file_write_atomic("now.ktx2", kiran_shelf_shown(s, solid).file, 40);
+    check(again(s, "now.ktx2") == 0 && s.picture_bytes == bytes, "one that is cut off is passed over");
+    return 0;
+}
+
+# The checks.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    var s: KiranShelf;
+    if (kiran_shelf_init(&s) == 0) { return 1; }
+    changes(&s);
+    packed(&s);
+    kiran_shelf_drop(&s);
+    check(fl_poison_violations() == 0, "no write outside a block or after its end");
+    if (failed == 0) { println("pictures are read again, and KTX2 files are pictures"); }
+    return failed;
+}
+
+var r = main();
+sys_exit_group(r);

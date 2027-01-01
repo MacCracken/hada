@@ -1,0 +1,75 @@
+--- a/shaders/model.wgsl
++++ b/shaders/model.wgsl
+@@ -83,7 +83,7 @@
+     normal_scale: f32,
+     occlusion_strength: f32,
+     alpha_mode: u32,
+-    _pad0: f32,
++    normal_parts: u32,
+     _pad1: f32,
+     _pad2: f32,
+ }
+@@ -545,7 +545,11 @@
+     if dot(b, up) < 0.0 {
+         b = -b;
+     }
+-    let m = (texel * 2.0 - 1.0) * vec3<f32>(material.normal_scale, material.normal_scale, 1.0);
++    var arrow = texel * 2.0 - 1.0;
++    if material.normal_parts == 2u {
++        arrow.z = sqrt(max(1.0 - dot(arrow.xy, arrow.xy), 0.0));
++    }
++    let m = arrow * vec3<f32>(material.normal_scale, material.normal_scale, 1.0);
+     return normalize(t * m.x + b * m.y + ng * m.z);
+ }
+ 
+--- a/src/model_pipeline.cyr
++++ b/src/model_pipeline.cyr
+@@ -42,6 +42,7 @@
+ fn _sr_mm_fill(m, uniforms, out) {
+     memcpy(out, uniforms, 64);
+     if (load64(m + 32) == 0) { store32(out + 40, 0); }
++    store32(out + 52, load64(m + 32));
+     return out;
+ }
+ 
+@@ -73,7 +74,8 @@
+     if (two_sided == 1) { store64(m + 16, 1); }
+     store64(m + 24, _sr_mm_cut(uniforms));
+     store64(m + 40, load32(uniforms + 48) == SR_ALPHA_MODE_BLEND);
+-    if (load64(pictures + 16) != 0) { store64(m + 32, 1); }
++    var bumps = load64(pictures + 16);
++    if (bumps != 0) { store64(m + 32, 1 + (gpu_texture_format(ctx, load64(bumps)) == MABDA_TEXFMT_BC5)); }
+     var u: u8[64];
+     store64(m, _sr_uniform_buffer(ctx, _sr_mm_fill(m, uniforms, &u), 64));
+     var g = 0;
+--- a/src/texture.cyr
++++ b/src/texture.cyr
+@@ -184,6 +184,28 @@
+     return Ok(v);
+ }
+ 
++# A texture from the len bytes of a KTX2 file at bytes, with sampler (owned): its blocks go to the card as they are, with
++# every level that the file has, and whether they are sRGB-encoded colour is what the file says. Ok(an SrTexture) or
++# Err(SR_ERR_TEXTURE) for a file that mabda refuses, for several layers or faces, or a side past the device's limit; on
++# an Err the sampler is released.
++fn SrTexture_from_ktx2(ctx, bytes, len, sampler): Result {
++    var tex = 0;
++    var side = _sr_max_texture_side(ctx);
++    var t = fl_alloc(sizeof(SrTexture));
++    if (t != 0 && len >= 80 && load32(bytes + 32) <= 1 && load32(bytes + 36) == 1 && load32(bytes + 20) <= side
++      && load32(bytes + 24) <= side) { tex = gpu_texture_load_ktx2(ctx, bytes, len); }
++    if (tex == 0) {
++        if (t != 0) { fl_free(t); }
++        if (sampler != 0) { gpu_sampler_object_release(ctx, sampler); }
++        return Err(SR_ERR_TEXTURE);
++    }
++    store64(t, tex);
++    store64(t + 8, sampler);
++    store64(t + 16, gpu_texture_width(ctx, tex));
++    store64(t + 24, gpu_texture_height(ctx, tex));
++    return Ok(t);
++}
++
+ # A bind group for t in layout (a mabda bind group layout): its texture at binding 0 and its sampler at binding 1, the
+ # layout of SpritePipeline's texture group; mabda's handle, or 0 when it is refused. Mirrors `Texture::bind_group`.
+ fn SrTexture_bind_group(t, ctx, layout): i64 {

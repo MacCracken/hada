@@ -4,10 +4,10 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh elf fuzz         # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, engine, fuzz and load. It needs qemu-aarch64
-# and wine for the other targets, Khronos's ktx, on the PATH or in $KTX, for `load` what scripts/build-load.sh names, and
-# a graphics card or Mesa's software driver, and for `engine` once a way to GitHub. At home what is missing is skipped by
-# name; with $CI set, as on GitHub, that is a failure.
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, engine, shelf, fuzz, load and scene. It needs
+# qemu-aarch64 and wine for the other targets, Khronos's ktx, on the PATH or in $KTX, for `load` and `scene` what
+# scripts/build-load.sh names, and a graphics card or Mesa's software driver, and for `engine`, `shelf` and `scene` once a
+# way to GitHub. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a failure.
 #
 # A change to the bytes of a mipmap or a file fails `bytes`. When it is meant, say so in the CHANGELOG and run
 #   bash scripts/gates.sh golden
@@ -25,7 +25,7 @@ skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 part_hygiene() {
     local f
     cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
-    for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr scripts/probes/src/*.cyr; do
+    for f in src/*.cyr programs/*.cyr examples/*.cyr tests/*.*cyr tests/gpu/*.cyr tests/engine/*.cyr scripts/probes/src/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
     done
     # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
@@ -712,6 +712,21 @@ PY
         echo "a game with kiran's list of steps makes the files of hada convert on $name"
     done
 }
+# The same files in kiran itself, with the changes that hada asks it and soorat for: scripts/engine.sh.
+part_shelf() {
+    local targets=elf
+    if have qemu-aarch64; then targets="$targets aarch64"; else skip qemu-aarch64; fi
+    if have wine; then wine_ready shelf; targets="$targets pe"; else skip wine; fi
+    TARGETS=$targets bash scripts/engine.sh shelf || bad "kiran's shelf"
+}
+part_scene() {
+    local r
+    if [ ! -f "${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a" ]; then skip "mabda with wgpu-native"; return; fi
+    bash scripts/engine.sh scene
+    r=$?
+    [ $r -ne 77 ] || { skip "graphics card or software driver"; return; }
+    [ $r -eq 0 ] || bad "a scene in kiran"
+}
 part_fuzz() {
     cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
     grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
@@ -724,7 +739,7 @@ if [ "${1:-}" = golden ]; then
 fi
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine fuzz load)
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine shelf fuzz load scene)
 cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do

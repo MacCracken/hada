@@ -1,0 +1,54 @@
+--- a/src/shelf.cyr
++++ b/src/shelf.cyr
+@@ -524,6 +524,51 @@
+     return Ok(id);
+ }
+ 
++# Reads the picture in this file again, as somebody has changed it: `Ok` with its number, or with 0 when it isn't on
++# the shelf, or when the file can't be read now. Then the one from before stays, and the log says why. Whoever shows it
++# shows the new one from the next frame on, and what filters had made of it goes. `Err` without memory.
++fn kiran_shelf_picture_again(s: *KiranShelf, path: Str, err: *KiranError): Result {
++    var id = 0;
++    for (var i = 0; i < vec_len(s.pictures) && id == 0; i += 1) {
++        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
++        if (p.path != 0 && str_eq(p.path, path) == 1) { id = i + 1; }
++    }
++    if (id == 0) { return Ok(0); }
++    var why: KiranError;
++    var n: i64[1];
++    n[0] = 0;
++    var t, v = kiran_asset_path_check(path, &why);
++    if (t == Ok) { t, v = _kiran_file_read(_kiran_text_c(path), KIRAN_ASSET_MOST, &n, &why); }
++    if (t == Err && v == KIRAN_ERR_OUT_OF_MEMORY) { return _kiran_fail_memory(err); }
++    if (t == Err) {
++        _kiran_shelf_warn("a picture can't be read again", path, kiran_error_text(&why));
++        return Ok(0);
++    }
++    # The new one is put behind the others first, so that the old one is there until all has gone well.
++    var last = _kiran_shelf_add_picture(s, v, n[0], path, _KIRAN_PICTURE_MOST);
++    if (v != 0) { fl_free(v); }
++    if (last == 0) { return _kiran_fail_memory(err); }
++    var old: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
++    var gone: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, last - 1));
++    if (gone.why == _KIRAN_PICTURE_RIGHT) {
++        gone.version = old.version + 1;
++        vec_set(s.pictures, id - 1, gone);
++        gone = old;
++        for (var i = 0; i < vec_len(s.changed); i += 1) {
++            var c: *KiranShelfChanged = _kiran_shelf_changed(vec_get(s.changed, i));
++            if (c.of == id && c.many >= 0) { _kiran_shelf_let_go(s, c); }
++        }
++    } else {
++        _kiran_picture_warn(gone);
++        id = 0;
++    }
++    vec_truncate(s.pictures, last - 1);
++    s.picture_bytes = s.picture_bytes - 4 * gone.width * gone.height;
++    _kiran_shelf_empty(gone);
++    fl_free(gone);
++    return Ok(id);
++}
++
+ # ── models ────────────────────
+ 
+ # The number of picture `of` of a model, which is put on the shelf if it isn't there. `known` is a map_u64 with the

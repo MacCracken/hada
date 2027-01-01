@@ -1,0 +1,228 @@
+--- a/src/assets.cyr
++++ b/src/assets.cyr
+@@ -95,7 +95,7 @@
+ #must_use
+ fn _kiran_asset_kind(p, n): i64 {
+     if (_kiran_is_word(p, n, "png") | _kiran_is_word(p, n, "jpg") | _kiran_is_word(p, n, "jpeg")
+-        | _kiran_is_word(p, n, "bmp") | _kiran_is_word(p, n, "tga")) {
++        | _kiran_is_word(p, n, "bmp") | _kiran_is_word(p, n, "tga") | _kiran_is_word(p, n, "ktx2")) {
+         return KIRAN_ASSET_TEXTURE;
+     }
+     if (_kiran_is_word(p, n, "wav") | _kiran_is_word(p, n, "ogg") | _kiran_is_word(p, n, "mp3")
+--- a/src/card.cyr
++++ b/src/card.cyr
+@@ -288,7 +288,7 @@
+ # Puts the picture with this number on the card as one for the screen, if it isn't there as it is by now. Returns 1,
+ # or 0 when there is none, or the card doesn't take it.
+ fn _kiran_card_image(c: *KiranCard, id): i64 {
+-    var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, id);
++    var p: *KiranShelfPicture = kiran_shelf_shown(c.shelf, id);
+     if (p == 0 || _kiran_card_takes(c, p) == 0) { return 0; }
+     if (id > c.image_room) {
+         var room = 2 * id + 16;
+@@ -302,7 +302,10 @@
+     }
+     var at = c.image_versions + 8 * (id - 1);
+     if (SrTextureCache_contains(c.images, id) == 1 && load64(at) == p.version) { return 1; }
+-    var t, v = SrTexture_from_rgba(c.ctx, p.pixels, 4 * p.width * p.height, p.width, p.height);
++    var t = Err;
++    var v = 0;
++    if (p.file != 0) { t, v = SrTexture_from_ktx2(c.ctx, p.file, p.size, sr_create_default_sampler(c.ctx)); }
++    else { t, v = SrTexture_from_rgba(c.ctx, p.pixels, 4 * p.width * p.height, p.width, p.height); }
+     if (is_ok(t) == 0) { return 0; }
+     store64(at, p.version);
+     var u, layout = SrSpritePipeline_texture_bind_group_layout(c.sprite_pipe);
+@@ -315,7 +318,7 @@
+ # what is beyond its edges. Returns a *KiranCardTexture that is used once more now; 0 when there is none, or it is one
+ # that the card doesn't take, and the surface does without; or -1 without memory.
+ fn _kiran_card_texture(c: *KiranCard, id, plain, edge): i64 {
+-    var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, id);
++    var p: *KiranShelfPicture = kiran_shelf_shown(c.shelf, id);
+     if (p == 0 || _kiran_card_takes(c, p) == 0) { return 0; }
+     for (var i = 0; i < vec_len(c.textures); i += 1) {
+         var there: *KiranCardTexture = _kiran_as<KiranCardTexture>(vec_get(c.textures, i));
+@@ -341,7 +344,8 @@
+         var bytes = 4 * p.width * p.height;
+         var t = Err;
+         var v = 0;
+-        if (plain == 1) { t, v = SrTexture_from_rgba_linear(c.ctx, p.pixels, bytes, p.width, p.height, sampler); }
++        if (p.file != 0) { t, v = SrTexture_from_ktx2(c.ctx, p.file, p.size, sampler); }
++        elif (plain == 1) { t, v = SrTexture_from_rgba_linear(c.ctx, p.pixels, bytes, p.width, p.height, sampler); }
+         else { t, v = SrTexture_from_rgba_with_sampler(c.ctx, p.pixels, bytes, p.width, p.height, sampler); }
+         one.texture = _kiran_card_got(t, v);
+     }
+@@ -394,7 +398,7 @@
+ # In which versions the pictures of a surface are, 0 for none, into the numbers at `out`.
+ fn _kiran_card_versions(c: *KiranCard, s: *KiranShelfSurface, out: *i64): i64 {
+     for (var k = 0; k < KIRAN_PICTURES; k += 1) {
+-        var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, s.pictures[k]);
++        var p: *KiranShelfPicture = kiran_shelf_shown(c.shelf, s.pictures[k]);
+         out[k] = 0;
+         if (p != 0) { out[k] = p.version; }
+     }
+@@ -1223,7 +1227,7 @@
+     for (var i = 0; i < n; i += 1) {
+         var one = SrSpriteBatch_get(r.sprites, i);
+         var id = load64(one);
+-        if (_kiran_card_image(c, id) == 1 || kiran_shelf_pixels(c.shelf, id) == 0) { continue; }
++        if (_kiran_card_image(c, id) == 1 || kiran_shelf_shown(c.shelf, id) == 0) { continue; }
+         # Without its picture on the card there would be a white patch.
+         store32(one + offsetof(SrSprite, color) + 12, 0);
+     }
+--- a/src/shelf.cyr
++++ b/src/shelf.cyr
+@@ -34,8 +34,11 @@
+ # can't be read `pixels` is 0, and `why` says why nobody sees it. When `through` is 1 there are some that aren't quite
+ # solid. Each time that its number has gone to another picture `version` is one more. `own` is where its pixels are
+ # when they are the shelf's own.
++#
++# One from a KTX2 file has no pixels. Its `size` bytes are at `file`, blocks that only a graphics card reads
++# (kiran_shelf_shown). Filters pass over it.
+ struct KiranShelfPicture {
+-    path: Str; pixels; width; height; image; through; version; own; why: KiranPictureWhy; model: Str;
++    path: Str; pixels; width; height; image; through; version; own; why: KiranPictureWhy; model: Str; file; size;
+ }
+ 
+ # A picture as filters have made it: of which one, by what list of filters, a KiranFilterSaid for each of `many`, its
+@@ -155,6 +158,7 @@
+     if (p.image != 0) { chitra_image_free(p.image); }
+     if (p.path != 0) { _kiran_text_free(p.path); }
+     fl_free(p.own);
++    fl_free(p.file);
+     var version = p.version;
+     memset(p, 0, sizeof(KiranShelfPicture));
+     p.version = version + 1;
+@@ -177,6 +181,14 @@
+     if (p.pixels == 0) { return _kiran_shelf_picture(0); }
+     return p;
+ }
++# The picture with this number, with pixels or from a KTX2 file, or 0 for one that can't be seen.
++#must_use
++fn kiran_shelf_shown(s: *KiranShelf, id): *KiranShelfPicture {
++    if (id < 1 || id > vec_len(s.pictures)) { return _kiran_shelf_picture(0); }
++    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
++    if (p.pixels == 0 && p.file == 0) { return _kiran_shelf_picture(0); }
++    return p;
++}
+ # The surface with this number, or 0: then it is white, no metal, and half rough, as a KiranMaterial begins.
+ #must_use
+ fn kiran_shelf_surface(s: *KiranShelf, id): *KiranShelfSurface {
+@@ -346,7 +358,50 @@
+     }
+     return p.through;
+ }
+-# Puts a picture on it, from the bytes of a PNG, JPEG, BMP or GIF file, or from none, with this path or 0, and with at
++# How many bytes a picture takes: its pixels, or its file.
++#must_use
++fn _kiran_picture_bytes(p: *KiranShelfPicture): i64 {
++    if (p.file != 0) { return p.size; }
++    return 4 * p.width * p.height;
++}
++# Whether these are the bytes of a KTX2 file, by the twelve that each begins with.
++#must_use
++fn _kiran_is_ktx2(bytes, len): i64 {
++    return len >= 80 && load64(bytes) == 0xBB30322058544BAB && load32(bytes + 8) == 0x0A1A0A0D;
++}
++# Whether a KTX2 file says that one can't see through it: KTXswizzle is "rgb1", which hada writes for solid colours,
++# or the format is BC1 without opacity. Without a word of it one may.
++#must_use
++fn _kiran_ktx2_solid(bytes, len): i64 {
++    var format = load32(bytes + 12);
++    if (format == 131 || format == 132) { return 1; }
++    var at = load32(bytes + 56);
++    var end = at + load32(bytes + 60);
++    while (end <= len && at + 20 <= end) {
++        var n = load32(bytes + at);
++        if (n == 16 && memeq(bytes + at + 4, "KTXswizzle\0rgb1\0", 16) == 1) { return 1; }
++        at = at + 4 + ((n + 3) & ~3);
++    }
++    return 0;
++}
++# Takes a KTX2 file into a picture. Here only the beginning is looked at; the rest mabda checks when it goes to the
++# card. Returns 1, or 0 without memory.
++fn _kiran_picture_take(p: *KiranShelfPicture, bytes, len, most): i64 {
++    var wide = load32(bytes + 20);
++    var high = load32(bytes + 24);
++    if (wide < 1 || high < 1) { p.why = _KIRAN_PICTURE_BROKEN; }
++    elif (len > most) { p.why = _KIRAN_PICTURE_NO_ROOM; }
++    if (p.why != _KIRAN_PICTURE_RIGHT) { return 1; }
++    p.file = fl_alloc(len);
++    if (p.file == 0) { return 0; }
++    memcpy(p.file, bytes, len);
++    p.size = len;
++    p.width = wide;
++    p.height = high;
++    p.through = _kiran_ktx2_solid(bytes, len) == 0;
++    return 1;
++}
++# Puts a picture on it, from the bytes of a PNG, JPEG, BMP, GIF or KTX2 file or none, with this path or 0, and with at
+ # most so many bytes of pixels. Returns its number, or 0 without memory. One that can't be read has a number as well,
+ # no pixels, and why.
+ fn _kiran_shelf_add_picture(s: *KiranShelf, bytes, len, path: Str, most): i64 {
+@@ -362,7 +417,13 @@
+             return 0;
+         }
+     }
+-    if (len > 0) {
++    if (_kiran_is_ktx2(bytes, len) == 1) {
++        if (_kiran_picture_take(p, bytes, len, most) == 0) {
++            if (p.path != 0) { _kiran_text_free(p.path); }
++            fl_free(p);
++            return 0;
++        }
++    } elif (len > 0) {
+         var why: i64[1];
+         p.image = chitra_image_decode_budget_via(fl_allocator(), bytes, len, most, &why);
+         if (p.image != 0) {
+@@ -380,11 +441,12 @@
+         }
+     }
+     if (vec_push_a(fl_allocator(), s.pictures, p) >= 0) {
+-        s.picture_bytes = s.picture_bytes + 4 * p.width * p.height;
++        s.picture_bytes = s.picture_bytes + _kiran_picture_bytes(p);
+         return vec_len(s.pictures);
+     }
+     if (p.image != 0) { chitra_image_free(p.image); }
+     if (p.path != 0) { _kiran_text_free(p.path); }
++    fl_free(p.file);
+     fl_free(p);
+     return 0;
+ }
+@@ -563,7 +625,7 @@
+         id = 0;
+     }
+     vec_truncate(s.pictures, last - 1);
+-    s.picture_bytes = s.picture_bytes - 4 * gone.width * gone.height;
++    s.picture_bytes = s.picture_bytes - _kiran_picture_bytes(gone);
+     _kiran_shelf_empty(gone);
+     fl_free(gone);
+     return Ok(id);
+@@ -667,7 +729,7 @@
+     for (var i = meshes; i < vec_len(s.meshes); i += 1) { kiran_shelf_remove_mesh(s, i + 1); }
+     for (var i = pictures; i < vec_len(s.pictures); i += 1) {
+         var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
+-        s.picture_bytes = s.picture_bytes - 4 * p.width * p.height;
++        s.picture_bytes = s.picture_bytes - _kiran_picture_bytes(p);
+         _kiran_shelf_empty(p);
+     }
+     if (m.path != 0) { _kiran_text_free(m.path); }
+--- a/src/stage.cyr
++++ b/src/stage.cyr
+@@ -395,7 +395,7 @@
+     if (m.texture != 0) { one.pictures[KIRAN_PICTURE_COLOR] = _kiran_stage_shown(w, shelf, entity, m.texture, err)?; }
+     # A KiranMaterial doesn't say whether one can see through it. That is so when its colour or its picture isn't
+     # solid.
+-    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, one.pictures[KIRAN_PICTURE_COLOR]);
++    var shown: *KiranShelfPicture = kiran_shelf_shown(shelf, one.pictures[KIRAN_PICTURE_COLOR]);
+     if (one.color[3] < 1.0 || (shown != 0 && shown.through == 1)) { one.through = KIRAN_THROUGH_PARTLY; }
+     var id = kiran_shelf_surface_like(shelf, &one);
+     if (id == 0) { return _kiran_fail_memory(err); }
+@@ -460,7 +460,7 @@
+ # Puts together what is to be drawn of a picture, of `m`, which is where its entity is. Returns 1, or 0 when there is
+ # nothing to be seen of it.
+ fn _kiran_stage_picture(w: *KiranWorld, shelf: *KiranShelf, entity, p: *KiranPicture, id, out: *KiranSprite): i64 {
+-    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, id);
++    var shown: *KiranShelfPicture = kiran_shelf_shown(shelf, id);
+     if (shown == 0) { return 0; }
+     var m: *f32 = _kiran_stage_place(w, entity);
+     out.texture_id = id;

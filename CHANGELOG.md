@@ -9,6 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without smaller copies. Below 50 it is a draft, from 95 on best. A format that can't hold a picture gives way to one that can ([guide](docs/guides/in-an-engine.md),
   [ADR 0025](docs/adr/0025-an-engine-asks-in-its-own-words.md)).
 - `hada_effort_for` and `hada_format_named`, the single words, and the error `HADA_ERR_QUALITY`.
+- **Requests with tried code**: for [kiran](docs/development/requests/kiran-2.0.0.md), that a changed picture is read again and a KTX2 file is a picture, and for soorat, that a material takes
+  one (an issue there).
+- The gate builds a game with kiran's released bundle, and a scene with these changes: a wall with KTX2 files looks as with PNG files, and a changed image is seen while the scene runs.
 - **`hada_build_follow`** — an engine or a window builds again whenever an image, a rule or a program changes, and is told which files to load. It never waits, and leaves a file alone
   that is still being written ([guide](docs/guides/a-whole-folder.md#while-the-program-runs), [ADR 0024](docs/adr/0024-times-say-when-to-look.md)).
 

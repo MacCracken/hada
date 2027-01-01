@@ -44,7 +44,7 @@ Checked in the sources of all repositories on 2026-12-27.
 | Write KTX2 | mabda's tests build some by hand | the writer |
 | Normal maps from heights, several maps in one image, atlases | — | all |
 | Noise | hisab | patterns: rings, grain, bricks |
-| Something that runs the steps by kind | — | all. kiran's `PreprocessPipeline` only writes a log line, and its port keeps it so |
+| Something that runs the steps by kind | — | all. kiran's `PreprocessPipeline` only writes a log line, and its port kept it so |
 
 ### 1.3 What the compressors cost
 
@@ -108,7 +108,7 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M5 Everything in one build** ✅ | packed maps, computed textures and checks by the same rules; cut-outs that keep their size | one build makes painted, packed and computed textures, and only what has changed |
 | **M6 More surfaces** ✅ | more patterns; what a texel can't know alone | stone, steel and cloth beside the oak, and a model of katachi wears one |
 | **M7 Ready for the frontend** ✅, hada's half | a texture in memory, small previews, the build as one call | a slider changes the oak on the model while it is moved |
-| **M8 In the engine** | kiran's `PreprocessPipeline` calls it, soorat draws it; after kiran's port | a scene in kiran shows a KTX2 file made here with its bumps |
+| **M8 In the engine** ✅, hada's half | kiran's two steps done by hada, and what kiran and soorat have to change, tried in copies of their releases | a scene in kiran shows a KTX2 file made here with its bumps |
 
 ### Probes
 
@@ -128,17 +128,22 @@ Beyond the questions: a computed image as PNG, and its BC7 file with every mipma
 
 ## 5. Requests to other projects
 
-Nothing has been filed. Each is checked against the target's issues first.
+Each is checked against the target's issues first. T4 is filed, with its code and files to test against; what kiran has to do is a
+[request](requests/kiran-2.0.0.md) with patches.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
 | T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 9.2 |
 | T1b | mabda | **BC7 without state in globals**, so that threads can share the work | nothing yet, processes do |
 | T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB | M1, worked around |
-| T3 | soorat | **More maps on a static mesh.** It takes a color map only; skinned meshes a normal map as well (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | normals and roughness of the oak in a picture, and M8 |
-| T4 | soorat | **KTX2 as a material's texture.** Its glTF loader takes PNG and JPEG, as glTF 2.0 itself does | M8 |
+| T3 | soorat | **More maps on a static mesh.** It took a color map only (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | **done in soorat 2.1.2**: `SrModelPipeline`'s materials take five pictures, and kiran 2.0.0 draws with them |
+| T4 | soorat | **KTX2 as a material's texture**, and the third part of a normal, which BC5 leaves out. Filed on 2026-12-31 as `docs/development/issues/2026-12-31-ktx2-pictures-for-a-material.md` there, open in 2.4.1. Tried as [soorat-2.4.1-ktx2.patch](requests/soorat-2.4.1-ktx2.patch) | M8 on the screen |
 | T5 | chitra | **PNG with 16 bits a channel kept**, as a choice | done in chitra 1.5.0 and used since 6.4 |
 | T6 | cyrius | **Ending a program that `exec_feed` has started**, when another thread says so | stopping a build in the middle of a computed texture; it is waited for |
+| K1 | kiran | **A picture is read again** when its file has changed. Needs nothing else ([request](requests/kiran-2.0.0.md)) | M8 on the screen |
+| K2 | kiran | **A KTX2 file is a picture** on the shelf and on the card. After T4 | M8 on the screen |
+| K3 | kiran | **Its two steps done by hada**, if kiran is to do them itself. A game can today | nothing |
+| K4 | kiran | **Normals and packed roughness in a level's `material`**, whose names the maintainer chooses | bumps without a model's file or code |
 | T7 | cyrius | **A file's time on Windows.** `xstat` has no answer there, as `GetFileAttributesExW` isn't wired | worked around: W8 |
 
 ### Worked around, to be repaired later
@@ -154,6 +159,7 @@ All of it works today. A repair that needs another version of a library waits un
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
 | W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | cyrius lists a folder with an allocator of the caller, as it does elsewhere with `_a` |
 | W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7 |
+| W9 | **The gate changes kiran and soorat**: its parts `shelf` and `scene` take their releases and put the code in that hada asks for | `scripts/engine.sh`, `docs/development/requests/` | both are released with K1, K2 and T4 |
 
 ---
 
@@ -164,6 +170,7 @@ All of it works today. A repair that needs another version of a library waits un
 - **Same bytes.** One digest for each sample, equal on three targets.
 - **Quality.** Each compressed image is unpacked again and compared, with a limit for each format in dB.
 - **Hostile input.** Images come from strangers: a limit on size and memory, and a fuzzer.
+- **In the engine.** A game with kiran's released bundles prepares its images, and a scene on the graphics card shows KTX2 files as it shows PNG files, also after one has changed.
 
 ---
 
@@ -182,6 +189,6 @@ All of it works today. A repair that needs another version of a library waits un
 |---|---|
 | BC7 is too slow for daily work | three efforts, several processes, nothing done twice; T1 |
 | It grows into an image editor | §7; it changes images only on the way to the graphics card |
-| Its first user can show only colors until soorat takes more maps | the stool's file has all maps; `katachi-view` draws the color and the average roughness. The bumps wait for T3 |
+| Its first user can show only colors | the stool's file has all maps; `katachi-view` draws the color and the average roughness. soorat takes the others since 2.1.2 (T3) |
 | It takes time from the kiran port | the port has priority; nothing here blocks it |
-| kiran's port takes long, and 1.0 needs a second user | M5 to M7 don't wait for it, and the frontend counts as well |
+| kiran takes hada's files late, and 1.0 needs a second user | the code for it is tried and ready, and the frontend counts as well |
