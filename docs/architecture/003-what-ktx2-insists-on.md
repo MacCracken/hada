@@ -10,4 +10,5 @@ what it insists on:
 - **`typeSize` is 1** for compressed formats.
 - **The mipmaps lie smallest first, each at the next multiple of the block's size** (8 or 16 bytes), right behind the descriptor and the keys. A gap is an error.
 
-The keys, such as `KTXwriter`, are optional. hada writes that one, without a version, so that a new release doesn't change every file.
+The keys are optional, but have to stand in the order of their names. hada writes `KTXwriter`, without a version, so that a new release doesn't change every file, and for
+solid colors `KTXswizzle` before it ([ADR 0026](../adr/0026-solid-colors-say-so.md)).

@@ -32,6 +32,7 @@ modules = [
     "src/pattern.cyr",
     "src/source.cyr",
     "src/command.cyr",
+    "src/convert.cyr",
     "src/rules.cyr",
     "src/state.cyr",
     "src/program.cyr",

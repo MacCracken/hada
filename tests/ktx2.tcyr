@@ -49,7 +49,13 @@ fn format_is(format, kind, block, vk, model, parts, what: cstring) {
 
     # The keys, and then the levels: the smallest first, each at a multiple of the block, no gap and nothing behind.
     var keys = f + load32(f + 56);
-    assert(load32(f + 56) == load32(f + 48) + size && load32(f + 60) == 28 && load32(keys) == 21, "...one key");
+    var marked = 20 * (kind == HADA_COLOR);
+    assert(load32(f + 56) == load32(f + 48) + size && load32(f + 60) == 28 + marked, "...the keys behind it");
+    if (marked != 0) {
+        assert(load32(keys) == 16 && memeq(keys + 4, "KTXswizzle\0rgb1\0", 16) == 1, "...solid colors say so");
+    }
+    keys = keys + marked;
+    assert_eq(load32(keys), 21, "...one more key, of 21 bytes");
     assert(memeq(keys + 4, "KTXwriter\0hada, best\0", 21) == 1, "...who wrote it, and how");
     var at = (load32(f + 56) + load32(f + 60) + block - 1) / block * block;
     var bad = 0;
@@ -157,6 +163,8 @@ fn main() {
     assert(off(&m, HADA_BC3, &out, 0) < 1000, "...within 10, opacity included");
     var d = out.data + load32(out.data + 48);
     assert(load8(d + 31) == 0x1F && load8(d + 47) == 0, "...and says that its first part is opacity, which is linear");
+    assert(load32(out.data + 60) == 28 && load8(out.data + load32(out.data + 56) + 7) == 119,
+      "...and has no mark of solid colors, only who wrote it");
     hada_bytes_drop(&out);
 
     test_group("directions and numbers");

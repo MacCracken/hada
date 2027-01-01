@@ -45,3 +45,5 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0022](0022-the-build-is-one-call.md) | The build is one call, in place or in the background | — |
 | [0023](0023-programs-and-lists.md) | A texture is written as a program, or made in the window as a list | — |
 | [0024](0024-times-say-when-to-look.md) | A build follows its folder: times say when to look, checksums what to make | — |
+| [0025](0025-an-engine-asks-in-its-own-words.md) | An engine asks in its own words, and its format is a wish | — |
+| [0026](0026-solid-colors-say-so.md) | A file of solid colors says so | — |

@@ -3,6 +3,9 @@
 # The file begins with a header and the place of each level. Then it says what its blocks hold, and who wrote it. The
 # blocks come last, the smallest level first. Nothing in it tells the day or the version of hada: the same image gives
 # the same bytes.
+#
+# Colors without any transparency have a mark as well, KTXswizzle with "rgb1": opacity is 1 everywhere. The blocks of
+# BC7 and BC3 don't tell, and an engine draws what one can see through in another way (ADR 0026).
 
 const _HADA_KTX2_LEVELS = 80;                        # where the levels' places begin, 24 bytes for each
 const _HADA_KTX2_PART = 16;                          # the bytes that describe one part of a block
@@ -45,6 +48,14 @@ fn _hada_ktx2_head(at, m: *HadaMipmaps, format, srgb, dfd, dfd_size, keys, keys_
     return 0;
 }
 
+# Writes one key with its value at `to`, `n` bytes at `pair` with a 0 behind each of the two: how many bytes that takes,
+# a multiple of 4.
+fn _hada_ktx2_key(to, pair, n): i64 {
+    store32(to, n);
+    memcpy(to + 4, pair, n);
+    return 4 + ((n + 3) & ~3);
+}
+
 # Writes the chain `m` as `o` says into `out`, which holds nothing yet; to be freed with hada_bytes_drop. The image's
 # sides have to be multiples of 4: no program that draws through WebGPU, as mabda does, can load another. An error code.
 fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
@@ -67,6 +78,8 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
     var dfd_size = 28 + _HADA_KTX2_PART * _hada_parts(format);
     var keys = dfd + dfd_size;
     var keys_size = 4 + ((pair_size + 3) & ~3);
+    var solid = m.kind == HADA_COLOR && m.opaque == 1;
+    if (solid == 1) { keys_size = keys_size + 20; }
     # Each level begins at a multiple of the block's size, right behind the one before; the smallest is the first.
     var block = hada_block_bytes(format);
     var start = (keys + keys_size + block - 1) / block * block;
@@ -81,8 +94,9 @@ fn hada_ktx2(m: *HadaMipmaps, o: *HadaOptions, out: *HadaBytes): i64 {
     if (file == 0) { return HADA_ERR_MEMORY; }
     memset(file, 0, start);
     _hada_ktx2_head(file, m, format, srgb, dfd, dfd_size, keys, keys_size);
-    store32(file + keys, pair_size);
-    memcpy(file + keys + 4, pair, pair_size);
+    var next = file + keys;                          # the keys in the order of their names, as the format wants them
+    if (solid == 1) { next = next + _hada_ktx2_key(next, "KTXswizzle\0rgb1\0", 16); }
+    _hada_ktx2_key(next, pair, pair_size);
     for (var k = 0; k < m.count; k = k + 1) {
         var l: *HadaLevel = hada_level(m, k);
         var place = file + _HADA_KTX2_LEVELS + 24 * k;

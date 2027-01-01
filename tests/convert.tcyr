@@ -1,0 +1,167 @@
+# convert.tcyr — from a file in memory to a KTX2 file in memory, as an engine with words of its own asks for it.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+
+# The bytes of a file, which stay until the suite ends.
+fn file_at(path: cstring, size: *i64): i64 { return file_read_whole_a(fl_allocator(), path, 1 << 20, size); }
+
+# Converts the file `path`, taken for `kind`, with the format called `format`, or "" for none: which format came out of
+# it, a HadaFormat, or an error code below 0.
+fn becomes(path: cstring, kind, format: cstring, quality): i64 {
+    var size = 0;
+    var bytes = file_at(path, &size);
+    var h: HadaHow;
+    var out: HadaBytes;
+    var told: HadaMade;
+    hada_bytes_init(&out);
+    var bad = hada_how_asked(&h, format, strlen(format), quality, 1);
+    h.jobs = 1;
+    if (bad == HADA_ERR_NONE) { bad = hada_convert(bytes, size, kind, &h, &out, &told); }
+    if (bad == HADA_ERR_NONE && load32(out.data + 12) != _hada_vulkan(told.format, kind == HADA_COLOR)) { bad = 1000; }
+    hada_bytes_drop(&out);
+    fl_free(bytes);
+    if (bad != HADA_ERR_NONE) { return -bad; }
+    return told.format;
+}
+
+# What an engine's words mean.
+fn test_words() {
+    test_group("a quality and its effort");
+    var wrong = 0;
+    for (var q = -3; q <= 103; q = q + 1) {
+        var want = HADA_DRAFT;
+        if (q > 49) { want = HADA_NORMAL; }
+        if (q > 94) { want = HADA_BEST; }
+        if (q < 0 || q > 100) { want = 0; }
+        if (hada_effort_for(q) != want) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "below 50 a draft, below 95 normal, to 100 best, and no others");
+
+    test_group("a format by its name");
+    assert(hada_format_named("bc1", 3) == HADA_BC1 && hada_format_named("bc3", 3) == HADA_BC3, "bc1 and bc3");
+    assert(hada_format_named("bc4", 3) == HADA_BC4 && hada_format_named("bc5", 3) == HADA_BC5, "bc4 and bc5");
+    assert_eq(hada_format_named("bc7, and more", 3), HADA_BC7, "bc7, whose name needs no end");
+    assert(hada_format_named("bc7x", 4) == 0 && hada_format_named("bc7", 2) == 0, "no longer and no shorter one");
+    assert(hada_format_named("BC7", 3) == 0 && hada_format_named("etc", 3) == 0, "and no other");
+
+    test_group("all of it");
+    var h: HadaHow;
+    assert_eq(hada_how_asked(&h, "bc7", 3, 80, 1), HADA_ERR_NONE, "BC7, quality 80, with smaller copies");
+    assert(h.format == HADA_BC7 && h.effort == HADA_NORMAL && h.levels == 0, "...as it was asked for");
+    assert(h.jobs == 0 && h.size == 0 && h.cutoff == 0.0 && h.stop == 0, "...and nothing else");
+    assert_eq(hada_how_asked(&h, 0, 0, 100, 0), HADA_ERR_NONE, "whatever suits, the best, without them");
+    assert(h.format == 0 && h.effort == HADA_BEST && h.levels == 1, "...as it was asked for");
+    assert_eq(hada_how_asked(&h, "astc", 4, 10, 1), HADA_ERR_NO_FORMAT, "a format that hada doesn't have");
+    assert_eq(hada_how_asked(&h, "bc1", 3, 101, 1), HADA_ERR_QUALITY, "better than the best");
+    assert_eq(hada_how_asked(&h, "bc1", 3, -1, 1), HADA_ERR_QUALITY, "or worse than the worst");
+    assert(h.format == 0 && h.effort == HADA_BEST && h.levels == 1, "...change nothing");
+    return 0;
+}
+
+# The file is that of `hada convert`, with every level or with one.
+fn test_files() {
+    test_group("the files");
+    var size = 0;
+    var bytes = file_at("tests/images/ramp.png", &size);
+    var im: HadaImage;
+    var h: HadaHow;
+    var told: HadaMade;
+    var all: HadaBytes;
+    var one: HadaBytes;
+    var same: HadaBytes;
+    hada_image_init(&im);
+    hada_bytes_init(&all);
+    hada_bytes_init(&one);
+    hada_bytes_init(&same);
+    hada_read(&im, "tests/images/ramp.png", 0);
+    hada_how_asked(&h, "bc7", 3, 80, 1);
+    hada_make(&im, HADA_COLOR, HADA_AS_KTX2, &h, &same, &told);
+    assert_eq(hada_convert(bytes, size, HADA_COLOR, &h, &all, &told), HADA_ERR_NONE, "a PNG becomes a file");
+    assert(all.size == same.size && memeq(all.data, same.data, same.size) == 1, "...the one that the command writes");
+    assert(told.width == 16 && told.height == 8 && told.levels == 5 && told.bytes == all.size, "...16 by 8, 5 levels");
+    hada_how_asked(&h, "bc7", 3, 80, 0);
+    assert_eq(hada_convert(bytes, size, HADA_COLOR, &h, &one, &told), HADA_ERR_NONE, "without smaller copies");
+    assert(told.levels == 1 && load32(one.data + 40) == 1, "...it has one level");
+    var n = load64(one.data + 88);
+    assert(n == 128 && load64(all.data + 88) == n, "...of 8 blocks");
+    assert(memeq(one.data + load64(one.data + 80), all.data + load64(all.data + 80), n) == 1, "...the very same");
+    hada_bytes_drop(&all);
+    hada_bytes_drop(&one);
+    hada_bytes_drop(&same);
+    hada_image_drop(&im);
+    fl_free(bytes);
+    return 0;
+}
+
+# One format is asked for, and each image gets one that can hold it.
+fn test_formats() {
+    test_group("a format that can't hold an image gives way");
+    var clear = "tests/images/ramp.png";
+    var solid = "tests/images/plain.jpg";
+    assert_eq(becomes(solid, HADA_COLOR, "bc1", 80), HADA_BC1, "solid colors in BC1");
+    assert_eq(becomes(clear, HADA_COLOR, "bc1", 80), HADA_BC3, "with transparency BC3");
+    assert_eq(becomes(clear, HADA_ORM, "bc1", 80), HADA_BC1, "opacity counts for colors only");
+    assert_eq(becomes(solid, HADA_NORMAL, "bc1", 80), HADA_BC5, "directions are too fine for BC1");
+    assert_eq(becomes(solid, HADA_NORMAL, "bc7", 80), HADA_BC7, "BC7 holds them");
+    assert_eq(becomes(solid, HADA_MASK, "bc7", 80), HADA_BC4, "a single number has BC4");
+    assert_eq(becomes(solid, HADA_COLOR, "bc5", 80), HADA_BC7, "colors need more than two channels");
+    assert_eq(becomes(solid, HADA_COLOR, "bc4", 10), HADA_BC1, "...and for a draft less than BC7");
+
+    test_group("no format at all");
+    assert_eq(becomes(clear, HADA_COLOR, "", 50), HADA_BC7, "colors");
+    assert_eq(becomes(clear, HADA_COLOR, "", 49), HADA_BC3, "...as a draft");
+    assert_eq(becomes(solid, HADA_NORMAL, "", 49), HADA_BC5, "directions");
+    assert_eq(becomes(solid, HADA_HEIGHT, "", 49), HADA_BC4, "a height");
+
+    test_group("what is refused");
+    assert_eq(becomes("tests/images/two.gif", HADA_COLOR, "bc7", 80), -HADA_ERR_SIDES, "sides that hada can't pack");
+    assert_eq(becomes("tests/images/huge.png", HADA_COLOR, "bc7", 80), -HADA_ERR_TOO_BIG, "too large an image");
+    assert_eq(becomes("tests/images/make.py", HADA_COLOR, "bc7", 80), -HADA_ERR_FORMAT, "something else than an image");
+    assert_eq(becomes(solid, 0, "bc7", 80), -HADA_ERR_KIND, "an image that is nothing");
+    return 0;
+}
+
+# Memory that is refused, whichever block it is for.
+fn test_memory() {
+    test_group("without memory");
+    var size = 0;
+    var bytes = file_at("tests/images/ramp.png", &size);
+    var before = fl_live_count();
+    var h: HadaHow;
+    var out: HadaBytes;
+    var told: HadaMade;
+    hada_bytes_init(&out);
+    hada_how_asked(&h, "bc1", 3, 20, 1);
+    h.jobs = 1;
+    var n = 0;
+    var wrong = 0;
+    var bad = HADA_ERR_MEMORY;
+    while (bad != HADA_ERR_NONE && n < 200) {
+        fl_fail_after(n);
+        bad = hada_convert(bytes, size, HADA_COLOR, &h, &out, &told);
+        fl_fail_after(-1);
+        if (bad != HADA_ERR_NONE) {
+            if (bad != HADA_ERR_MEMORY || out.data != 0 || fl_live_count() != before) { wrong = wrong + 1; }
+            n = n + 1;
+        }
+    }
+    assert(n > 5 && n < 200, "it needs some blocks");
+    assert_eq(wrong, 0, "...and without any one of them says so, and leaves nothing behind");
+    hada_bytes_drop(&out);
+    fl_free(bytes);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    test_words();
+    test_files();
+    test_formats();
+    test_memory();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

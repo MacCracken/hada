@@ -47,6 +47,34 @@ fn cut() {
     return hada_image_drop(&im);
 }
 
+# From the bytes of a PNG with 256 by 256 texels to those of a KTX2 file, as an engine asks for it, in this process
+# alone.
+fn engine(name: cstring, quality) {
+    var im: HadaImage;
+    var png: HadaBytes;
+    var h: HadaHow;
+    hada_image_init(&im);
+    hada_bytes_init(&png);
+    hada_image_new(&im, 256, 256);
+    for (var i = 0; i < 65536; i = i + 1) { store32(im.pixels + 4 * i, 0xFF000000 | i * 257 & 0x7F7F7F); }
+    hada_png(&im, &png);
+    hada_how_asked(&h, "bc7", 3, quality, 1);
+    h.jobs = 1;
+    var b = bench_new(name);
+    for (var i = 0; i < 5; i = i + 1) {
+        var out: HadaBytes;
+        var told: HadaMade;
+        hada_bytes_init(&out);
+        bench_start(b);
+        hada_convert(png.data, png.size, HADA_COLOR, &h, &out, &told);
+        bench_stop(b);
+        hada_bytes_drop(&out);
+    }
+    bench_report(b);
+    hada_bytes_drop(&png);
+    return hada_image_drop(&im);
+}
+
 # The heights of a texture of 1024 by 1024 texels, one layer of noise.
 fn hill(t: *HadaTexel, none) {
     t.height = hada_noise(t.u, t.v, 9, 9, 1);
@@ -148,6 +176,8 @@ fn main(): i64 {
     chain("mipmaps_1024", HADA_COLOR, 1024, 1024, 255, 5);
     chain("mipmaps_1024_alpha", HADA_COLOR, 1024, 1024, 0, 5);
     cut();
+    engine("convert_256_draft", 20);
+    engine("convert_256_normal", 80);
     around();
     slider();
     chain("mipmaps_1023", HADA_COLOR, 1023, 1023, 255, 5);

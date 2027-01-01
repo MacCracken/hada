@@ -4,10 +4,10 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh elf fuzz         # some parts
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, fuzz and load. It needs qemu-aarch64 and
-# wine for the other targets, Khronos's ktx, on the PATH or in $KTX, and for `load` what scripts/build-load.sh names, and
-# a graphics card or Mesa's software driver. At home what is missing is skipped by name; with $CI set, as on GitHub, that
-# is a failure.
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, engine, fuzz and load. It needs qemu-aarch64
+# and wine for the other targets, Khronos's ktx, on the PATH or in $KTX, for `load` what scripts/build-load.sh names, and
+# a graphics card or Mesa's software driver, and for `engine` once a way to GitHub. At home what is missing is skipped by
+# name; with $CI set, as on GitHub, that is a failure.
 #
 # A change to the bytes of a mipmap or a file fails `bytes`. When it is meant, say so in the CHANGELOG and run
 #   bash scripts/gates.sh golden
@@ -670,6 +670,48 @@ part_load() {
     echo "$(grep -c levels "$OUT/load.told") files loaded and drawn as they went in, 12 that lie about sRGB noticed, and a texture made in the meantime"
 }
 
+# A game that prepares its images by kiran's list of steps: the manifest and the program in the guide, as a project of its
+# own. It takes kiran by its tag, and hada from here.
+part_engine() {
+    local hada=$OUT/hada-engine d=$OUT/engine name flag how exe i
+    rm -rf "$d"
+    mkdir -p "$d/build"
+    python3 - docs/guides/in-an-engine.md "$d" "$(sed -n 's/^cyrius = "\(.*\)"$/\1/p' cyrius.cyml)" <<'PY' || bad "the code in the guide"
+import re, sys
+guide = open(sys.argv[1]).read()
+manifest, = re.findall(r"^```toml\n(.*?)^```$", guide, re.S | re.M)
+manifest, n = re.subn(r'(\[deps\.hada\]\n)git = .*\ntag = .*\n', r'\1path = "../../.."\n', manifest)
+assert n == 1
+head = f'[package]\nname = "game"\nversion = "0.0.0"\ncyrius = "{sys.argv[3]}"\n\n[build]\nentry = "game.cyr"\noutput = "build/game"\n\n'
+open(sys.argv[2] + "/cyrius.cyml", "w").write(head + manifest)
+open(sys.argv[2] + "/game.cyr", "w").write("\n".join(re.findall(r"^```cyrius\n(.*?)^```$", guide, re.S | re.M)))
+PY
+    cyrius build programs/hada.cyr "$hada" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada"; }
+    (cd "$d" && cyrius deps) > "$d/deps.log" 2>&1 || { tail -5 "$d/deps.log"; bad "taking kiran by its tag"; }
+    for i in color:wall normal:wall-normal orm:wall-orm; do
+        cp tests/images/ramp.png "$d/${i#*:}.png"
+        "$hada" convert tests/images/ramp.png "$d/build/${i#*:}.ktx2" --kind "${i%:*}" --format bc7 > /dev/null || bad "converting $i"
+    done
+    for name in elf aarch64 pe; do
+        flag="" how="" exe=build/game-$name
+        case $name in
+            aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
+                flag=--aarch64 how=qemu-aarch64 ;;
+            pe) have wine || { skip wine; continue; }
+                wine_ready engine
+                flag=--win how=wine exe=$exe.exe ;;
+        esac
+        rm -f "$d"/*.ktx2
+        # shellcheck disable=SC2086 # nothing, or one word
+        (cd "$d" && cyrius build $flag game.cyr "$exe") > "$d/$name.log" 2>&1 || { tail -5 "$d/$name.log"; bad "building the game on $name"; }
+        # With kiran's the tables come to 158 KB.
+        ! warnings "$d/$name.log" | grep -v 'large static data (15[0-9]\{4\} bytes)' | head -5 | grep . || bad "warnings in the game on $name"
+        (cd "$d" && $how "./$exe") | tr -d '\r' > "$d/told"
+        [ "$(tr '\n' '|' < "$d/told")" = "wall.ktx2: BC7|wall-normal.ktx2: BC7|wall-orm.ktx2: BC7|" ] || { cat "$d/told"; bad "what the game says on $name"; }
+        for i in wall wall-normal wall-orm; do cmp "$d/$i.ktx2" "$d/build/$i.ktx2" || bad "the game's $i.ktx2 on $name"; done
+        echo "a game with kiran's list of steps makes the files of hada convert on $name"
+    done
+}
 part_fuzz() {
     cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
     grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
@@ -682,7 +724,7 @@ if [ "${1:-}" = golden ]; then
 fi
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command fuzz load)
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine fuzz load)
 cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do

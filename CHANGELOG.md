@@ -5,10 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **`hada_convert`** and **`hada_how_asked`** — from the bytes of an image to those of a KTX2 file, as an engine asks for it: a format by its name, a quality from 0 to 100, with or
+  without smaller copies. Below 50 it is a draft, from 95 on best. A format that can't hold a picture gives way to one that can ([guide](docs/guides/in-an-engine.md),
+  [ADR 0025](docs/adr/0025-an-engine-asks-in-its-own-words.md)).
+- `hada_effort_for` and `hada_format_named`, the single words, and the error `HADA_ERR_QUALITY`.
 - **`hada_build_follow`** — an engine or a window builds again whenever an image, a rule or a program changes, and is told which files to load. It never waits, and leaves a file alone
   that is still being written ([guide](docs/guides/a-whole-folder.md#while-the-program-runs), [ADR 0024](docs/adr/0024-times-say-when-to-look.md)).
 
 ### Changed
+- **Files of solid colors say so**, with `KTXswizzle` = `rgb1`, so that an engine knows what one can see through ([ADR 0026](docs/adr/0026-solid-colors-say-so.md)). The bytes of all KTX2 files of
+  colors without transparency change. All others stay as they are, and so does every texel.
 - `HadaBuild` has three more fields. `hada_build_init` sets them, as before.
 - CI and releases use actions/checkout 7.0.1 (was 4) and softprops/action-gh-release 3.1.1 (was 2), both on Node 24.
 
