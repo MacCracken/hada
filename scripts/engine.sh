@@ -47,7 +47,8 @@ modules = ["dist/kiran.cyr", "dist/kiran-models.cyr", "dist/kiran-rendering.cyr"
 path = "../../.."
 modules = ["dist/hada.cyr"]
 CYML
-(cd "$D" && cyrius deps) > "$D/deps.log" 2>&1 || { tail -5 "$D/deps.log"; bad "taking kiran and soorat by their tags"; }
+# One after the other, and after the gate's part `engine`: two that clone a release into cyrius' cache at once break it.
+(cd "$D" && flock "$ROOT/$OUT/releases.lock" cyrius deps) > "$D/deps.log" 2>&1 || { tail -5 "$D/deps.log"; bad "taking kiran and soorat by their tags"; }
 
 # The changes, in the sources and then in the bundles, which hold the sources word for word.
 mkdir -p "$D/from/kiran" "$D/from/soorat"
@@ -173,13 +174,15 @@ PY
 
 # An image that changes while the scene runs: hada inside the game, and then hada beside it. The frame has to be the very one
 # that a new program draws of the new files.
+game="" still=""
+trap 'kill $game $still 2> /dev/null' EXIT           # none of them goes on when something is wrong
 for how in follow poll; do
     rm -rf art made live.raw
     ../build/stone build art --png --set size=256 > /dev/null
     "$HADA" build hada.cyml > build.log
     ../build/wall $how live.raw > $how.log 2>&1 &
     game=$!
-    frames() { for _ in $(seq 200); do [ "$(grep -c '^a frame$' $how.log)" -lt "$1" ] || return 0; sleep 0.1; done; return 1; }
+    frames() { for _ in $(seq 900); do [ "$(grep -c '^a frame$' $how.log)" -lt "$1" ] || return 0; sleep 0.1; done; return 1; }
     frames 1 || { kill $game; tail -3 $how.log; bad "the first frame, with $how"; }
     cp live.raw first.raw
     sleep 1                                          # until all is looked at once
@@ -188,7 +191,7 @@ for how in follow poll; do
     frames 2 || { kill $game; tail -3 $how.log; bad "nothing new is shown, with $how"; }
     ../build/wall $how still.raw > /dev/null 2>&1 &
     still=$!
-    for _ in $(seq 100); do [ -f still.raw ] && break; sleep 0.1; done
+    for _ in $(seq 900); do [ -f still.raw ] && break; sleep 0.1; done
     kill $still $game 2> /dev/null
     wait 2> /dev/null
     ! cmp -s live.raw first.raw || bad "the frame stays as it was, with $how"

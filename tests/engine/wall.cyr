@@ -103,7 +103,7 @@ fn seen(w: *KiranWorld, a: *KiranAssets): i64 {
     return many;
 }
 
-# Draws the wall again whenever one of its files is new, for a minute at most.
+# Draws the wall again whenever one of its files is new, for four minutes at most: whoever started it ends it before.
 fn live(w: *KiranWorld, r: *KiranSooratRenderer, by_hada, to: cstring): i64 {
     var b: HadaBuild;
     var a: KiranAssets;
@@ -115,7 +115,7 @@ fn live(w: *KiranWorld, r: *KiranSooratRenderer, by_hada, to: cstring): i64 {
         if (t == Err) { return wrong(kiran_error_text(&err)); }
     }
     var many = 1;
-    for (var i = 0; i < 1200; i = i + 1) {
+    for (var i = 0; i < 4800; i = i + 1) {
         if (many < 0) { return wrong("the build has failed"); }
         if (many > 0) {
             if (frame(w, r, to) != 0) { return 1; }

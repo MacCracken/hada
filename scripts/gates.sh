@@ -61,12 +61,14 @@ part_elf() { suites elf; }
 part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else skip qemu-aarch64; fi; }
 # A Wine for one part, made once, with a server that stays until the part ends. When two parts share a server, or it
 # leaves between two programs, a program can meet it on its way out: "wine client error: Connection reset by peer".
+# Debian and Ubuntu call the server wineserver-stable.
 wine_ready() { # wine_ready <part>
-    export WINEPREFIX="$PWD/$OUT/wine-$1"
-    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wineboot -i > /dev/null 2>&1; }
-    wineserver -w
-    wineserver -p
-    trap 'wineserver -k' EXIT
+    WINESERVER=$(command -v wineserver || command -v wineserver-stable) || bad "wine is here, but not its wineserver"
+    export WINESERVER WINEPREFIX="$PWD/$OUT/wine-$1"
+    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wine wineboot -i > /dev/null 2>&1; }
+    "$WINESERVER" -w
+    "$WINESERVER" -p
+    trap '"$WINESERVER" -k' EXIT
 }
 part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
 
@@ -687,7 +689,9 @@ open(sys.argv[2] + "/cyrius.cyml", "w").write(head + manifest)
 open(sys.argv[2] + "/game.cyr", "w").write("\n".join(re.findall(r"^```cyrius\n(.*?)^```$", guide, re.S | re.M)))
 PY
     cyrius build programs/hada.cyr "$hada" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada"; }
-    (cd "$d" && cyrius deps) > "$d/deps.log" 2>&1 || { tail -5 "$d/deps.log"; bad "taking kiran by its tag"; }
+    # One part after the other, as in scripts/engine.sh: two that clone a release into cyrius' cache at once break it.
+    i=$PWD/$OUT/releases.lock
+    (cd "$d" && flock "$i" cyrius deps) > "$d/deps.log" 2>&1 || { tail -5 "$d/deps.log"; bad "taking kiran by its tag"; }
     for i in color:wall normal:wall-normal orm:wall-orm; do
         cp tests/images/ramp.png "$d/${i#*:}.png"
         "$hada" convert tests/images/ramp.png "$d/build/${i#*:}.ktx2" --kind "${i%:*}" --format bc7 > /dev/null || bad "converting $i"

@@ -145,6 +145,7 @@ Each is checked against the target's issues first. T4 is filed, with its code an
 | K3 | kiran | **Its two steps done by hada**, if kiran is to do them itself. A game can today | nothing |
 | K4 | kiran | **Normals and packed roughness in a level's `material`**, whose names the maintainer chooses | bumps without a model's file or code |
 | T7 | cyrius | **A file's time on Windows.** `xstat` has no answer there, as `GetFileAttributesExW` isn't wired | worked around: W8 |
+| T8 | cyrius | **Two `cyrius deps` at once.** When both clone the same release into `~/.cyrius/deps`, one of them finds half of it, says that its object store is broken, and fails. Seen on GitHub with an empty cache, and again here (2026-12-31) | worked around: W10 |
 
 ### Worked around, to be repaired later
 
@@ -160,6 +161,7 @@ All of it works today. A repair that needs another version of a library waits un
 | W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | cyrius lists a folder with an allocator of the caller, as it does elsewhere with `_a` |
 | W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7 |
 | W9 | **The gate changes kiran and soorat**: its parts `shelf` and `scene` take their releases and put the code in that hada asks for | `scripts/engine.sh`, `docs/development/requests/` | both are released with K1, K2 and T4 |
+| W10 | **The gate's parts take releases one after the other**, with `flock` around `cyrius deps` | `scripts/gates.sh`, `scripts/engine.sh` | T8 |
 
 ---
 
