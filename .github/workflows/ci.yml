@@ -5,59 +5,122 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_call:   # reusable: release.yml gates on this CI workflow
+  workflow_call:   # reusable: release.yml asks for it when a commit hasn't passed yet
 
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. A run on main always finishes: a release asks what it said.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# CI is the gate: it runs scripts/gates.sh whole, on the three targets, as one does at home.
+# CI is the gate, scripts/gates.sh, each platform on a machine of its own, and all at the same time. At home the script runs
+# them all. The bytes are compared with tests/golden/files.sha256 on every platform, so no job waits for others.
 jobs:
-  gates:
-    name: Gates (scripts/gates.sh)
+  sources:
+    name: Sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: Vendored files, format, comments and dist/
+        run: bash scripts/gates.sh hygiene
+
+  x86_64:
+    name: x86_64 Linux
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: Khronos's KTX tool
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ktx.tar.bz2" https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.tar.bz2
+          echo "a8781bad05f9624edbf910b7f258cd0a4ba7d3e63b49ecc0a0ab440bf6a0a245  $RUNNER_TEMP/ktx.tar.bz2" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ktx" && tar -xjf "$RUNNER_TEMP/ktx.tar.bz2" -C "$RUNNER_TEMP/ktx" --strip-components 1
+          echo "KTX=$RUNNER_TEMP/ktx/bin/ktx" >> "$GITHUB_ENV"
+      - name: Suites, files, the command and kiran
+        env:
+          TARGETS: elf
+        run: bash scripts/gates.sh elf bytes command engine shelf tools
 
-      - name: qemu, wine and a software Vulkan driver
-        # qemu-user runs the aarch64 builds and wine the Windows ones, which the kernel hands to it through a binfmt
-        # entry for the MZ magic (muharrir's recipe).
+  fuzz:
+    name: x86_64 Linux, fuzzers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: Fuzzers with poisoned memory
+        run: bash scripts/gates.sh fuzz
+
+  pictures:
+    name: x86_64 Linux, pictures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: A software Vulkan driver
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user wine mesa-vulkan-drivers libvulkan1 >/dev/null
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 >/dev/null
+      - name: mabda with wgpu-native
+        # What scripts/build-load.sh and scripts/engine.sh link with, at the version cyrius.cyml pins.
+        run: |
+          TAG=$(sed -n '/^\[deps.mabda\]/,/^$/s/^tag = "\(.*\)"/\1/p' cyrius.cyml)
+          git clone --quiet --depth 1 --branch "$TAG" https://github.com/MacCracken/mabda.git "$RUNNER_TEMP/mabda"
+          sh "$RUNNER_TEMP/mabda/deps/fetch-wgpu.sh"
+          echo "MABDA=$RUNNER_TEMP/mabda" >> "$GITHUB_ENV"
+      - name: Files on the graphics card, and a scene in kiran
+        run: bash scripts/gates.sh load scene
+
+  aarch64:
+    name: aarch64 Linux (qemu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: qemu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user >/dev/null
+      - name: Suites, files, the command and kiran
+        env:
+          TARGETS: aarch64
+        run: bash scripts/gates.sh aarch64 bytes engine shelf tools
+
+  windows:
+    name: x86_64 Windows (wine)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cyrius
+      - name: wine
+        # The kernel hands programs for Windows to it through a binfmt entry for the MZ magic (muharrir's recipe).
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine >/dev/null
           mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
             sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
-
-      - name: Khronos's KTX tool
-        run: |
-          curl -sSfL -o ktx.tar.bz2 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.tar.bz2
-          echo "a8781bad05f9624edbf910b7f258cd0a4ba7d3e63b49ecc0a0ab440bf6a0a245  ktx.tar.bz2" | sha256sum -c -
-          mkdir -p "$HOME/ktx" && tar -xjf ktx.tar.bz2 -C "$HOME/ktx" --strip-components 1 && rm ktx.tar.bz2
-          echo "KTX=$HOME/ktx/bin/ktx" >> "$GITHUB_ENV"
-
-      - name: mabda with wgpu-native
-        # What scripts/build-load.sh links the check on the graphics card with, at the version cyrius.cyml pins.
-        run: |
-          TAG=$(sed -n '/^\[deps.mabda\]/,/^$/s/^tag = "\(.*\)"/\1/p' cyrius.cyml)
-          git clone --quiet --depth 1 --branch "$TAG" https://github.com/MacCracken/mabda.git "$HOME/mabda"
-          sh "$HOME/mabda/deps/fetch-wgpu.sh"
-          echo "MABDA=$HOME/mabda" >> "$GITHUB_ENV"
-
-      - name: Install Cyrius toolchain
-        # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode
-        # it here.
-        run: |
-          set -e
-          CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-          echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
-          echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
-
-      - name: Gates
-        run: bash scripts/gates.sh
+      - name: Suites, files, the command and kiran
+        env:
+          TARGETS: pe
+        run: bash scripts/gates.sh pe bytes command engine shelf tools

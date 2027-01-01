@@ -62,7 +62,8 @@
 - the command: what it writes on Linux and Windows, and what it refuses
 - computed textures: oak, stone, steel and cloth, the walls in the guide, the oak inside another program, and one that is wrong on purpose
 - a fuzzer under poisoned memory: 20,000 damaged or invented images a run
-- `bash scripts/gates.sh` runs all of it. In CI a missing target is a failure, not a skipped part
+- `bash scripts/gates.sh` runs all of it. In CI each platform has a machine of its own, and a missing one is a failure, not a skipped part
+- the command for each platform, as a release has it, writes the same file
 
 ## Speed
 

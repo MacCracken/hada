@@ -5,11 +5,13 @@ cyrius deps                          # resolve the dependencies
 cyrius test                          # the suites on this machine
 bash scripts/gates.sh                # everything, on three targets
 bash scripts/gates.sh elf fuzz       # some parts of it
+TARGETS=pe bash scripts/gates.sh pe bytes command   # some parts, for one platform: elf, aarch64 or pe (Windows)
 cyrius bench tests                   # how long things take
 ```
 
 The gate runs the suites on x86_64, aarch64 (qemu-aarch64) and Windows (wine), checks the files with Khronos's `ktx` ($KTX or on the PATH), and draws them
 with a checkout of mabda beside this repository. At home a missing target is skipped by name; in CI it is a failure.
+There each platform has a machine of its own ([ci.yml](../../.github/workflows/ci.yml)): Linux on x86_64, on aarch64 by qemu, and Windows by wine.
 
 ## Layout
 

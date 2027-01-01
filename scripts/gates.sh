@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# gates.sh — every check there is. CI runs this script whole.
+# gates.sh — every check there is. CI runs each platform on a machine of its own (.github/workflows/ci.yml).
 #
-#   bash scripts/gates.sh                  # everything; logs in build/gates/
-#   bash scripts/gates.sh elf fuzz         # some parts
+#   bash scripts/gates.sh                               # everything; logs in build/gates/
+#   bash scripts/gates.sh elf fuzz                      # some parts
+#   TARGETS=pe bash scripts/gates.sh pe bytes command   # some parts, for one platform: elf, aarch64 or pe (Windows)
+#   bash scripts/gates.sh tools                         # the command for each platform into build/release, for a release
 #
-# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, engine, shelf, fuzz, load and scene. It needs
-# qemu-aarch64 and wine for the other targets, Khronos's ktx, on the PATH or in $KTX, for `load` and `scene` what
-# scripts/build-load.sh names, and a graphics card or Mesa's software driver, and for `engine`, `shelf` and `scene` once a
-# way to GitHub. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a failure.
+# The parts run at the same time: hygiene, elf, aarch64, pe, bytes, command, engine, shelf, tools, fuzz, load and scene.
+# elf, aarch64 and pe are the suites on these platforms. bytes, command, engine, shelf and tools look at $TARGETS, which
+# is all three unless told otherwise.
+#
+# It needs qemu-aarch64 and wine for the other platforms, Khronos's ktx, on the PATH or in $KTX, for `load` and `scene`
+# what scripts/build-load.sh names, and a graphics card or Mesa's software driver, and for `engine`, `shelf` and `scene`
+# once a way to GitHub. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a failure.
 #
 # A change to the bytes of a mipmap or a file fails `bytes`. When it is meant, say so in the CHANGELOG and run
 #   bash scripts/gates.sh golden
@@ -17,9 +22,11 @@ OUT=build/gates
 mkdir -p "$OUT"
 export WINEDEBUG=-all
 KTX=${KTX:-$(command -v ktx || true)}
+TARGETS=${TARGETS:-elf aarch64 pe}
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
+on() { case " $TARGETS " in *" $1 "*) ;; *) return 1 ;; esac; }          # whether this platform is asked for
 skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
 
 part_hygiene() {
@@ -61,11 +68,12 @@ part_elf() { suites elf; }
 part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else skip qemu-aarch64; fi; }
 # A Wine for one part, made once, with a server that stays until the part ends. When two parts share a server, or it
 # leaves between two programs, a program can meet it on its way out: "wine client error: Connection reset by peer".
-# Debian and Ubuntu call the server wineserver-stable.
+# Ubuntu has the server beside Wine's libraries, and not on the PATH: 26.04 in the first of these folders, 24.04 in the
+# second. Where it is nowhere, Wine starts one by itself whenever it needs it.
 wine_ready() { # wine_ready <part>
-    WINESERVER=$(command -v wineserver || command -v wineserver-stable) || bad "wine is here, but not its wineserver"
-    export WINESERVER WINEPREFIX="$PWD/$OUT/wine-$1"
+    export WINEPREFIX="$PWD/$OUT/wine-$1"
     [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wine wineboot -i > /dev/null 2>&1; }
+    WINESERVER=$(PATH="$PATH:/usr/lib/$(uname -m)-linux-gnu/wine:/usr/lib/wine"; command -v wineserver) || return 0
     "$WINESERVER" -w
     "$WINESERVER" -p
     trap '"$WINESERVER" -k' EXIT
@@ -102,7 +110,7 @@ digests() {
 }
 part_bytes() { # one target after the other: they write the same files
     local name
-    for name in aarch64 pe elf; do                   # elf last: `load` waits for its files
+    for name in $TARGETS; do
         case $name in
             elf) digests elf "" > "$OUT/elf.sums" ;;
             aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
@@ -114,6 +122,7 @@ part_bytes() { # one target after the other: they write the same files
         diff "$OUT/$name.sums" tests/golden/files.sha256 || bad "the bytes on $name"
         echo "$(wc -l < "$OUT/$name.sums") files as recorded on $name"
     done
+    on elf || return 0                               # the files are the same: once is enough for the validator
     if [ -z "$KTX" ]; then skip "ktx, Khronos's tool"; return; fi
     for name in "$OUT"/files/*.ktx2; do
         "$KTX" validate --warnings-as-errors "$name" > "$name.txt" 2>&1 || { cat "$name.txt"; bad "Khronos's validator on $name"; }
@@ -616,6 +625,7 @@ CYR
     cyrius build "$OUT/window.cyr" "$OUT/window" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's window"; }
     [ "$("$OUT/window" | tr '\n' ' ')" = "256 1024 " ] || bad "the maps of the guide's window"
     echo "textures are made, checked and refused, the guides' work, in another program too, and the stool's oak and cloth are the same"
+    on pe || return 0
     if ! have wine; then skip wine; return; fi
     wine_ready command
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }
@@ -696,7 +706,7 @@ PY
         cp tests/images/ramp.png "$d/${i#*:}.png"
         "$hada" convert tests/images/ramp.png "$d/build/${i#*:}.ktx2" --kind "${i%:*}" --format bc7 > /dev/null || bad "converting $i"
     done
-    for name in elf aarch64 pe; do
+    for name in $TARGETS; do
         flag="" how="" exe=build/game-$name
         case $name in
             aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
@@ -718,10 +728,39 @@ PY
 }
 # The same files in kiran itself, with the changes that hada asks it and soorat for: scripts/engine.sh.
 part_shelf() {
-    local targets=elf
-    if have qemu-aarch64; then targets="$targets aarch64"; else skip qemu-aarch64; fi
-    if have wine; then wine_ready shelf; targets="$targets pe"; else skip wine; fi
+    local targets=""
+    if on elf; then targets=elf; fi
+    if on aarch64; then if have qemu-aarch64; then targets="$targets aarch64"; else skip qemu-aarch64; fi; fi
+    if on pe; then if have wine; then wine_ready shelf; targets="$targets pe"; else skip wine; fi; fi
+    [ -n "$targets" ] || return 0
     TARGETS=$targets bash scripts/engine.sh shelf || bad "kiran's shelf"
+}
+# The command for each platform, as a release has it. Where its programs can run, it has to write the file that the command
+# for this machine writes; a release only builds them, as CI has run them.
+part_tools() {
+    local at name exe flag how
+    at=build/release/hada-$(tr -d '[:space:]' < VERSION)
+    rm -rf build/release
+    mkdir -p build/release
+    cyrius build programs/hada.cyr "$OUT/hada-here" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building hada"; }
+    "$OUT/hada-here" convert tests/images/ramp.png "$OUT/here.ktx2" --kind color > /dev/null || bad "converting an image"
+    for name in $TARGETS; do
+        case $name in
+            elf) flag="" how="" exe=$at-x86_64-linux ;;
+            aarch64) flag=--aarch64 how=qemu-aarch64 exe=$at-aarch64-linux ;;
+            pe) flag=--win how=wine exe=$at-x86_64-windows.exe ;;
+        esac
+        # shellcheck disable=SC2086 # nothing, or one word
+        cyrius build $flag programs/hada.cyr "$exe" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building ${exe#*/*/}"; }
+        ! warnings "$OUT/tools.log" | head -5 | grep . || bad "warnings in ${exe#*/*/}"
+        chmod +x "$exe"
+        if [ -n "$how" ] && ! have "$how"; then echo "${exe#*/*/} is built, and not run here"; continue; fi
+        [ $name != pe ] || wine_ready tools
+        rm -f "$OUT/there.ktx2"
+        $how "$exe" convert tests/images/ramp.png "$OUT/there.ktx2" --kind color > /dev/null || bad "running ${exe#*/*/}"
+        cmp "$OUT/here.ktx2" "$OUT/there.ktx2" || bad "${exe#*/*/} writes other bytes"
+        echo "${exe#*/*/} converts an image as it should"
+    done
 }
 part_scene() {
     local r
@@ -743,7 +782,7 @@ if [ "${1:-}" = golden ]; then
 fi
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine shelf fuzz load scene)
+[ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine shelf tools fuzz load scene)
 cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do

@@ -24,6 +24,8 @@ yet. What they have to change is written down with its code, and with it a scene
 - **Files of solid colors say so**, with `KTXswizzle` = `rgb1`, so that an engine knows what one can see through ([ADR 0026](docs/adr/0026-solid-colors-say-so.md)). The bytes of all KTX2 files of
   colors without transparency change. All others stay as they are, and so does every texel.
 - `HadaBuild` has three more fields. `hada_build_init` sets them, as before.
+- **A release has the command for each platform**: `hada-0.6.0-x86_64-linux`, `-aarch64-linux` and `-x86_64-windows.exe`. Until now there was one file, `hada`, for Linux on x86_64.
+- CI has a machine for each platform, and others for the sources, the fuzzers and the pictures, all at the same time. A release doesn't repeat a CI run that has passed on `main`.
 - CI and releases use actions/checkout 7.0.1 (was 4) and softprops/action-gh-release 3.1.1 (was 2), both on Node 24.
 
 ## [0.5.1] - 2026-12-29
