@@ -47,3 +47,4 @@ Decisions about hada — what we chose, the context, and the consequences we acc
 | [0024](0024-times-say-when-to-look.md) | A build follows its folder: times say when to look, checksums what to make | — |
 | [0025](0025-an-engine-asks-in-its-own-words.md) | An engine asks in its own words, and its format is a wish | — |
 | [0026](0026-solid-colors-say-so.md) | A file of solid colors says so | — |
+| [0027](0027-files-stay-in-the-folder-of-the-rules.md) | Files stay in the folder of the rules unless whoever builds allows more | — |

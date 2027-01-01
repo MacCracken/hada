@@ -12,8 +12,8 @@ struct HadaSeen { path; folder; built: i64[2]; last: i64[2]; }
 
 # What is watched, `count` at `list`, with `room` for more. `lost` is 1 when memory was refused, so that a change could
 # be missed. `quit` is set to 1 by another thread when nobody follows any more. `next` is when to look again, for a
-# program without threads. The names in a folder go to `names`, up to `wide` bytes, and where each begins behind them.
-struct HadaWatch { list; count; room; lost; quit; next; names; wide; }
+# program without threads, and `names` the names in the folder that was looked at last.
+struct HadaWatch { list; count; room; lost; quit; next; names: HadaNames; }
 
 # Number `i` of what is watched, from 0.
 fn _hada_seen(w: *HadaWatch, i): *HadaSeen { return w.list + i * sizeof(HadaSeen); }
@@ -24,6 +24,9 @@ fn _hada_seen_last(s: *HadaSeen): *i64 { var p = s; return p + offsetof(HadaSeen
 
 # The address of `quit`, which two threads read and write.
 fn _hada_watch_quit(w: *HadaWatch): i64 { var p = w; return p + offsetof(HadaWatch, quit); }
+
+# The names in the folder that it has looked at last.
+fn _hada_watch_names(w: *HadaWatch): *HadaNames { var p = w; return p + offsetof(HadaWatch, names); }
 
 # Forgets all that is watched, for the next build.
 fn _hada_watch_clear(w: *HadaWatch): i64 {
@@ -42,7 +45,7 @@ fn _hada_watch_drop(w: *HadaWatch): i64 {
     if (w == 0) { return 0; }
     _hada_watch_clear(w);
     if (w.list != 0) { fl_free(w.list); }
-    if (w.names != 0) { fl_free(w.names); }
+    _hada_names_drop(_hada_watch_names(w));
     return fl_free(w);
 }
 
@@ -69,41 +72,18 @@ fn _hada_file_stamp(path: cstring, to: *i64): i64 {
     return 0;
 }
 
-# Lists the folder `path` into the names of `w`: how many there are, or -1 when it can't be listed. It leaves nothing
-# behind, unlike the lists that hada_images_in makes: it is done again and again.
-fn _hada_watch_names(w: *HadaWatch, path: cstring): i64 {
-    var name: i64[2];                                # a Str
-    var scratch: u8[4096];
-    name[0] = path;
-    name[1] = strlen(path);
-    while (1 == 1) {
-        if (w.wide > 0) {
-            var n = dir_list_into(&name, &scratch, 4096, w.names, w.wide, w.names + w.wide, w.wide / 16);
-            if (n > -2) { return n; }
-        }
-        var wide = 2 * w.wide + 16384 * (w.wide == 0);
-        if (w.names != 0) { fl_free(w.names); }
-        w.wide = 0;
-        w.names = fl_alloc(wide + wide / 2);
-        if (w.names == 0) {
-            w.lost = 1;
-            return -1;
-        }
-        w.wide = wide;
-    }
-    return -1;
-}
-
-# Name `k` of the folder that was listed last.
-fn _hada_watch_name(w: *HadaWatch, k): cstring { return w.names + load64(w.names + w.wide + 8 * k); }
-
 # Puts what `s` is like now into `to`: how many names it has when it is a folder, or 0.
 fn _hada_watch_stamp(w: *HadaWatch, s: *HadaSeen, to: *i64): i64 {
     if (s.folder == 0) { return _hada_file_stamp(s.path, to); }
-    var n = _hada_watch_names(w, s.path);
+    var names: *HadaNames = _hada_watch_names(w);
+    var n = _hada_names_in(names, s.path);
+    if (names.lost == 1) {
+        names.lost = 0;
+        w.lost = 1;
+    }
     var sum = 0;
     for (var k = 0; k < n; k = k + 1) {              # in whatever order they come
-        var name = _hada_watch_name(w, k);
+        var name = _hada_names_at(names, k);
         var h = 0xCBF29CE484222325;                  # FNV-1a
         for (var i = 0; load8(name + i) != 0; i = i + 1) { h = (h ^ load8(name + i)) * 0x100000001B3; }
         sum = sum + h;
@@ -166,15 +146,12 @@ fn _hada_watch_folders(w: *HadaWatch, folder: cstring): i64 {
         var n = _hada_watch_note(w, i);
         for (var k = 0; k < n; k = k + 1) {
             var s: *HadaSeen = _hada_seen(w, i);
-            var path = _hada_target(s.path, _hada_watch_name(w, k), "");
+            var path = _hada_below(s.path, _hada_names_at(_hada_watch_names(w), k));
             if (path == 0) {
                 w.lost = 1;
                 return 0;
             }
-            var name: i64[2];                        # a Str
-            name[0] = path;
-            name[1] = strlen(path);
-            if (is_dir(&name) == 1) { if (is_symlink(&name) == 0) { _hada_watch_put(w, path, 1); } }
+            if (_hada_is_folder(path) == 1 && _hada_is_link(path) == 0) { _hada_watch_put(w, path, 1); }
             fl_free(path);
         }
         i = i + 1;

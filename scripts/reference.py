@@ -16,7 +16,7 @@ ATTRIBUTE = re.compile(r"#(must_use|pure|inline|derive|ifdef|ifndef|endif|else|d
 PUBLIC = re.compile(r"(?:(?:public )?fn (hada_\w+)|(?:struct|enum) (Hada\w+)|const (HADA_\w+))")
 
 # Records that only hada works with: no call takes one or gives one back. What they are to be called is settled in phase 11.3.
-OWN = {"HadaWay", "HadaStage", "HadaBlockWork", "HadaHand", "HadaPacking", "HadaLooks", "HadaRuleField", "HadaBundling", "HadaCrowd", "HadaSeen",
+OWN = {"HadaWay", "HadaStage", "HadaBlockWork", "HadaHand", "HadaPacking", "HadaLooks", "HadaRuleField", "HadaBundling", "HadaCrowd", "HadaSeen", "HadaNames",
        "HadaWatch", "HadaTexelWork", "HadaSight", "HadaRun"}
 
 HEAD = """# All calls

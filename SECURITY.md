@@ -23,9 +23,19 @@ responsibly through **GitHub Security Advisories**:
 
 ## Scope
 
-This policy covers the hada library and its command. Files from others are the main risk: `hada` reads images that may be hostile, such as a small
-file that claims to be a huge picture. A computed texture is a program, so building someone else's runs their code; that is by design.
-A file of rules can name such programs, and `hada build` starts none of them without `--programs`. A way around that is a vulnerability.
+This policy covers the hada library and its command. Files from others are the main risk, and these promises hold for them. A way around one of them is a vulnerability:
+
+- **Images** may be hostile, such as a small file that claims to be a huge picture. Reading one ends with an image or an error, within limits: 256 MB for the file, 256 MB of memory for
+  its texels, and 8192 texels a side.
+- **Rules** (`hada.cyml`) and the note of what was made (`hada.state`) may be hostile as well. `hada build` writes only to the folder of the rules and below it, and through no link, and
+  starts no program. `--outside` and `--programs` allow these two, and then the rules can do what they like with them.
+- **Names** of files are shown without what a terminal takes as an order, and a report is JSON whatever they are.
+
+What is by design, and no vulnerability: a computed texture is a program, so building someone else's runs their code. Rules can name images anywhere that you can read, and the files
+made of them stay in the folder. And whoever can change the folder while hada works in it can do all that hada can.
+
+Every release is fuzzed with damaged images, rules, states and folders. The last audit is [docs/audit/2026-12-31-audit.md](docs/audit/2026-12-31-audit.md).
+
 Vulnerabilities in dependencies should be reported to the respective upstream projects.
 
 ## Disclosure

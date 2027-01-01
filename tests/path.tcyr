@@ -1,0 +1,216 @@
+# path.tcyr — what lies in a folder, where a path leads, and names that are to be shown.
+
+include "src/lib.cyr"
+include "tests/common.cyr"
+include "tests/place.cyr"
+
+# 1 when `s` is shown as `want`.
+fn shown(s: cstring, want: cstring): i64 {
+    var t: HadaText;
+    hada_text_init(&t);
+    _hada_text_shown(&t, s);
+    hada_text_bytes(&t, "", 1);
+    var ok = streq(t.data, want);
+    fl_free(t.data);
+    return ok;
+}
+
+# 1 when `s` is `want` in quotes.
+fn quoted(s: cstring, want: cstring): i64 {
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_quoted(&t, s);
+    hada_text_bytes(&t, "", 1);
+    var ok = streq(t.data, want);
+    fl_free(t.data);
+    return ok;
+}
+
+# Names from strangers. What is a letter says table 3-7 of the Unicode standard, "Well-Formed UTF-8 Byte Sequences".
+fn names() {
+    test_group("letters");
+    assert(_hada_letter("a") == 1 && _hada_letter("\xC2\xA0") == 2 && _hada_letter("\xDF\xBF") == 2,
+      "one and two bytes");
+    assert(_hada_letter("\xE0\xA0\x80") == 3 && _hada_letter("\xED\x9F\xBF") == 3 && _hada_letter("\xEE\x80\x80") == 3,
+      "three");
+    assert(_hada_letter("\xF0\x90\x80\x80") == 4 && _hada_letter("\xF4\x8F\xBF\xBF") == 4, "four");
+    assert(_hada_letter("\x80") == 0 && _hada_letter("\xC0\x80") == 0 && _hada_letter("\xC1\xBF") == 0
+      && _hada_letter("\xE0\x9F\xBF") == 0 && _hada_letter("\xF0\x8F\xBF\xBF") == 0, "a longer way is none");
+    assert(_hada_letter("\xED\xA0\x80") == 0 && _hada_letter("\xF4\x90\x80\x80") == 0
+      && _hada_letter("\xF5\x80\x80\x80") == 0 && _hada_letter("\xFF") == 0,
+      "nor is half a pair, or one beyond the last");
+    assert(_hada_letter("\xC3") == 0 && _hada_letter("\xE2\x82") == 0 && _hada_letter("\xF0\x9F\x8E") == 0
+      && _hada_letter("\xE2\x82z") == 0, "nor one that is cut off");
+    test_group("names as they are shown");
+    assert(shown("wood/oak \xC3\xA4.png", "wood/oak \xC3\xA4.png") == 1, "a usual one");
+    assert(shown("a\nb\t\x1B[31mc\x7F", "a?b??[31mc?") == 1, "control characters");
+    assert(shown("\xC2\x9B31m\xC2\xA0", "?31m\xC2\xA0") == 1, "...also those with two bytes");
+    assert(shown("b\xE4d.png", "b?d.png") == 1, "a byte that is no letter");
+    assert(_hada_is_plain("a b\xC3\xA4") == 1 && _hada_is_plain("") == 1, "without any");
+    assert(_hada_is_plain("a\nb") == 0 && _hada_is_plain("a\x7F") == 0 && _hada_is_plain("\xC2\x85") == 0, "with one");
+    test_group("names in JSON");
+    assert(quoted("a\"b\\c", "\"a\\\"b\\\\c\"") == 1 && quoted("a\n\x1B", "\"a\\u000a\\u001b\"") == 1, "RFC 8259");
+    assert(quoted("\xC3\xA4b\xE4d", "\"\xC3\xA4b\xEF\xBF\xBDd\"") == 1, "nothing but UTF-8");
+    return 0;
+}
+
+# How much of `path` leads out of `base`.
+fn leads(path: cstring, base: cstring): i64 { return _hada_leads_out(path, base, 0); }
+
+# Where paths lead, as texts and through links.
+fn ways() {
+    test_group("what leads out of a folder");
+    assert(leads("a/b", "a") == 0 && leads("a", "a") == 0 && leads("made", ".") == 0 && leads(".", ".") == 0
+      && leads("/a/b", "/a") == 0 && leads("../a/b", "../a") == 0, "nothing does");
+    assert(leads("b", "a") == 1 && leads("../a", ".") == 4 && leads("/a", ".") == 2 && leads("ab", "a") == 2,
+      "beside it");
+    assert(leads("..", "a") == 2 && leads("../..", "..") == 5 && leads("../../a", "..") == 7, "above it");
+    assert(leads("...", ".") == 0 && leads("a/..b", "a") == 0, "names with points stay");
+    #ifdef CYRIUS_TARGET_WIN
+    assert(leads("C:/a", ".") == 4 && leads("C:/a/b", "C:/a") == 0 && leads("a\\..\\..\\b", ".") > 0, "on Windows");
+    var drive = hada_folder_of("C:\\hada.cyml");
+    var folder = hada_folder_of("..\\game\\hada.cyml");
+    assert(streq(drive, "C:\\") == 1 && streq(folder, "..\\game") == 1, "the folder of the rules there");
+    fl_free(drive);
+    fl_free(folder);
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    xmkdir_p(own("in/deep"), 493);
+    xmkdir_p(own("out"), 493);
+    assert_eq(xsymlink("../out", own("in/way")), 0, "a link to a folder");
+    assert_eq(xsymlink("deep", own("in/near")), 0, "one that stays inside");
+    var n = strlen(own("in/way"));
+    assert_eq(leads(own("in/deep"), own("in")), 0, "a folder");
+    assert(leads(own("in/way"), own("in")) == n && leads(own("in/way/a/b"), own("in")) == n, "a link, up to its end");
+    assert_eq(leads(own("in/near/a"), own("in")), strlen(own("in/near")), "wherever it leads");
+    assert_eq(leads(own("in/way/a"), own("in/way")), 0, "the folder itself may be one");
+    assert_eq(_hada_leads_out(own("in/way/a"), own("in"), n), 0, "what was looked at before isn't again");
+    fl_fail_after(0);
+    var code = leads(own("in/way"), own("in"));
+    fl_fail_after(-1);
+    assert_eq(code, -1, "memory refused");
+    #endif
+    return 0;
+}
+
+# Images in a folder and below it.
+fn found() {
+    test_group("what lies in a folder");
+    var l: HadaPaths;
+    var failed: HadaPaths;
+    hada_paths_init(&l);
+    hada_paths_init(&failed);
+    xmkdir_p(own("art/b/c"), 493);
+    xmkdir_p(own("art/b.png"), 493);                 # a folder that is called like an image
+    copy("tests/images/ramp.png", own("art/z.png"));
+    copy("tests/images/ramp.png", own("art/b/c/x.PNG"));
+    copy("tests/images/ramp.png", own("art/b/a.jpg"));
+    copy("tests/images/ramp.png", own("art/b.png/y.gif"));
+    copy("tests/images/ramp.png", own("art/notes.txt"));
+    var many = 4;
+    #ifndef CYRIUS_TARGET_WIN
+    xsymlink("../art", own("art/b/again"));          # round and round, if somebody followed it
+    xsymlink("/dev/zero", own("art/endless.png"));
+    many = 5;
+    #endif
+    assert_eq(hada_images_in(own("art"), &l, &failed), HADA_ERR_NONE, "all folders are read");
+    assert(l.count == many && failed.count == 0, "every image below it, and no more");
+    assert(streq(hada_paths_at(&l, 0), own("art/b.png/y.gif")) == 1
+      && streq(hada_paths_at(&l, 1), own("art/b/a.jpg")) == 1
+      && streq(hada_paths_at(&l, many - 1), own("art/z.png")) == 1, "in the order of their bytes");
+    #ifndef CYRIUS_TARGET_WIN
+    var im: HadaImage;
+    hada_image_init(&im);
+    assert_eq(_hada_read_found(&im, own("art/endless.png"), 0), HADA_ERR_FILE,
+      "a device is no image, and isn't opened");
+    assert_eq(_hada_read_found(&im, own("art"), 0), HADA_ERR_FILE, "nor is a folder");
+    #endif
+    hada_paths_drop(&l);
+    assert(hada_images_in(own("none"), &l, &failed) == HADA_ERR_FOLDER
+      && streq(hada_paths_at(&failed, 0), own("none")) == 1, "a folder that isn't there is named");
+    hada_paths_drop(&l);
+    hada_paths_drop(&failed);
+    #ifndef CYRIUS_TARGET_WIN
+    # Folders that nobody can look into are named, and not passed over as if there were nothing in them. The first is
+    # 22 folders deep, with a path of more than 4400 bytes: made as two halves, and one put into the other.
+    var near: u8[2400];
+    var far: u8[2400];
+    memcpy(&near, "near", 5);
+    memcpy(&far, "deep", 5);
+    xmkdir(own("near"), 493);
+    xmkdir(own("deep"), 493);
+    var end = 4;
+    for (var i = 0; i < 11; i = i + 1) {
+        memset(&near + end, 110, 201);
+        store8(&near + end, 47);
+        store8(&near + end + 201, 0);
+        memcpy(&far + end, &near + end, 202);
+        end = end + 201;
+        xmkdir(own(&near), 493);
+        xmkdir(own(&far), 493);
+    }
+    memcpy(&far + end, "/near", 6);
+    assert_eq(file_rename(own("near"), own(&far)), 0, "a very deep folder");
+    assert(hada_images_in(own("deep"), &l, &failed) == HADA_ERR_FOLDER && failed.count == 1, "...is an error");
+    hada_paths_drop(&l);
+    hada_paths_drop(&failed);
+    file_rename(own(&far), own("near"));             # so that it can be taken away
+    xmkdir_p(own("shut/in"), 493);
+    copy("tests/images/ramp.png", own("shut/x.png"));
+    sys_chmod(own("shut"), 292);                     # 0444: the names can be read, and nothing behind them
+    if (file_exists(own("shut/x.png")) == 0) {       # the system's administrator may do all
+        assert(hada_images_in(own("shut"), &l, &failed) == HADA_ERR_FOLDER && failed.count == 1 && l.count == 1
+          && streq(hada_paths_at(&failed, 0), own("shut/in")) == 1, "nor a folder whose names alone can be read");
+        hada_paths_drop(&l);
+        hada_paths_drop(&failed);
+    }
+    sys_chmod(own("shut"), 493);
+    #endif
+    var steps = 0;
+    var clean = 1;
+    while (steps < 60) {
+        var live = fl_live_count();
+        fl_fail_after(steps);
+        var code = hada_images_in(own("art"), &l, &failed);
+        fl_fail_after(-1);
+        var n = l.count;
+        hada_paths_drop(&l);
+        hada_paths_drop(&failed);
+        if (fl_live_count() != live) { clean = 0; }
+        if (code == HADA_ERR_NONE && n == many) { break; }
+        if (code != HADA_ERR_MEMORY) { clean = 0; }
+        steps = steps + 1;
+    }
+    assert(steps > 10 && steps < 60 && clean == 1, "memory refused at each step is told, and nothing is lost");
+    for (var i = 0; i < 100; i = i + 1) {            # more names than the first 1024 that there is room for
+        var name: u8[200];
+        memset(&name, 120, 180);
+        memcpy(&name, "many/", 5);
+        store8(&name + 5, 48 + i / 10);
+        store8(&name + 6, 48 + i % 10);
+        memcpy(&name + 180, ".png", 5);
+        if (i == 0) { xmkdir_p(own("many"), 493); }
+        copy("tests/images/ramp.png", own(&name));
+    }
+    assert(hada_images_in(own("many"), &l, &failed) == HADA_ERR_NONE && l.count == 100, "a folder with long names");
+    hada_paths_drop(&l);
+    var path = own("many");
+    var used = alloc_used();
+    hada_images_in(path, &l, &failed);
+    hada_paths_drop(&l);
+    return assert_eq(alloc_used(), used, "looking again takes no memory for good");
+}
+
+# Runs the suite.
+fn main() {
+    begin();
+    names();
+    own_begin();
+    ways();
+    found();
+    own_end();
+    return done();
+}
+
+var r = main();
+sys_exit_group(r);

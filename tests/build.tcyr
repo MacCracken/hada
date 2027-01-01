@@ -126,6 +126,111 @@ fn whole() {
     return 0;
 }
 
+# Rules, images and a state from somebody who means harm (docs/audit/2026-12-31-audit.md).
+fn strangers() {
+    #ifndef CYRIUS_TARGET_WIN
+    test_group("a stranger's folder");
+    var b: HadaBuild;
+    hada_build_init(&b);
+    var path = own("strange/hada.cyml");
+    xmkdir_p(own("strange/art"), 493);
+    xmkdir_p(own("strange/made"), 493);
+    xmkdir_p(own("mine"), 493);
+    copy("tests/images/ramp.png", own("strange/art/a.png"));
+    copy("tests/images/ramp.png", own("mine/a.png"));
+    var mine = digest("mine/a.png");
+    var text = "from = \"art\"\nto = \"../mine\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\nas = \"png\"\nsize = 4\n";
+    var file: HadaBytes;
+    file.data = text;
+    file.size = strlen(text);
+    hada_save(&file, path);
+    assert(hada_build(&b, path) == HADA_ERR_LEAVES && b.stage == HADA_BUILD_PLANS, "files for another folder");
+    assert(digest("mine/a.png") == mine && file_exists(own("mine/hada.state")) == 0, "...are not written");
+    b.outside = 1;
+    assert(hada_build(&b, path) == 0 && b.made == 1 && digest("mine/a.png") != mine, "unless it is allowed");
+    hada_build_drop(&b);
+    assert_eq(b.outside, 0, "...which holds for one build");
+
+    # Something of mine is named as left over, behind a link.
+    xunlink(own("mine/hada.state"));
+    copy("tests/images/plain.jpg", own("mine/b.jpg"));
+    xsymlink("../../mine", own("strange/made/sub"));
+    var sum: u8[32];
+    var hex: u8[72];
+    var state: HadaText;
+    memset(&hex, 0, 72);
+    _hada_file_sum(own("mine/b.jpg"), &sum);
+    _hada_hex(&sum, &hex);
+    hada_text_init(&state);
+    hada_text_put(&state, _HADA_STATE_HEAD);
+    hada_text_put(&state, &hex);
+    hada_text_put(&state, " ");
+    hada_text_put(&state, &hex);
+    hada_text_put(&state, " sub/b.jpg\n");
+    file.data = state.data;
+    file.size = state.size;
+    hada_save(&file, own("strange/made/hada.state"));
+    fl_free(state.data);
+    text = "from = \"art\"\nto = \"made\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\nas = \"png\"\n";
+    file.data = text;
+    file.size = strlen(text);
+    hada_save(&file, path);
+    b.prune = 1;
+    assert(hada_build(&b, path) == 0 && counts(&b, 1, 0, 0, 1, 0) == 1, "a file behind a link is left over");
+    assert_eq(file_exists(own("mine/b.jpg")), 1, "...and isn't taken away");
+
+    # What never ends, or never begins.
+    xsymlink("/dev/zero", own("strange/art/endless.png"));
+    assert(hada_build(&b, path) == 0 && counts(&b, 0, 1, 1, 1, 0) == 1, "a device among the images fails, and only it");
+    xunlink(own("strange/art/endless.png"));
+    xunlink(own("strange/made/a.png"));
+    xsymlink("/dev/zero", own("strange/made/a.png"));
+    assert(hada_build(&b, path) == 0 && counts(&b, 1, 0, 0, 1, 0) == 1, "one in the place of a file is replaced");
+    xunlink(own("strange/made/hada.state"));
+    xsymlink("/dev/zero", own("strange/made/hada.state"));
+    assert(hada_build(&b, path) == 0 && counts(&b, 1, 0, 0, 0, 0) == 1, "...and one in the place of the state");
+    hada_build_drop(&b);
+    xunlink(own("strange/made/sub"));
+    #endif
+    return 0;
+}
+
+# What stays with the program after each build, as one that follows a folder builds again and again. hada itself leaves
+# nothing. Of cyrius's library reading TOML leaves 96 bytes, and writing a file its temporary name.
+fn lasting() {
+    test_group("memory that isn't given back");
+    var b: HadaBuild;
+    hada_build_init(&b);
+    b.processes = 1;
+    xmkdir_p(own("much/art"), 493);
+    var file: HadaBytes;
+    file.data = HEAD;
+    file.size = strlen(HEAD);
+    hada_save(&file, own("much/hada.cyml"));
+    var name: u8[32];
+    for (var i = 0; i < 60; i = i + 1) {
+        memcpy(&name, "much/art/00.png", 16);
+        store8(&name + 9, 48 + i / 10);
+        store8(&name + 10, 48 + i % 10);
+        copy("tests/images/ramp.png", own(&name));
+    }
+    var path = own("much/hada.cyml");
+    hada_build(&b, path);
+    hada_build(&b, path);
+    assert(b.same == 60, "60 images that are known");
+    var used = alloc_used();
+    for (var i = 0; i < 4; i = i + 1) { hada_build(&b, path); }
+    assert(alloc_used() - used < 4 * 300, "looking at them again leaves less than 300 bytes, however many they are");
+    b.again = 1;
+    hada_build(&b, path);
+    used = alloc_used();
+    hada_build(&b, path);
+    assert_eq(b.made, 60, "all are made again");
+    assert(alloc_used() - used < 300 + 60 * (strlen(path) + 80), "...which leaves a name for each");
+    hada_build_drop(&b);
+    return 0;
+}
+
 # What keeps it from building.
 fn not_begun() {
     test_group("what isn't begun");
@@ -344,10 +449,12 @@ fn main() {
     begin();
     own_begin();
     whole();
+    strangers();
     not_begun();
     stopped();
     apart();
     refused();
+    lasting();
     own_end();
     return done();
 }

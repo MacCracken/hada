@@ -159,8 +159,7 @@ All of it works today. A repair that needs another version of a library waits un
 | W3 | **Processes in place of threads** for compressing, as mabda's BC7 keeps its state in globals. Windows has no such processes, so one does all of that there. Computed textures have threads since 7.2 | `src/share.cyr` | T1b |
 | W4 | **All of mabda is built in** for its compressors. The gate leaves out its warnings about graphics calls that Windows doesn't have | `cyrius.cyml`, `scripts/gates.sh` | T2 |
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
-| W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | phase 10.4, here: `dir_list_into`, which cyrius 6.7.24 has and `src/watch.cyr` uses, leaves nothing behind |
-| W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7, once the pin of cyrius moves |
+| W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests on Windows would show that | `src/watch.cyr` | T7, once the pin of cyrius moves |
 | W9 | **The gate changes kiran and soorat**: its parts `shelf` and `scene` take their releases and put the code in that hada asks for | `scripts/engine.sh`, `docs/development/requests/` | both are released with K1, K2 and T4 |
 | W10 | **The gate's parts take releases one after the other**, with `flock` around `cyrius deps` | `scripts/gates.sh`, `scripts/engine.sh` | the pin of cyrius moves to 6.8.0 or later (T8) |
 

@@ -10,10 +10,30 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 ROOT=$PWD PART=${1:-} OUT=build/gates
+# How programs for other platforms are made and run, and which half of it: see scripts/gates.sh.
+PE=${PE:-build run} QEMU=${QEMU-qemu-aarch64} ARM=${ARM---aarch64} WINE=${WINE-wine}
 MABDA=$(cd "${MABDA:-../mabda}" 2> /dev/null && pwd)
 bad() { echo "engine.sh: $*"; exit 1; }
 case $PART in shelf | scene) ;; *) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
 D=$OUT/$PART
+
+# Runs the program that is made of tests/engine/again.cyr: again <platform>
+again() {
+    local how="" exe=build/again-$1 said
+    case $1 in
+        aarch64) how=$QEMU ;;
+        pe) how=$WINE exe=$exe.exe ;;
+    esac
+    # shellcheck disable=SC2086 # nothing, or a command
+    said=$(cd run && $how "../$exe" | tr -d '\r')
+    [ "$said" = "pictures are read again, and KTX2 files are pictures" ] || { echo "$said"; bad "kiran's shelf on $1"; }
+    echo "$said on $1"
+}
+if [ "$PE" = run ] && [ "$PART" = shelf ]; then      # on Windows, with the folder of a Linux machine
+    cd "$D" || bad "no $D"
+    again pe
+    exit 0
+fi
 rm -rf "$D"
 mkdir -p "$D/build" "$D/run/art"
 
@@ -107,16 +127,15 @@ PY
     "$HADA" convert run/solid.png run/draft.ktx2 --kind color --effort draft > /dev/null || bad "a draft"
     cp "$ROOT/tests/engine/again.cyr" .
     for target in ${TARGETS:-elf aarch64 pe}; do
-        flag="" how="" exe=build/again-$target
+        flag="" exe=build/again-$target
         case $target in
-            aarch64) flag=--aarch64 how=qemu-aarch64 ;;
-            pe) flag=--win how=wine exe=$exe.exe ;;
+            aarch64) flag=$ARM ;;
+            pe) flag=--win exe=$exe.exe ;;
         esac
         # shellcheck disable=SC2086 # nothing, or one word
         cyrius build $flag again.cyr "$exe" > "build/$target.log" 2>&1 || { tail -5 "build/$target.log"; bad "building again.cyr on $target"; }
-        said=$(cd run && $how "../$exe" | tr -d '\r')
-        [ "$said" = "pictures are read again, and KTX2 files are pictures" ] || { echo "$said"; bad "kiran's shelf on $target"; }
-        echo "$said on $target"
+        [ "$target" != pe ] || [ "$PE" != build ] || continue
+        again "$target"
     done
     exit 0
 fi

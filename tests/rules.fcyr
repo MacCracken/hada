@@ -1,0 +1,443 @@
+# rules.fcyr — rules, states and folders from somebody who means harm. Whatever a file of rules says, it is taken or
+# refused with a reason, and what is taken lies within the limits. The same goes for the file that notes what was made.
+# No plan reaches out of the folder of its rules, no build writes outside of it, and no program is started.
+
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/place.cyr"
+
+const MOST = 8192;                                   # bytes of a file of rules here
+
+# What lines are made of: keys, words for them, and things that belong nowhere.
+var lines: i64[64];
+var many = 0;
+var words: i64[64];
+var wide = 0;
+
+# Adds a line.
+fn line(s: cstring) { lines[many] = s; many = many + 1; return 0; }
+
+# Adds a word.
+fn word(s: cstring) { words[wide] = s; wide = wide + 1; return 0; }
+
+# Fills both lists. In a line an @ is a word or a number, and a % a name.
+fn begin_lists() {
+    line("[[rule]]\n");
+    line("[[rule]]\nmatch = \"%\"\nkind = @\n");
+    line("[[rule]]\nmatch = \"%\"\nkind = \"normal\"\nfrom = \"height\"\ndepth = @\nonce = @\n");
+    line("[[atlas]]\n");
+    line("[[atlas]]\nfile = \"%\"\nmatch = \"%\"\nkind = \"color\"\ngap = @\n");
+    line("[[pack]]\nfile = \"%\"\nroughness = \"%\"\nmetalness = @\n");
+    line("[[pack]]\nfile = \"*-orm\"\nroughness = \"*-rough.png\"\nocclusion = @\n");
+    line("[[texture]]\nfile = \"%\"\nprogram = \"%\"\n");
+    line("[[texture]]\nfile = \"%\"\nprogram = \"run.sh\"\nset = { %= @, rings = @ }\n");
+    line("[texture.set]\nrings = @\n");
+    line("match = \"%\"\n");
+    line("kind = @\n");
+    line("effort = @\n");
+    line("format = @\n");
+    line("size = @\n");
+    line("as = @\n");
+    line("depth = @\n");
+    line("cutoff = @\n");
+    line("repeats = @\n");
+    line("skip = @\n");
+    line("gap = @\n");
+    line("occlusion = @\n");
+    line("file = \"%\"\n");
+    line("from = \"%\"\n");
+    line("to = \"%\"\n");
+    line("# % @\n");
+    line("---\n");
+    line("x = [[[[@]]]]\n");
+    line("[rule]\n");
+    line("set = { a = { b = @ } }\n");
+    word("\"color\"");
+    word("\"normal\"");
+    word("\"orm\"");
+    word("\"height\"");
+    word("\"mask\"");
+    word("\"draft\"");
+    word("\"best\"");
+    word("\"bc7\"");
+    word("\"bc4\"");
+    word("\"png\"");
+    word("\"cyr\"");
+    word("\"ktx2\"");
+    word("true");
+    word("false");
+    word("0");
+    word("1");
+    word("4");
+    word("64");
+    word("2048");
+    word("-1");
+    word("0.5");
+    word("0.05");
+    word("1e308");
+    word("1e-320");
+    word("nan");
+    word("-inf");
+    word("9223372036854775807");
+    word("0x7fffffffffffffff");
+    word("1979-05-27");
+    word("\"\"");
+    word("\"\\u0000\"");
+    word("\"\\n\\u001b[2J\"");
+    word("[]");
+    return word("{}");
+}
+
+# A name into `to`, often one that is there or means something: how long it is.
+fn name_to(to): i64 {
+    var known: i64[22];
+    known[0] = "*";
+    known[1] = "a.png";
+    known[2] = "walls/";
+    known[3] = "walls/steel-rough.png";
+    known[4] = "*-rough.png";
+    known[5] = "../else";
+    known[6] = "link";
+    known[7] = "made/link";
+    known[8] = "..";
+    known[9] = ".";
+    known[10] = "/proc/hada";
+    known[11] = "made/../../else";
+    known[12] = "*/orm";
+    known[13] = "made";
+    known[14] = "art";
+    known[15] = "walls";
+    known[16] = "..\\\\else";
+    known[17] = "C:/else";
+    known[18] = "link/more";
+    known[19] = "**********a*b*c";
+    known[20] = "a\\nb";
+    known[21] = "made/a\\u001bb";
+    if (below(4) > 0) {
+        var s = known[below(22)];
+        memcpy(to, s, strlen(s));
+        return strlen(s);
+    }
+    var signs = "ab*/.-_ :\\\x01\x7F\xC2\x9B\xE4";
+    var n = below(12);
+    for (var i = 0; i < n; i = i + 1) { store8(to + i, load8(signs + below(strlen(signs)))); }
+    return n;
+}
+
+# Some lines at `to`, from byte `n` on: where they end.
+fn write_lines(to, n, count): i64 {
+    for (var i = 0; i < count && n < MOST - 1024; i = i + 1) {
+        var s = lines[below(many)];
+        for (var k = 0; load8(s + k) != 0; k = k + 1) {
+            var c = load8(s + k);
+            if (c == 64) {
+                var w = words[below(wide)];
+                memcpy(to + n, w, strlen(w));
+                n = n + strlen(w);
+            } elif (c == 37) { n = n + name_to(to + n); }
+            else {
+                store8(to + n, c);
+                n = n + 1;
+            }
+        }
+    }
+    return n;
+}
+
+# Changes up to `most` of the `n` bytes at `p`.
+fn spoil(p, n, most) {
+    for (var k = below(most + 1); k > 0; k = k - 1) {
+        if (below(2) == 0) { store8(p + below(n), next_word() & 255); } else { store8(p + below(n), 32 + below(96)); }
+    }
+    return 0;
+}
+
+# Rules at `to` that begin as good ones, often with `from` and `to` that can work, and fewer than `most` lines or tables
+# behind them: how long they are.
+fn invent(to, most): i64 {
+    var head = "from = \"art\"\nto = \"made\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n";
+    if (below(4) == 0) { head = "from = \"art\"\nto = \"%\"\n[[rule]]\nmatch = \"*\"\nkind = \"mask\"\nsize = 8\n"; }
+    var n = 0;
+    for (var k = 0; load8(head + k) != 0; k = k + 1) {
+        if (load8(head + k) == 37) { n = n + name_to(to + n); continue; }
+        store8(to + n, load8(head + k));
+        n = n + 1;
+    }
+    n = write_lines(to, n, below(most));
+    if (below(3) == 0) { spoil(to, n, 4); }
+    return n;
+}
+
+# 1 when the number lies in the range. Nothing that isn't a number does.
+fn within(x: f64, low: f64, high: f64): i64 { return x >= low && x <= high; }
+
+# 1 when a rule, an atlas, a pack or a texture holds nothing beyond the limits.
+fn sane(a: *HadaRule): i64 {
+    if (a.kind < 0 || a.kind > HADA_MASK || a.effort < 0 || a.effort > HADA_BEST || a.as < 0 || a.as > 3) { return 0; }
+    if (a.format < 0 || a.format > HADA_BC7 || a.size < 0 || a.size > 65536 || a.gap < 0 || a.gap > 64) { return 0; }
+    return within(a.depth, -1.0, 1.0) == 1 && within(a.cutoff, 0.0, 1.0) == 1;
+}
+
+# What is wrong with the rules that were read with the code `bad`, or 0.
+fn judge(r: *HadaRules, bad) {
+    if (bad != HADA_ERR_NONE && bad != HADA_ERR_RULES) { return "rules: another code"; }
+    if (bad == HADA_ERR_RULES) {
+        if (r.why == 0) { return "rules: no reason"; }
+        return 0;
+    }
+    if (r.to == 0) { return "rules: no folder for the files"; }
+    var a: HadaRule;
+    var tries: i64[5];
+    tries[0] = "a.png";
+    tries[1] = "walls/steel-rough.png";
+    tries[2] = "x\xE4\x01.png";
+    tries[3] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab";
+    tries[4] = "";
+    for (var i = 0; i < 5; i = i + 1) {
+        hada_rules_for(r, tries[i], &a);
+        if (sane(&a) == 0) { return "rules: beyond the limits"; }
+        var s = hada_sheet_for(r, tries[i]);
+        if (s < -1 || s >= r.atlases) { return "rules: no such atlas"; }
+    }
+    for (var i = 0; i < r.atlases; i = i + 1) {
+        var sheet: *HadaRule = hada_sheet(r, i);
+        if (sane(sheet) == 0 || _hada_stays(sheet.file) == 0) { return "rules: an atlas beyond the limits"; }
+    }
+    return 0;
+}
+
+# A state at `to`, mostly in the right form: how long it is.
+fn invent_state(to): i64 {
+    var hex = "0123456789abcdef";
+    var n = strlen(_HADA_STATE_HEAD);
+    memcpy(to, _HADA_STATE_HEAD, n);
+    var count = below(6);
+    for (var i = 0; i < count; i = i + 1) {
+        for (var k = 0; k < 130; k = k + 1) { store8(to + n + k, load8(hex + below(16))); }
+        store8(to + n + 64, 32);
+        store8(to + n + 129, 32);
+        n = n + 130;
+        if (below(8) > 0) {                          # in order, as it has to be
+            store8(to + n, 97 + i);
+            store8(to + n + 1, 47);
+            n = n + 2;
+        }
+        n = n + name_to(to + n);
+        store8(to + n, 10);
+        n = n + 1;
+    }
+    if (below(3) == 0) { spoil(to, n, 3); }
+    if (below(8) == 0) { n = below(n + 1); }
+    return n;
+}
+
+# What is wrong with a state that was taken, or 0.
+fn judge_state(s: *HadaState) {
+    for (var i = 0; i < s.count; i = i + 1) {
+        var k: *HadaKept = hada_kept(s, i);
+        var file = k.file;
+        if (hada_state_find(s, file) != i) { return "state: a file that isn't found again"; }
+        if (load8(file) == 47 || load8(file) == 0) { return "state: a path from the root"; }
+        for (var b = 0; load8(file + b) != 0; b = b + 1) {
+            if (b > 0) { if (load8(file + b - 1) != 47) { continue; } }
+            if (_hada_goes_up(file + b) == 1) { return "state: a path that leads out"; }
+        }
+    }
+    return 0;
+}
+
+# The sum over the names and the bytes of all files in the folder `path`.
+fn sum_of(path: cstring): i64 {
+    var l: HadaNames;
+    memset(&l, 0, sizeof(HadaNames));
+    var n = _hada_names_in(&l, path);
+    var sum = n;
+    for (var i = 0; i < n; i = i + 1) {
+        var digest: u8[32];
+        memset(&digest, 0, 32);
+        var name = _hada_names_at(&l, i);
+        var file = _hada_below(path, name);
+        _hada_file_sum(file, &digest);
+        fl_free(file);
+        sum = sum + load64(&digest);
+        sha256(name, strlen(name), &digest);
+        sum = sum + load64(&digest);
+    }
+    _hada_names_drop(&l);
+    return sum;
+}
+
+# What is wrong with the plan `p` in the folder `base`, that had the code `bad`, or 0.
+fn judge_plan(p: *HadaPlan, base: cstring, bad) {
+    if (bad == HADA_ERR_LEAVES) {
+        if (p.where == 0) { return "plan: it doesn't say where"; }
+        return 0;
+    }
+    if (bad != HADA_ERR_NONE) {
+        if (bad != HADA_ERR_RULES && bad != HADA_ERR_FOLDER) { return "plan: another code"; }
+        return 0;
+    }
+    var wrong = 0;
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        wrong = wrong + (j.error != HADA_ERR_NONE);
+        if (j.program != 0) {                        # the first of its three files says so
+            var g: *HadaProgram = j.program;
+            if (g.allowed != 0 || p.wrong == 0) { return "plan: a program that nobody has allowed"; }
+        }
+        if (j.error != HADA_ERR_NONE) { continue; }
+        if (j.kind < HADA_COLOR || j.kind > HADA_MASK) { return "plan: no kind"; }
+        if (memeq(j.to, base, strlen(base)) == 0) { return "plan: a file in another folder"; }
+        for (var k = strlen(base); load8(j.to + k) != 0; k = k + 1) {
+            if (load8(j.to + k) < 32 && j.to + k >= j.file) { return "plan: a name with a control character"; }
+            if (load8(j.to + k) != 47) { continue; }
+            if (_hada_goes_up(j.to + k + 1) == 1) { return "plan: a file that leads out"; }
+        }
+    }
+    if (wrong != p.wrong) { return "plan: errors that aren't counted"; }
+    return 0;
+}
+
+# Writes the `n` bytes at `text` to the file `path`.
+fn put(path: cstring, text, n): i64 {
+    var file: HadaBytes;
+    file.data = text;
+    file.size = n;
+    return hada_save(&file, path);
+}
+
+var taken: i64[4];                                   # rules, states, plans and builds that were no error
+var tried: i64[4];
+var last = 0;                                        # how long the text is that was tried last
+
+# All rounds: what was broken, or 0.
+fn rounds(text) {
+    var r: HadaRules;
+    var s: HadaState;
+    var p: HadaPlan;
+    for (var i = 0; i < 120000; i = i + 1) {
+        hada_rules_init(&r);
+        last = invent(text, 5);
+        var bad = hada_rules_parse(&r, text, last);
+        var why = judge(&r, bad);
+        hada_rules_drop(&r);
+        if (why != 0) { return why; }
+        tried[0] = tried[0] + 1;
+        taken[0] = taken[0] + (bad == HADA_ERR_NONE);
+    }
+    for (var i = 0; i < 120000; i = i + 1) {
+        hada_state_init(&s);
+        last = invent_state(text);
+        var ok = _hada_state_take(&s, text, last);
+        var why = 0;
+        if (ok == 1) { why = judge_state(&s); }
+        hada_state_drop(&s);
+        if (why != 0) { return why; }
+        tried[1] = tried[1] + 1;
+        taken[1] = taken[1] + ok;
+    }
+    # A folder with images in it, a link that leads out, and a program.
+    var base = own("game");
+    var out = own("else");
+    xmkdir_p(own("game/art/walls"), 493);
+    xmkdir_p(own("game/made"), 493);
+    xmkdir_p(out, 493);
+    copy("tests/images/ramp.png", own("game/art/a.png"));
+    copy("tests/images/ramp.png", own("game/art/walls/steel-rough.png"));
+    copy("tests/images/plain.jpg", own("game/art/walls/b.jpg"));
+    copy("tests/images/make.py", own("game/art/damaged.png"));
+    copy("tests/images/ramp.png", own("else/a.png"));
+    copy("tests/images/ramp.png", own("else/a.ktx2"));
+    xsymlink("../else", own("game/link"));
+    xsymlink("../../else", own("game/made/link"));
+    var script = "#!/bin/sh\necho started > ../else/started\n";
+    put(own("game/run.sh"), script, strlen(script));
+    sys_chmod(own("game/run.sh"), 493);
+    var before = sum_of(out);
+    var theirs: u8[256];                             # a state that has the right sum of a file behind the link
+    var sum: u8[32];
+    memset(&theirs, 0, 256);
+    memcpy(&theirs, _HADA_STATE_HEAD, 13);
+    _hada_file_sum(own("else/a.png"), &sum);
+    _hada_hex(&sum, &theirs + 13);
+    store8(&theirs + 77, 32);
+    _hada_hex(&sum, &theirs + 78);
+    memcpy(&theirs + 142, " link/a.png\n", 12);
+    for (var i = 0; i < 30000; i = i + 1) {
+        hada_rules_init(&r);
+        hada_plan_init(&p);
+        last = invent(text, 5);
+        var bad = hada_rules_parse(&r, text, last);
+        var why = 0;
+        if (bad == HADA_ERR_NONE) {
+            tried[2] = tried[2] + 1;
+            bad = hada_plan(&p, &r, base);
+            taken[2] = taken[2] + (bad == HADA_ERR_NONE);
+            why = judge_plan(&p, base, bad);
+        }
+        hada_plan_drop(&p);
+        hada_rules_drop(&r);
+        if (why != 0) { return why; }
+    }
+    var path = own("game/hada.cyml");
+    var state = own("game/made/hada.state");
+    for (var i = 0; i < 400; i = i + 1) {
+        var b: HadaBuild;
+        hada_build_init(&b);
+        b.processes = 1;
+        b.effort = HADA_DRAFT;
+        b.prune = below(2);
+        last = invent(text, 2);
+        put(path, text, last);
+        var way = below(8);
+        if (way < 2) { put(state, text, invent_state(text)); }
+        if (way == 2) { put(state, &theirs, strlen(&theirs)); }
+        tried[3] = tried[3] + 1;
+        taken[3] = taken[3] + (hada_build(&b, path) == HADA_ERR_NONE && b.failed < 2);
+        hada_build_drop(&b);
+        if ((i & 15) == 0) { if (sum_of(out) != before) { return "build: something outside has changed"; } }
+    }
+    if (sum_of(out) != before) { return "build: something outside has changed"; }
+    return 0;
+}
+
+# Runs them: 0, or 1 at the first broken promise.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    begin_lists();
+    own_begin();
+    var text = fl_alloc(MOST);
+    var why = rounds(text);
+    if (why != 0) {
+        print("fuzz: ", 6);
+        println(why);
+        put("build/fuzz-failed", text, last);        # what it was
+        return 1;
+    }
+    fl_free(text);
+    own_end();
+    if (fl_live_count() != 0) { println("fuzz: memory left behind"); return 1; }
+    if (fl_poison_violations() != 0) { println("fuzz: a write outside a block"); return 1; }
+    for (var i = 0; i < 4; i = i + 1) {              # or this would test nothing
+        if (10 * taken[i] < tried[i]) { println("fuzz: hardly any is taken"); return 1; }
+    }
+    var names: i64[4];
+    names[0] = " rules, ";
+    names[1] = " states, ";
+    names[2] = " plans and ";
+    names[3] = " builds were taken";
+    print("fuzz: ", 6);
+    for (var i = 0; i < 4; i = i + 1) {
+        fmt_int(taken[i]);
+        print(" of ", 4);
+        fmt_int(tried[i]);
+        print(names[i], strlen(names[i]));
+    }
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -224,6 +224,26 @@ changed since hada made it stays.
 
 Every file of rules needs a folder of its own for its files.
 
+## Where the files go
+
+To the folder that `to` names. It has to be the folder in which the rules lie, or one below it:
+
+```
+hada: ../home/project: the files would leave the folder of the rules, or go through a link: --outside allows it
+```
+
+Whoever wrote the rules could otherwise replace any file of yours that has the right name. Nothing was written when you see this. When the files are meant to go there, because
+your textures lie in another repository or your `build` folder is a link, say so:
+
+```sh
+build/hada build --outside
+```
+
+Images may come from anywhere. `from = "../art"` needs no such word, as they are only read.
+
+An image whose name has a control character in it, such as a line break, is an error: no file can be called so that hada has to find again. And what is no file but called like
+an image, such as a pipe, can't be read.
+
 ## What looks wrong
 
 ```sh
@@ -277,7 +297,7 @@ include "src/lib.cyr"
 fn main(): i64 {
     alloc_init();
     var b: HadaBuild;
-    hada_build_init(&b);                             # and then b.effort, b.again, b.prune or b.programs, if you like
+    hada_build_init(&b);                             # and then b.effort, b.again or b.prune, if you like
     hada_build_start(&b, "hada.cyml");
     while (hada_build_busy(&b) == 1) {               # once for each picture that a window draws
         print_num(b.done);
@@ -313,7 +333,8 @@ sys_exit_group(r);
 
 - **A build that was stopped goes on the next time.** What was made until then isn't made again.
 - **`b.made`, `b.same`, `b.failed`, `b.left` and `b.removed`** say what came of it. A file that failed is no `b.error`.
-- **`b.programs = 1`** starts the programs of computed textures. Ask your user before you set it, when the rules may come from a stranger.
+- **`b.programs = 1`** starts the programs of computed textures, and **`b.outside = 1`** lets files go [outside of the folder](#where-the-files-go) of the rules. Ask your user before
+  you set either, when the rules may come from a stranger.
 - **`b.tell`** is a function that is called for each file, in the thread that builds: `tell(b.it, j, k)`, with a `HadaJob` at `j`, or for a file that is left over a `HadaKept` at `k`.
 - **Compress nothing else in the meantime.** Only one build, or one call of `hada_ktx2` or `hada_make`, can be at work in a program. [Textures](in-another-program.md) can be made.
 

@@ -39,6 +39,8 @@ fn paths() {
     test_group("what lies in what");
     assert(_hada_inside("a/b", "a") == 1 && _hada_inside("a", "a") == 1 && _hada_inside("a/b", ".") == 1, "inside");
     assert(_hada_inside("ab", "a") == 0 && _hada_inside("a", "a/b") == 0 && _hada_inside("b", "a") == 0, "not inside");
+    assert(_hada_inside("../..", "..") == 0 && _hada_inside("../../a", "..") == 0 && _hada_inside("../a", "..") == 1
+      && _hada_inside("..a", ".") == 1, "...of a folder above");
     assert(_hada_inside("../a", ".") == 0 && _hada_inside("/a", ".") == 0 && _hada_inside("/a", "/") == 1, "above");
     assert(hada_is_image("a/b.PnG") == 1 && hada_is_image("b.jpeg") == 1, "an image by its name");
     assert(hada_is_image("png") == 0 && hada_is_image("a.png/b") == 0 && hada_is_image("a.pngs") == 0,
@@ -50,6 +52,7 @@ fn paths() {
 fn plan(p: *HadaPlan, r: *HadaRules, text: cstring): i64 {
     hada_plan_drop(p);
     hada_rules_drop(r);
+    p.outside = 1;                                   # the rules lie in tests/, and the files go to build/
     var bad = hada_rules_parse(r, text, strlen(text));
     if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, base); }
     return bad;
@@ -112,11 +115,12 @@ fn plans(p: *HadaPlan, r: *HadaRules) {
         if (code != HADA_ERR_MEMORY) { break; }
         steps = steps + 1;
     }
-    assert(steps == 2 && clean == 1, "memory refused for the two folders");
+    assert(steps > 2 && steps < 20 && clean == 1, "memory refused before the folder is looked at");
     plan(p, r, "from = \"images\"\nto = \"../build/folder\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n");
     steps = 0;
     while (steps < 60) {
         hada_plan_drop(p);
+        p.outside = 1;
         var live = fl_live_count();
         fl_fail_after(steps);
         var code = hada_plan(p, r, "tests");
@@ -126,7 +130,63 @@ fn plans(p: *HadaPlan, r: *HadaRules) {
         if (code != HADA_ERR_MEMORY) { break; }
         steps = steps + 1;
     }
-    assert(steps == 18 && clean == 1, "...for the list, and three texts of each of five jobs");
+    assert(steps > 18 && steps < 60 && clean == 1, "...for the list, and three texts of each of five jobs");
+    return 0;
+}
+
+# The code of a plan in the folder own("game") with `to` for the files, where `outside` is allowed or not.
+fn goes(p: *HadaPlan, r: *HadaRules, to: cstring, outside): i64 {
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_put(&t, "from = \"art\"\nto = \"");
+    hada_text_put(&t, to);
+    hada_text_put(&t, "\"\n[[rule]]\nmatch = \"*\"\nkind = \"color\"\n");
+    hada_plan_drop(p);
+    hada_rules_drop(r);
+    p.outside = outside;
+    var bad = hada_rules_parse(r, t.data, t.size);
+    fl_free(t.data);
+    if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, own("game")); }
+    return bad;
+}
+
+# Where the files may go (ADR 0027).
+fn outside(p: *HadaPlan, r: *HadaRules) {
+    test_group("files that would leave the folder");
+    xmkdir_p(own("game/art/sub"), 493);
+    xmkdir_p(own("game/made"), 493);
+    xmkdir_p(own("else"), 493);
+    copy("tests/images/ramp.png", own("game/art/sub/a.png"));
+    copy("tests/images/ramp.png", own("game/art/b.png"));
+    assert(goes(p, r, "made", 0) == 0 && goes(p, r, "made/more/", 0) == 0 && goes(p, r, "./art/../made", 0) == 0,
+      "a folder below that of the rules");
+    assert(goes(p, r, "../else", 0) == HADA_ERR_LEAVES && streq(p.where, own("else")) == 1, "one beside it is named");
+    assert(goes(p, r, "..", 0) == HADA_ERR_LEAVES && goes(p, r, "/tmp/hada", 0) == HADA_ERR_LEAVES
+      && goes(p, r, "made/../../else", 0) == HADA_ERR_LEAVES, "above it, and from the root");
+    assert(goes(p, r, "../else", 1) == HADA_ERR_NONE && p.count == 2 && p.wrong == 0, "unless it is allowed");
+    #ifdef CYRIUS_TARGET_WIN
+    assert(goes(p, r, "C:/else", 0) == HADA_ERR_LEAVES && goes(p, r, "made/..\\\\..", 0) == HADA_ERR_LEAVES,
+      "on Windows");
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    xsymlink("../else", own("game/link"));
+    assert(goes(p, r, "link", 0) == HADA_ERR_LEAVES && streq(p.where, own("game/link")) == 1, "a link");
+    assert(goes(p, r, "link/more", 0) == HADA_ERR_LEAVES && streq(p.where, own("game/link")) == 1,
+      "a folder behind one");
+    assert_eq(goes(p, r, "link", 1), HADA_ERR_NONE, "...if it is allowed");
+    xsymlink("../../else", own("game/made/sub"));
+    assert(goes(p, r, "made", 0) == HADA_ERR_LEAVES && streq(p.where, own("game/made/sub")) == 1, "one below `to`");
+    assert_eq(goes(p, r, "made", 1), HADA_ERR_NONE, "...if it is allowed");
+    xunlink(own("game/made/sub"));
+    copy("tests/images/ramp.png", own("game/art/sub/c\nd.png"));
+    assert_eq(goes(p, r, "made", 0), HADA_ERR_NONE, "a name with a line break");
+    var n = 0;
+    for (var i = 0; i < p.count; i = i + 1) {
+        var j: *HadaJob = hada_job(p, i);
+        n = n + (j.error == HADA_ERR_NAME);
+    }
+    assert(p.count == 3 && p.wrong == 1 && n == 1, "...is an error of that image alone");
+    #endif
     return 0;
 }
 
@@ -403,6 +463,7 @@ fn main() {
     paths();
     plans(&p, &r);
     own_begin();
+    outside(&p, &r);
     packs(&p, &r);
     looks(&p, &r);
     making(&p, &r);

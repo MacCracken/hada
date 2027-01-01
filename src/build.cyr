@@ -22,15 +22,16 @@ enum HadaBuildStage {
 # A build. Set the first ones before it begins, or leave them 0. `effort` is one for all files, a HadaEffort, or 0 for
 # what the rules say. `processes` share the work, or as many as usual with 0. `again` 1 makes every file, also those
 # that haven't changed, `prune` 1 takes away what is left over, and `programs` 1 allows it to start those that the rules
-# name: only when whoever builds has said so (ADR 0018). tell(it, j, k) is called for each job that is done, a HadaJob
-# at `j`, and after them for each file that is left over, a HadaKept at `k`; the other one is 0. `tell` may be 0.
+# name: only when whoever builds has said so (ADR 0018). In the same way `outside` 1 allows files outside of the folder
+# of the rules, and through links (ADR 0027). tell(it, j, k) is called for each job that is done, a HadaJob at `j`, and
+# after them for each file that is left over, a HadaKept at `k`; the other one is 0. `tell` may be 0.
 #
 # The rest is what came of it. `done` of `count` jobs are done, in the order of the plan. `made` files were made, `same`
 # had not changed, and `failed` jobs have an error. Of files that no image becomes any more `left` are still there, and
 # `removed` are not. `error` is what hada_build gave back, and `stage` a HadaBuildStage. `watch` is there while somebody
 # follows it.
-struct HadaBuild { effort; processes; again; prune; programs; tell; it; watch: *HadaWatch; done; count; made; same;
-    failed; left; removed; error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart;
+struct HadaBuild { effort; processes; again; prune; programs; outside; tell; it; watch: *HadaWatch; done; count; made;
+    same; failed; left; removed; error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart;
     path; reached; planned; ended; told; }
 
 # The rules of `b`. After HADA_ERR_RULES they say what is wrong with them.
@@ -92,6 +93,7 @@ fn _hada_build_plan(b: *HadaBuild, path: cstring): i64 {
         } else { bad = HADA_ERR_MEMORY; }
     }
     p.starts = b.programs;
+    p.outside = b.outside;
     if (bad == HADA_ERR_NONE) { bad = hada_plan(p, r, base); }
     fl_free(base);
     if (b.watch != 0 && bad == HADA_ERR_NONE) { _hada_watch_plan(b.watch, p); }

@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.7.0**, released on 2026-12-31, as 0.6.0 was. 0.3.0 to 0.5.1 are from 2026-12-29, 0.1.0 and 0.2.0 from the day before that.
+**0.8.0**, of 2026-12-31, as 0.6.0 and 0.7.0 are. 0.3.0 to 0.5.1 are from 2026-12-29, 0.1.0 and 0.2.0 from the day before that.
 
 ## Where it stands
 
@@ -44,9 +44,10 @@
 - **Phase 8.3 is done as far as hada goes**: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)). What kiran
   has to do to show it is a [request](requests/kiran-2.0.0.md) with patches.
 - **M8 is done**, hada's half of it. Released kiran and soorat show no KTX2 file yet; with the changes in copies of them a scene shows a wall with its bumps, and an image that changes.
-- **Phases 9.1 to 9.4 are done**: the requests to mabda, `hada version`, [a reference](../reference.md) of 145 calls, and [a guide](../guides/from-a-program.md) to the library from a program.
-- **Next: 0.8.0, hardening**: fuzzers for rules and states, real machines, recorded benchmarks and the audit. Then 0.9.0, the freeze, once kiran and soorat show hada's files
-  ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
+- **Phases 9.1 to 9.4 are done**: the requests to mabda, `hada version`, [a reference](../reference.md) of every call, and [a guide](../guides/from-a-program.md) to the library from a program.
+- **Phases 10.1 to 10.5 are done**: a fuzzer for rules, states and folders, real machines in CI, recorded benchmarks, and [an audit](../audit/2026-12-31-audit.md) without an open finding. Files
+  leave the folder of the rules only with `--outside`.
+- **Next: 0.9.0, the freeze**, once kiran and soorat show hada's files ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
 
 ## Toolchain
 
@@ -54,7 +55,8 @@
 
 ## Tests
 
-- 20 suites with 1321 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- 21 suites with 1389 checks on x86_64, 1364 on Windows and 1354 on aarch64, at home by wine and qemu. In CI both are real machines since 0.8.0. Under qemu 35 are left out: one program can't start another
+  there
 - a game with kiran's released bundle and its list of steps, as the guide shows it, on the same three
 - kiran's shelf and a scene of kiran's on the graphics card, with what hada asks kiran and soorat to change. Tried on 2026-12-31 on a Radeon and with Mesa's software driver
 - the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
@@ -63,12 +65,19 @@
 - limits in dB for each effort, on six computed images, and for each other kind
 - the command: what it writes on Linux and Windows, and what it refuses
 - computed textures: oak, stone, steel and cloth, the walls in the guide, the oak inside another program, and one that is wrong on purpose
-- a fuzzer under poisoned memory: 20,000 damaged or invented images a run
+- two fuzzers under poisoned memory. One has 20,000 damaged or invented images a run, and 1,500 handed over as an engine does it. The other has 120,000 files of rules, 120,000 states, 30,000 plans and 400
+  builds, and looks whether anything outside of the folder has changed
+- folders as strangers could send them, on Linux and Windows: files for another folder, links, pipes, and names that give orders to a terminal
 - `bash scripts/gates.sh` runs all of it. In CI each platform has a machine of its own, and a missing one is a failure, not a skipped part
 - the command for each platform, as a release has it, writes the same file and says its version
 - the code in the guides and the README, and every name that they use
 
 ## Speed
+
+Since 0.7.0 each release has its numbers in [benchmarks.csv](benchmarks.csv), from `python3 scripts/bench.py --record`. 0.8.0 is as fast as 0.7.0 was: it changed nothing about texels, and the measured
+differences, mostly within 8 %, are those of a machine with other work. A second build of 10,000 unchanged images takes 0.40 s, where it was 0.35.
+
+From before that:
 
 `cyrius bench tests` on a Ryzen 7 5800H with other work (a load of 13 on 16 threads), 2026-12-27. Every mipmap of an opaque image: 5 ms for 256 × 256, 84 ms for
 1024 × 1024, 1.3 s for 4096 × 4096. Transparency and odd sizes take about twice as long.

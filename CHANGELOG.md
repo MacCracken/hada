@@ -4,6 +4,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+Hardening: what a stranger's folder could do to whoever builds it. An [audit](docs/audit/2026-12-31-audit.md) found a way out of the folder, and eight smaller things. No texture changes. As with every
+new version, the first build after it makes every file again.
+
+### Security
+- **Files stay in the folder of the rules.** `to` in somebody's `hada.cyml`, or a link in their repository, could have `hada build` replace any file of yours that had the right name, and `--prune` take one
+  away. Now it stops before it writes anything and names the folder. **`--outside`**, or `outside` in a `HadaBuild`, allows it
+  ([guide](docs/guides/a-whole-folder.md#where-the-files-go), [ADR 0027](docs/adr/0027-files-stay-in-the-folder-of-the-rules.md)). **Projects whose `to` leads to another folder, or whose folder for the
+  files is a link, have to add that word.** 0.7.0 and all before it are open to this.
+- A pipe or a device that is called like an image is an error, and not waited for.
+- Names are shown without what a terminal takes as an order. An image with a control character in its name, such as a line break, is an error.
+
+### Added
+- **A fuzzer for rules, states and folders** in the gate. It invents 240,000 files, plans 30,000 folders and builds 400, and nothing outside of them may change. The one for images tries `hada_convert` as
+  well.
+- **Real machines in CI**: the suites, the files, the command and kiran's parts run on a real aarch64 and on a real Windows, no longer by qemu and Wine. `PE=build` and `PE=run` are the two halves of the
+  gate for Windows.
+- **Benchmarks are kept** for each release in [benchmarks.csv](docs/development/benchmarks.csv), with the machine and its load. `scripts/bench.py` writes and compares them.
+- `HadaPaths`, a list of paths, with `hada_paths_init`, `hada_paths_at` and `hada_paths_drop`. The errors `HADA_ERR_LEAVES` and `HADA_ERR_NAME`.
+
+### Changed
+- `hada_images_in` fills two `HadaPaths` in the place of two vecs, and gives back an error code.
+- `HadaPlan` and `HadaBuild` have one more field, `outside`.
+
+### Fixed
+- **On Windows `hada build game\hada.cyml` finds its images**: a `\` in the path of the rules counts as well.
+- `--json` is JSON also when a name isn't UTF-8, and so is the table of an atlas.
+- A build that follows a folder leaves nothing of its lists behind, where it left 0.2 kB for each image. A second build of 10,000 images takes 0.40 s in place of 0.35, as each name is now asked what it is.
+- A folder that can't be looked into, or whose path is too long, is an error also below a folder that can be listed.
+- `from = ".."` with `to = "../.."` isn't refused any more as if the files went among the images.
+
 ## [0.7.0] - 2026-12-31
 
 For those who use it: every call is on one page, and hada says which one it is. No texture changes. As with every new version, the first build after it makes every file again.

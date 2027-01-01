@@ -121,6 +121,13 @@ fn _hada_load(path: cstring, most, out: *HadaBytes): i64 {
     return HADA_ERR_NONE;
 }
 
+# The same of a file that lies in a folder with many others, where nobody has named it. What is no file with bytes in
+# it, such as a pipe with the name of an image, can't be read: whoever opens a pipe waits until somebody writes to it.
+fn _hada_load_file(path: cstring, most, out: *HadaBytes): i64 {
+    if (_hada_is_file(path) == 0) { return HADA_ERR_FILE; }
+    return _hada_load(path, most, out);
+}
+
 # The same with the file `path`.
 fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
     var own: HadaLimits;
@@ -134,4 +141,11 @@ fn hada_read(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
     bad = hada_decode(im, file.data, file.size, l);
     fl_free(file.data);
     return bad;
+}
+
+# The same with a file that was found in a folder, and that nobody has named: a pipe or a device that is called like an
+# image is HADA_ERR_FILE, and isn't opened.
+fn _hada_read_found(im: *HadaImage, path: cstring, l: *HadaLimits): i64 {
+    if (_hada_is_file(path) == 0) { return HADA_ERR_FILE; }
+    return hada_read(im, path, l);
 }

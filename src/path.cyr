@@ -1,0 +1,342 @@
+# path.cyr — paths as texts, what lies in a folder and below it, and whether a path leads out of another folder.
+#
+# Nothing here takes memory for good: a build that follows a folder (src/watch.cyr) lists it again and again.
+
+# ── paths as texts ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+# `path` seen from the folder `base`, as a text of its own without "." and with as few ".." as can be, or 0 when memory
+# is refused. An absolute path stays one.
+fn _hada_path(base: cstring, path: cstring): i64 {
+    var n = strlen(base);
+    if (load8(path) == 47) { n = 0; }
+    var p = fl_alloc(n + strlen(path) + 4);
+    if (p == 0) { return 0; }
+    memcpy(p, base, n);
+    store8(p + n, 47);
+    memcpy(p + n + (n > 0), path, strlen(path) + 1);
+    var root = load8(p) == 47;
+    var len = root;                                  # what is written so far; it lies before what is read
+    var i = root;
+    while (load8(p + i) != 0) {
+        var end = i;
+        while (load8(p + end) != 0 && load8(p + end) != 47) { end = end + 1; }
+        var size = end - i;
+        var up = 0;
+        if (size == 2) { up = load8(p + i) == 46 && load8(p + i + 1) == 46; }
+        var here = size == 0;
+        if (size == 1) { here = load8(p + i) == 46; }
+        var back = len;                              # where the last folder that was written begins
+        while (back > root && load8(p + back - 1) != 47) { back = back - 1; }
+        if (up == 1 && len > back) {                 # is there one to go back from, and isn't it ".." itself?
+            if (len - back == 2 && load8(p + back) == 46 && load8(p + back + 1) == 46) { up = 0; }
+        } elif (up == 1) {
+            if (root == 1) { here = 1; }
+            up = 0;
+        }
+        if (up == 1) {
+            len = back;
+            if (len > root) { len = len - 1; }
+        } elif (here == 0) {
+            if (len > root) {
+                store8(p + len, 47);
+                len = len + 1;
+            }
+            memmove(p + len, p + i, size);
+            len = len + size;
+        }
+        i = end;
+        if (load8(p + i) == 47) { i = i + 1; }
+    }
+    if (len == 0) {
+        store8(p, 46);
+        len = 1;
+    }
+    store8(p + len, 0);
+    return p;
+}
+
+# 1 when `path` begins with "..", and that is the whole name.
+fn _hada_goes_up(path: cstring): i64 {
+    if (load8(path) != 46) { return 0; }
+    return load8(path + 1) == 46 && (load8(path + 2) == 47 || load8(path + 2) == 0);
+}
+
+# 1 when `path` is `folder` or lies in it. Both come from _hada_path.
+fn _hada_inside(path: cstring, folder: cstring): i64 {
+    if (streq(folder, ".") == 1) { return load8(path) != 47 && _hada_goes_up(path) == 0; }
+    var n = strlen(folder);
+    if (strlen(path) < n) { return 0; }
+    if (memeq(path, folder, n) == 0) { return 0; }
+    if (load8(path + n) == 47) { if (_hada_goes_up(path + n + 1) == 1) { return 0; } }       # "../.." is above ".."
+    return load8(path + n) == 0 || load8(path + n) == 47 || load8(folder + n - 1) == 47;
+}
+
+# The folder that the file `path` lies in, as a text of its own: "." for one without a folder. 0 when memory is refused.
+fn hada_folder_of(path: cstring): i64 {
+    var end = 0;
+    for (var i = 0; load8(path + i) != 0; i = i + 1) { if (_hada_slash(load8(path + i)) == 1) { end = i; } }
+    if (end == 0) {
+        if (_hada_slash(load8(path)) == 1) { return _hada_text("/", 1); }
+        return _hada_text(".", 1);
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    if (load8(path + end - 1) == 58) { end = end + 1; }          # "C:/" and "C:" are two folders
+    #endif
+    return _hada_text(path, end);
+}
+
+# Where the ending of a file's name begins, with its point; at the end when there is none.
+fn _hada_ending(path: cstring): i64 {
+    var n = strlen(path);
+    for (var i = n - 1; i > 0 && load8(path + i) != 47; i = i - 1) { if (load8(path + i) == 46) { return i; } }
+    return n;
+}
+
+# 1 when `path` has the ending of an image that can be read, in small or capital letters.
+#must_use
+fn hada_is_image(path: cstring): i64 {
+    var endings: i64[5];
+    endings[0] = ".png";
+    endings[1] = ".jpg";
+    endings[2] = ".jpeg";
+    endings[3] = ".bmp";
+    endings[4] = ".gif";
+    var at = path + _hada_ending(path);
+    for (var i = 0; i < 5; i = i + 1) {
+        var same = strlen(at) == strlen(endings[i]);
+        for (var j = 0; load8(endings[i] + j) != 0 && same == 1; j = j + 1) {
+            var c = load8(at + j);
+            if (c >= 65 && c <= 90) { c = c + 32; }
+            same = c == load8(endings[i] + j);
+        }
+        if (same == 1) { return 1; }
+    }
+    return 0;
+}
+
+# ── where a path leads ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# The place at `s` where `path` stands as the library's Str, which the functions for folders take.
+fn _hada_str(s: *i64, path: cstring): i64 {
+    s[0] = path;
+    s[1] = strlen(path);
+    return s;
+}
+
+# 1 when `path` is a folder, or a link to one.
+fn _hada_is_folder(path: cstring): i64 {
+    var s: i64[2];
+    return is_dir(_hada_str(&s, path));
+}
+
+# 1 when `path` is a link, wherever it leads.
+fn _hada_is_link(path: cstring): i64 {
+    var s: i64[2];
+    return is_symlink(_hada_str(&s, path));
+}
+
+# 1 when `path` is a file with bytes in it, or a link to one. A pipe has an image's name too if somebody gives it one,
+# and whoever opens it waits for ever.
+fn _hada_is_file(path: cstring): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    return _hada_is_folder(path) == 0;               # no pipe lies in a folder there
+    #else
+    #ifdef CYRIUS_TARGET_AGNOS
+    return _hada_is_folder(path) == 0;
+    #else
+    var st: u8[256];
+    if (xstat(path, &st) != 0) { return 0; }
+    return (load32(&st + STAT_MODE) & 0xF000) == 0x8000;         # S_IFREG
+    #endif
+    #endif
+}
+
+# 1 when nobody can tell what lies at `path`, which was found in a folder: its path is longer than the system takes, or
+# looking at it isn't allowed. What is gone by now, or is a link to nothing, isn't meant.
+fn _hada_is_hidden(path: cstring): i64 {
+    if (strlen(path) > 4095) { return 1; }           # as much as is_dir can look at
+    #ifndef CYRIUS_TARGET_WIN
+    #ifndef CYRIUS_TARGET_AGNOS
+    var st: u8[256];
+    var code = xstat(path, &st);
+    return code != 0 && code != -2;                  # ENOENT
+    #endif
+    #endif
+    return 0;
+}
+
+# 1 when `c` stands between two folders in a path.
+fn _hada_slash(c): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (c == 92) { return 1; }
+    #endif
+    return c == 47;
+}
+
+# Whether files in the folder `path` lie in the folder `base` too: 0 when they do, and otherwise how much of `path`, in
+# bytes, leads out of it. That is all of it for a path to another place, and for a link the part that ends with it.
+# Every link counts, wherever it leads. What lies before byte `known` of `path` was looked at already. -1 when memory is
+# refused. Both paths come from _hada_path.
+fn _hada_leads_out(path: cstring, base: cstring, known): i64 {
+    var n = strlen(path);
+    if (_hada_inside(path, base) == 0) { return n; }
+    var at = strlen(base);
+    if (streq(base, ".") == 1) { at = 0; }
+    if (streq(path, ".") == 1) { return 0; }         # so is base
+    var begin = at;
+    for (var i = at; i <= n; i = i + 1) {
+        var c = load8(path + i);
+        #ifdef CYRIUS_TARGET_WIN
+        if (c == 58) { return n; }                   # C:
+        #endif
+        if (c != 0 && _hada_slash(c) == 0) { continue; }
+        if (i - begin == 2 && load8(path + begin) == 46) { if (load8(path + begin + 1) == 46) { return n; } }
+        if (i > begin && i > known) {
+            var part = _hada_text(path, i);
+            if (part == 0) { return -1; }
+            var link = _hada_is_link(part);
+            fl_free(part);
+            if (link == 1) { return i; }
+        }
+        begin = i + 1;
+    }
+    return 0;
+}
+
+# ── what lies in a folder ───────────────────────────────────────────────────────────────────────────────────────────
+
+# Paths, `count` at `list`, with `room` for more. Each is a text of its own. `lost` is 1 once memory was refused.
+struct HadaPaths { list; count; room; lost; }
+
+# Makes `l` an empty list. Call it on a new record before anything else.
+fn hada_paths_init(l: *HadaPaths): i64 {
+    memset(l, 0, sizeof(HadaPaths));
+    return 0;
+}
+
+# Path `i` of `l`, from 0.
+#must_use
+fn hada_paths_at(l: *HadaPaths, i): cstring { return load64(l.list + 8 * i); }
+
+# Frees `l` and the paths in it, and leaves it empty.
+fn hada_paths_drop(l: *HadaPaths): i64 {
+    for (var i = 0; i < l.count; i = i + 1) { fl_free(hada_paths_at(l, i)); }
+    if (l.list != 0) { fl_free(l.list); }
+    return hada_paths_init(l);
+}
+
+# Hands the text `path` over to `l`. It may be 0, for one that memory was refused for.
+fn _hada_paths_take(l: *HadaPaths, path): i64 {
+    if (path == 0) {
+        l.lost = 1;
+        return 0;
+    }
+    if (l.count == l.room) {
+        var room = 2 * l.room + 16;
+        var list = fl_alloc(8 * room);
+        if (list == 0) {
+            fl_free(path);
+            l.lost = 1;
+            return 0;
+        }
+        if (l.list != 0) {
+            memcpy(list, l.list, 8 * l.count);
+            fl_free(l.list);
+        }
+        l.list = list;
+        l.room = room;
+    }
+    store64(l.list + 8 * l.count, path);
+    l.count = l.count + 1;
+    return 0;
+}
+
+# Orders two paths for sort_stable_words.
+fn _hada_paths_order(ctx, a, b): i64 { return _hada_text_order(a, b); }
+
+# Puts `l` into the order of the paths' bytes, so that a folder is told in the same order everywhere.
+fn _hada_paths_sort(l: *HadaPaths): i64 {
+    var room = fl_alloc(8 * l.count + 8);
+    if (room == 0) {
+        l.lost = 1;
+        return 0;
+    }
+    sort_stable_words(l.list, l.count, room, &_hada_paths_order, 0);
+    return fl_free(room);
+}
+
+# The names in the folder that was listed last: up to `wide` bytes of them at `names`, and behind those where each
+# begins. `lost` is 1 once memory was refused.
+struct HadaNames { names; wide; lost; }
+
+# Frees what `l` holds.
+fn _hada_names_drop(l: *HadaNames): i64 {
+    if (l.names != 0) { fl_free(l.names); }
+    memset(l, 0, sizeof(HadaNames));
+    return 0;
+}
+
+# Lists the folder `path` into `l`, which is all 0 or was used before: how many names, or -1 when it can't be listed.
+# To be freed with _hada_names_drop.
+fn _hada_names_in(l: *HadaNames, path: cstring): i64 {
+    var s: i64[2];
+    var scratch: u8[4096];
+    _hada_str(&s, path);
+    while (1 == 1) {
+        if (l.wide > 0) {
+            var n = dir_list_into(&s, &scratch, 4096, l.names, l.wide, l.names + l.wide, l.wide / 16);
+            if (n > -2) { return n; }
+        }
+        var wide = 2 * l.wide + 16384 * (l.wide == 0);
+        if (l.names != 0) { fl_free(l.names); }
+        l.wide = 0;
+        l.names = fl_alloc(wide + wide / 2);
+        if (l.names == 0) {
+            l.lost = 1;
+            return -1;
+        }
+        l.wide = wide;
+    }
+    return -1;
+}
+
+# Name `k` of the folder that was listed last.
+fn _hada_names_at(l: *HadaNames, k): cstring { return l.names + load64(l.names + l.wide + 8 * k); }
+
+# The path of the file or folder `name` in `folder`, or 0 when memory is refused.
+fn _hada_below(folder: cstring, name: cstring): i64 {
+    if (streq(folder, "/") == 1) { return _hada_target("", name, ""); }
+    return _hada_target(folder, name, "");
+}
+
+# Finds every image in `folder` and below, in the order of their names: their paths go to `paths` and, of the folders
+# that can't be read, to `failed`. Both are to be freed with hada_paths_drop either way. An error code: HADA_ERR_FOLDER
+# when some can't be read, and HADA_ERR_MEMORY. A link to a folder is not followed.
+fn hada_images_in(folder: cstring, paths: *HadaPaths, failed: *HadaPaths): i64 {
+    var names: HadaNames;
+    var all: HadaPaths;                              # the folders that were found, those to look into behind the others
+    memset(&names, 0, sizeof(HadaNames));
+    hada_paths_init(&all);
+    _hada_paths_take(&all, _hada_text(folder, strlen(folder)));
+    for (var i = 0; i < all.count; i = i + 1) {
+        var at = hada_paths_at(&all, i);
+        var n = _hada_names_in(&names, at);
+        if (n < 0 && names.lost == 0) { _hada_paths_take(failed, _hada_text(at, strlen(at))); }
+        for (var k = 0; k < n; k = k + 1) {
+            var path = _hada_below(at, _hada_names_at(&names, k));
+            if (path == 0) { all.lost = 1; }
+            elif (_hada_is_folder(path) == 1 && _hada_is_link(path) == 0) { _hada_paths_take(&all, path); }
+            elif (hada_is_image(path) == 1) { _hada_paths_take(paths, path); }
+            elif (_hada_is_hidden(path) == 1) { _hada_paths_take(failed, path); }        # it may be a folder of images
+            else { fl_free(path); }
+        }
+    }
+    _hada_paths_sort(paths);
+    _hada_paths_sort(failed);
+    var bad = HADA_ERR_NONE;
+    if (failed.count > 0) { bad = HADA_ERR_FOLDER; }
+    if (all.lost == 1 || names.lost == 1 || paths.lost == 1 || failed.lost == 1) { bad = HADA_ERR_MEMORY; }
+    hada_paths_drop(&all);
+    _hada_names_drop(&names);
+    return bad;
+}

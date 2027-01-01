@@ -140,20 +140,21 @@ it yet** in the versions that are released, 2.0.0 and 2.4.1. What they have to c
       program, and what a program for Windows has to know that calls hada from a callback (W1).
 - [x] **Release 0.7.0** (2026-12-31)
 
-## 0.8.0 — Hardening
+## 0.8.0 — Hardening ✅
 
 *Done when* the gate tries everything that reads a stranger's file with damaged ones, the audit has no open finding, and every platform is a real one.
 
-- [ ] **10.1 Fuzzers for rules and states**, as images have one. A throwaway one found nothing in 1.5 million rounds (2026-12-31). It wasn't in the gate, and the folders and programs that rules name
-      weren't in it.
-- [ ] **10.2 Real machines.** hada has run on aarch64 and Windows only by qemu and wine, and its releases have a command for both. In CI the suites run on a real aarch64, and programs for
-      Windows are built on Linux and run on a real Windows, as katachi's are. Two things are tried there for the first time: the 35 checks that qemu leaves out, and the time of a file on
-      Windows, which is asked for by a number of cyrius' own (W8).
-- [ ] **10.3 Benchmarks are recorded** for each release in a file that can be compared, with the machine and its load. Until now they are single measurements in [state.md](state.md#speed).
-- [ ] **10.4 The hardening pass** (P(-1)): what is [worked around](plan.md#worked-around-to-be-repaired-later) is gone or still has its reason; cleanliness, tests, benchmarks before and after,
-      dead code. Listing a folder leaves no memory behind any more (W7), which hada can do by itself.
-- [ ] **10.5 Security audit** in `docs/audit/`: images, `hada.cyml`, `hada.state`, command lines, what 5.2 decided about programs, and what an engine hands to `hada_convert`.
-- [ ] **Release 0.8.0**
+- [x] **10.1 A fuzzer for rules, states and folders** (2026-12-31). It invents rules and states, plans a folder with links in it by them, builds some, and looks whether anything outside has changed.
+      Images are also handed over as an engine does it.
+- [x] **10.2 Real machines** (2026-12-31). In CI the suites, the files, the command and kiran's parts run on a real aarch64, and programs for Windows are built on Linux and run on a real
+      Windows. Two things are tried there for the first time: the 35 checks that qemu leaves out, and the time of a file on Windows, which is asked for by a number of cyrius' own (W8). The first
+      such run is the one of this release, which is tagged once it is green. At home it is qemu and wine as before.
+- [x] **10.3 Benchmarks are recorded** for each release, in [benchmarks.csv](benchmarks.csv) by `scripts/bench.py` (2026-12-31).
+- [x] **10.4 The hardening pass** (2026-12-31). Every function is used. Listing a folder leaves no memory behind any more (W7), and what is done with paths has a module of its own. What else is
+      [worked around](plan.md#worked-around-to-be-repaired-later) still has its reason: eight things, and each waits for another project.
+- [x] **10.5 Security audit** (2026-12-31): [the report](../audit/2026-12-31-audit.md). Rules could send files anywhere, which is the maintainer's decision now
+      ([ADR 0027](../adr/0027-files-stay-in-the-folder-of-the-rules.md)). No finding is open.
+- [x] **Release 0.8.0** (2026-12-31)
 
 ## 0.9.0 — Freeze
 
@@ -167,19 +168,19 @@ It waits for T4 in soorat, and for K1 and K2 in kiran.
 - [ ] **11.3 Names and shapes are settled**: those of the calls, the records, the keys of `hada.cyml`, the commands, the reports and the state. The proposals come as one list, and the maintainer
       decides. Whatever is to change changes here, with a guide for projects from before, and from then on the gate names whatever is gone or has changed. Known so far: `processes` that are
       threads ([ADR 0021](../adr/0021-small-first-in-threads.md)), and records that have to be cleared by hand, such as `HadaHow`, which got more fields in three of six releases.
-      Fourteen records are only hada's own and are called like public ones; `scripts/reference.py` names them.
+      Fifteen records are only hada's own and are called like public ones; `scripts/reference.py` names them.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
 
 What is marked with ° holds today and has to stay so.
 
-- [ ] Every public function on a page of the reference, and tested. The suites run 80 % of the functions or more, by `cyrius coverage --exec` ° (140 of 145, 96 %, on 2026-12-31)
+- [ ] Every public function on a page of the reference, and tested. The suites run 80 % of the functions or more, by `cyrius coverage --exec` ° (143 of 148, 96 %, in 0.8.0)
 - [ ] The same bytes for every sample on three targets, in CI °, on real machines
 - [ ] Every file accepted by Khronos's validator, in CI °
 - [ ] A limit in dB for every format and effort, held by the gate °
 - [ ] Every texture that is computed here repeats without a seam, held by the gate °
-- [ ] Hostile images °, rules and states fuzzed in the gate
+- [ ] Hostile images, rules, states and folders fuzzed in the gate °
 - [ ] Benchmarks recorded for every release since 0.8.0
 - [ ] Two users: katachi °, and a release of kiran that shows a KTX2 file made here, or the frontend
 - [ ] The gate changes no other project, and hada calls nothing from the inside of one

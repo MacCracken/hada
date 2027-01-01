@@ -34,7 +34,7 @@ A job that fails is no error of the build. `failed` counts them, and the plan ha
   images that is 6 MB after 100 builds.
 
 ## Alternatives considered
-
+  (Since 0.8.0 nothing of hada's does.)
 - **A call that does the next job**, to be called again and again. One large image takes seconds, and the window would stand still for them.
 - **Only the call that comes back when all is done.** Every window would start its own thread, and find out for itself which numbers it may read in the meantime.
 - **Ending the processes that help** by force. One of them may be writing a file, and would leave a part of it behind.

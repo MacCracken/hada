@@ -13,23 +13,42 @@ fn _hada_say_int(n): i64 {
 
 # Prints `s` in quotes for JSON.
 fn _hada_say_quoted(s: cstring): i64 {
-    _hada_say("\"");
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
-        var c = load8(s + i);
-        if (c == 34 || c == 92) { _hada_say("\\"); }
-        if (c < 32) { _hada_say(" "); } else { print(s + i, 1); }
-    }
-    return _hada_say("\"");
+    var t: HadaText;
+    hada_text_init(&t);
+    hada_text_quoted(&t, s);
+    if (t.failed == 1) { _hada_say("\"\""); } else { print(t.data, t.size); }
+    if (t.data != 0) { fl_free(t.data); }
+    return 0;
+}
+
+# Prints a path or another text that hada has from somebody else, without what a terminal takes as an order.
+fn _hada_say_path(s: cstring): i64 {
+    var t: HadaText;
+    hada_text_init(&t);
+    _hada_text_shown(&t, s);
+    if (t.failed == 0 && t.size > 0) { print(t.data, t.size); }
+    if (t.data != 0) { fl_free(t.data); }
+    return 0;
 }
 
 # Prints a text to the error output.
 fn _hada_warn(s: cstring): i64 { return eprint(s, strlen(s)); }
 
+# The same with a text from somebody else.
+fn _hada_warn_path(s: cstring): i64 {
+    var t: HadaText;
+    hada_text_init(&t);
+    _hada_text_shown(&t, s);
+    if (t.failed == 0 && t.size > 0) { eprint(t.data, t.size); }
+    if (t.data != 0) { fl_free(t.data); }
+    return 0;
+}
+
 # Says that `what` went wrong in program `title`, and why: the exit code.
 fn _hada_failed(title: cstring, what: cstring, code): i64 {
-    _hada_warn(title);
+    _hada_warn_path(title);
     _hada_warn(": ");
-    _hada_warn(what);
+    _hada_warn_path(what);
     _hada_warn(": ");
     _hada_warn(hada_error_text(code));
     _hada_warn("\n");
@@ -274,7 +293,7 @@ fn _hada_title(path: cstring): i64 {
 
 # Says what the file `path` holds.
 fn _hada_tell(path: cstring, told: *HadaMade): i64 {
-    _hada_say(path);
+    _hada_say_path(path);
     _hada_say(": ");
     _hada_say_int(told.width);
     _hada_say(" x ");

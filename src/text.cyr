@@ -64,20 +64,68 @@ fn hada_text_int(t: *HadaText, n): i64 {
     return hada_text_put(t, &digits);
 }
 
-# Adds a text in quotes, as JSON has it (RFC 8259).
+# How many bytes the letter at `s` has in UTF-8, or 0 when none begins there. Of the end of a text it is 1.
+fn _hada_letter(s): i64 {
+    var c = load8(s);
+    if (c < 128) { return 1; }
+    var n = 2 + (c >= 0xE0) + (c >= 0xF0);
+    if (c < 0xC2 || c > 0xF4) { return 0; }
+    for (var i = 1; i < n; i = i + 1) { if ((load8(s + i) & 0xC0) != 0x80) { return 0; } }
+    var next = load8(s + 1);                         # the longer way to write a letter is none, nor is half a pair
+    if ((c == 0xE0 && next < 0xA0) || (c == 0xED && next > 0x9F)) { return 0; }
+    if ((c == 0xF0 && next < 0x90) || (c == 0xF4 && next > 0x8F)) { return 0; }
+    return n;
+}
+
+# 1 when the letter at `s` is a control character. A terminal takes some as orders, and others break a list of names.
+fn _hada_controls(s): i64 {
+    var c = load8(s);
+    return c < 32 || c == 127 || (c == 0xC2 && load8(s + 1) < 0xA0);
+}
+
+# 1 when there is no control character in `s`.
+fn _hada_is_plain(s: cstring): i64 {
+    for (var i = 0; load8(s + i) != 0; i = i + 1) { if (_hada_controls(s + i) == 1) { return 0; } }
+    return 1;
+}
+
+# Adds `s` as it can be shown to somebody: a ? stands for each control character, and for a byte that is no letter.
+fn _hada_text_shown(t: *HadaText, s: cstring): i64 {
+    var i = 0;
+    while (load8(s + i) != 0) {
+        var n = _hada_letter(s + i);
+        if (n == 0) {
+            hada_text_put(t, "?");
+            i = i + 1;
+            continue;
+        }
+        if (_hada_controls(s + i) == 1) { hada_text_put(t, "?"); } else { hada_text_bytes(t, s + i, n); }
+        i = i + n;
+    }
+    return 0;
+}
+
+# Adds a text in quotes, as JSON has it (RFC 8259). JSON is UTF-8: a byte that is none of it becomes U+FFFD, the letter
+# that stands for such.
 fn hada_text_quoted(t: *HadaText, s: cstring): i64 {
     var hex = "0123456789abcdef";
     hada_text_put(t, "\"");
-    for (var i = 0; load8(s + i) != 0; i = i + 1) {
+    var i = 0;
+    while (load8(s + i) != 0) {
         var c = load8(s + i);
-        if (c < 32) {
+        var n = _hada_letter(s + i);
+        if (n == 0) {
+            hada_text_put(t, "\xEF\xBF\xBD");
+            n = 1;
+        } elif (c < 32) {
             hada_text_put(t, "\\u00");
             hada_text_bytes(t, hex + (c >> 4), 1);
             hada_text_bytes(t, hex + (c & 15), 1);
-            continue;
+        } else {
+            if (c == 34 || c == 92) { hada_text_put(t, "\\"); }
+            hada_text_bytes(t, s + i, n);
         }
-        if (c == 34 || c == 92) { hada_text_put(t, "\\"); }
-        hada_text_bytes(t, s + i, 1);
+        i = i + n;
     }
     return hada_text_put(t, "\"");
 }

@@ -10,6 +10,11 @@
 # elf, aarch64 and pe are the suites on these platforms. bytes, command, engine, shelf and tools look at $TARGETS, which
 # is all three unless told otherwise.
 #
+# Cyrius's own command doesn't run on Windows, so the programs for it are made on Linux and run by Wine, or on Windows
+# itself by Git's bash. Without PE both halves run one after the other:
+#   TARGETS=pe PE=build bash scripts/gates.sh pe bytes command engine shelf tools    # on Linux: build/gates and build/release
+#   TARGETS=pe PE=run bash scripts/gates.sh pe bytes command engine shelf tools      # with these folders, on Windows
+#
 # It needs qemu-aarch64 and wine for the other platforms, Khronos's ktx, on the PATH or in $KTX, for `load` and `scene`
 # what scripts/build-load.sh names, and a graphics card or Mesa's software driver, and for `engine`, `shelf` and `scene`
 # once a way to GitHub. At home what is missing is skipped by name; with $CI set, as on GitHub, that is a failure.
@@ -23,11 +28,20 @@ mkdir -p "$OUT"
 export WINEDEBUG=-all
 KTX=${KTX:-$(command -v ktx || true)}
 TARGETS=${TARGETS:-elf aarch64 pe}
+PE=${PE:-build run}
+# What programs for the other platforms run by, and what makes them. On a machine that is one they run by themselves.
+QEMU=qemu-aarch64 ARM=--aarch64 WINE=wine
+if [ "$(uname -m)" = aarch64 ]; then QEMU="" ARM=""; fi
+case "$(uname -s)" in MINGW* | MSYS*) WINE="" ;; esac
 
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
 on() { case " $TARGETS " in *" $1 "*) ;; *) return 1 ;; esac; }          # whether this platform is asked for
 skip() { [ -z "${CI:-}" ] || bad "$* is needed here"; echo "SKIPPED: no $*"; }
+can() { [ -z "$1" ] || have "$1" || { skip "$1"; return 1; }; }          # whether programs can be run by $1, or by themselves
+pe_build() { on pe && [[ " $PE " = *" build "* ]]; }                      # the two halves for Windows
+pe_run() { on pe && [[ " $PE " = *" run "* ]] && can "$WINE"; }
+here() { [ "$PE" != run ]; }                                              # whether this is a machine that can build
 
 part_hygiene() {
     local f
@@ -66,12 +80,49 @@ suites() { # suites <name> [flags...]
     tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
 }
 part_elf() { suites elf; }
-part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else skip qemu-aarch64; fi; }
+# qemu runs the suites, but no program that they start, and one of them has to know that.
+part_aarch64() {
+    can "$QEMU" || return 0
+    [ -z "$QEMU" ] || export HADA_QEMU=1
+    suites aarch64 ${ARM:+"$ARM"}
+}
+# The suites as programs, which `cyrius test` would make and run at once. Each has to say that all of its checks passed.
+pe_suites() {
+    local d=$OUT/pe f n=0 failed=0
+    mkdir -p "$d"
+    rm -f "${d:?}"/*.exe "${d:?}"/*.log
+    one_suite() {
+        local at
+        at="$d/$(basename "$1" .tcyr)"
+        printf 'include "lib/assert.cyr"\ninclude "%s"\n' "$1" > "$at.cyr"
+        cyrius build --win "$at.cyr" "$at.exe" > "$at.build" 2>&1 || { tail -5 "$at.build"; bad "building $1"; }
+        ! warnings "$at.build" | head -5 | grep . || bad "warnings in $1"
+    }
+    for f in tests/*.tcyr; do
+        if [ $n -ge 4 ]; then wait -n || failed=1; n=$((n - 1)); fi
+        one_suite "$f" &
+        n=$((n + 1))
+    done
+    while [ $n -gt 0 ]; do wait -n || failed=1; n=$((n - 1)); done
+    [ $failed -eq 0 ] || exit 1
+}
+pe_suites_run() {
+    local d=$OUT/pe f at
+    for f in tests/*.tcyr; do
+        at="$d/$(basename "$f" .tcyr)"
+        # shellcheck disable=SC2086 # nothing, or a command
+        timeout 300 $WINE "./$at.exe" > "$at.log" 2>&1 \
+            && tr -d '\r' < "$at.log" | grep -aE '^[0-9]+ passed, ' | tail -1 | grep -qE '^[1-9][0-9]* passed, 0 failed ' \
+            || { grep -a 'FAIL' "$at.log" | head -5; tail -3 "$at.log"; bad "$f on Windows"; }
+    done
+    cat "$d"/*.log | tr -d '\r' | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
+}
 # A Wine for one part, made once, with a server that stays until the part ends. When two parts share a server, or it
 # leaves between two programs, a program can meet it on its way out: "wine client error: Connection reset by peer".
 # Ubuntu has the server beside Wine's libraries, and not on the PATH: 26.04 in the first of these folders, 24.04 in the
 # second. Where it is nowhere, Wine starts one by itself whenever it needs it.
 wine_ready() { # wine_ready <part>
+    [ -n "$WINE" ] || return 0                       # this is Windows
     export WINEPREFIX="$PWD/$OUT/wine-$1"
     [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wine wineboot -i > /dev/null 2>&1; }
     WINESERVER=$(PATH="$PATH:/usr/lib/$(uname -m)-linux-gnu/wine:/usr/lib/wine"; command -v wineserver) || return 0
@@ -79,46 +130,53 @@ wine_ready() { # wine_ready <part>
     "$WINESERVER" -p
     trap '"$WINESERVER" -k' EXIT
 }
-part_pe() { if have wine; then wine_ready pe; suites pe --win; else skip wine; fi; }
+part_pe() {
+    ! pe_build || pe_suites
+    ! pe_run || { wine_ready pe; pe_suites_run; }
+}
 
-# Writes the mipmaps of tests/chain.cyr, the files of tests/files.cyr and small textures on one target, and prints their
-# digests:
-# digests <name> <how to run> [flags...]
-digests() {
-    local name=$1 how=$2 what exe f
-    shift 2
+# The programs that write the mipmaps of tests/chain.cyr, the files of tests/files.cyr and small textures, on one target:
+# writers <name> [flags...]
+writers() {
+    local name=$1 what exe
+    shift
     for what in tests/chain tests/files examples/oak examples/stone examples/steel examples/cloth; do
         exe="$OUT/${what#*/}-$name"
-        [ "$how" != wine ] || exe="$exe.exe"
+        [ "$name" != pe ] || exe="$exe.exe"
         cyrius build "$@" "$what.cyr" "$exe" > "$exe.log" 2>&1 || { tail -5 "$exe.log" >&2; return 1; }
         ! warnings "$exe.log" >&2 || return 1
     done
-    rm -rf "$OUT/chain.bin" "$OUT/files"
+}
+# Runs them, and prints the digests of what they write: digests <name> <how to run>
+digests() {
+    local name=$1 how=$2 what exe
+    rm -rf "${OUT:?}/chain.bin" "${OUT:?}/files"
     mkdir -p "$OUT/files"
     for what in chain files; do
         exe="$OUT/$what-$name"
-        [ "$how" != wine ] || exe="$exe.exe"
+        [ "$name" != pe ] || exe="$exe.exe"
         # shellcheck disable=SC2086 # nothing, or a command
         $how "./$exe" >&2 || return 1
     done
     for what in "oak --set rings=4" stone steel cloth; do
         exe="$OUT/${what%% *}-$name"
-        [ "$how" != wine ] || exe="$exe.exe"
+        [ "$name" != pe ] || exe="$exe.exe"
         # shellcheck disable=SC2086 # nothing, or a command, and perhaps options
         $how "./$exe" build "$OUT/files" --set size=64 ${what#"${what%% *}"} > /dev/null || return 1
     done
-    (cd "$OUT" && sha256sum chain.bin files/*)
+    (cd "$OUT" && sha256sum chain.bin files/* | sed 's/^\([0-9a-f]*\) \*/\1  /')          # Git's marks files with a *
 }
 part_bytes() { # one target after the other: they write the same files
     local name
     for name in $TARGETS; do
         case $name in
-            elf) digests elf "" > "$OUT/elf.sums" ;;
-            aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
-                digests aarch64 qemu-aarch64 --aarch64 > "$OUT/aarch64.sums" ;;
-            pe) have wine || { skip wine; continue; }
+            elf) writers elf && digests elf "" > "$OUT/elf.sums" ;;
+            aarch64) can "$QEMU" || continue
+                writers aarch64 ${ARM:+"$ARM"} && digests aarch64 "$QEMU" > "$OUT/aarch64.sums" ;;
+            pe) ! pe_build || writers pe --win || bad "building for Windows"
+                pe_run || continue
                 wine_ready bytes
-                digests pe wine --win > "$OUT/pe.sums" ;;
+                digests pe "$WINE" > "$OUT/pe.sums" ;;
         esac || bad "writing the files on $name"
         diff "$OUT/$name.sums" tests/golden/files.sha256 || bad "the bytes on $name"
         echo "$(wc -l < "$OUT/$name.sums") files as recorded on $name"
@@ -133,6 +191,13 @@ part_bytes() { # one target after the other: they write the same files
 
 # The command: what it writes, on Linux and Windows, and what it says to a wrong command line.
 part_command() {
+    if here; then
+        command_here
+        ! on pe || command_pe_build
+    fi
+    ! pe_run || { wine_ready command; command_pe_run; }
+}
+command_here() {
     local hada=$OUT/hada d=$OUT/command i
     rm -rf "$d"
     mkdir -p "$d"
@@ -399,13 +464,46 @@ assert r["failed"] == 1 and len(f["images"]) == 2 and f["at"] == f["images"][0] 
     cp tests/images/ramp.png "$d/packs/art/walls/steel-rough.png"
     for i in "atlas" "atlas a.ktx2" "atlas a.ktx2 b.png" "atlas a.jpg b.png --kind color" "atlas a.ktx2 b.png --kind color --gap 3" \
         "atlas a.ktx2 b.png --kind color --gap x" "atlas a.ktx2 b.png --kind color --format bc5" "atlas --kind color a.ktx2" \
-        "build a.cyml b.cyml" "build --size 8" "build --all" "build --jobs" "build --effort high"; do
+        "build a.cyml b.cyml" "build --size 8" "build --all" "build --outside=1" "build --jobs" "build --effort high"; do
         # shellcheck disable=SC2086 # the options are words
         "$hada" $i > /dev/null 2>&1
         [ $? -eq 2 ] || bad "a wrong command line: $i"
     done
     "$hada" check nothing.png > /dev/null
     [ $? -eq 1 ] || bad "check, of a file that isn't there"
+    # Folders from strangers (docs/audit/2026-12-31-audit.md). Files go outside of the folder of the rules, or through a
+    # link, only when that is allowed; a pipe isn't waited for; and no name gives orders to the terminal.
+    mkdir -p "$d/strange/art" "$d/mine"
+    cp tests/images/ramp.png "$d/strange/art/package.png"
+    echo '{"name": "mine"}' > "$d/mine/package.json"
+    printf '%s\n' 'from = "art"' 'to = "../mine"' '[[atlas]]' 'file = "package"' 'match = "*"' 'kind = "color"' > "$d/strange/hada.cyml"
+    (cd "$d/strange" && ../../hada build) > "$d/told" 2>&1
+    [ $? -eq 1 ] && [ "$(cat "$d/told")" = "hada: ../mine: the files would leave the folder of the rules, or go through a link: \
+--outside allows it" ] && [ "$(ls -A "$d/mine")" = package.json ] && grep -q mine "$d/mine/package.json" || { cat "$d/told"; bad "files for another folder"; }
+    "$hada" build "$d/strange/hada.cyml" --json | python3 -c 'import json, sys
+e = json.load(sys.stdin)["error"]
+assert e["file"].endswith("/mine") and "--outside" in e["text"], e' || bad "files for another folder, in the report"
+    "$hada" check "$d/strange/hada.cyml" | tail -1 | grep -q "^1 image, " || bad "check, of files for another folder"
+    (cd "$d/strange" && ../../hada build --outside) | grep -qx "1 file made" || bad "--outside"
+    ln -s ../mine "$d/strange/made"
+    sed -i 's#"../mine"#"made"#' "$d/strange/hada.cyml"
+    (cd "$d/strange" && ../../hada build 2>&1) | grep -q "^hada: made: the files would leave" || bad "files through a link"
+    unlink "$d/strange/made"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/strange/hada.cyml"
+    mkfifo "$d/strange/art/pipe.png"
+    (cd "$d/strange" && timeout 20 ../../hada build) > "$d/told" 2>&1
+    [ $? -eq 1 ] && grep -qx "hada: art/pipe.png: the file can't be read" "$d/told" && grep -qx "1 file made, 1 failed" "$d/told" \
+        || { cat "$d/told"; bad "a pipe among the images"; }
+    timeout 20 "$hada" check "$d/strange/art" --kind mask | grep -q "pipe.png: unreadable: the file can't be read" || bad "check, of a pipe"
+    unlink "$d/strange/art/pipe.png"
+    cp tests/images/ramp.png "$d/strange/art/$(printf 'b\344d.png')"
+    "$hada" build "$d/strange/hada.cyml" --json | python3 -c 'import json, sys
+r = json.loads(sys.stdin.buffer.read().decode())
+assert r["made"] == 1 and any("b\ufffdd" in f["file"] for f in r["files"]), r' || bad "a name that is no UTF-8, in the report"
+    cp tests/images/ramp.png "$d/strange/art/$(printf 'x\033[2J\ny.png')"
+    "$hada" build "$d/strange/hada.cyml" > "$d/told" 2>&1
+    [ $? -eq 1 ] && grep -q 'art/x?\[2J?y.png: its name has a control character in it' "$d/told" && [ "$(wc -l < "$d/told")" -eq 1 ] \
+        || { cat -v "$d/told"; bad "a name with control characters"; }
     # The same rules in TOML: by name, and where build finds no hada.cyml. With both it takes hada.cyml.
     mkdir -p "$d/both/art"
     cp tests/images/ramp.png "$d/both/art"
@@ -655,43 +753,55 @@ CYR
     cyrius build "$OUT/window.cyr" "$OUT/window" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the guide's window"; }
     [ "$("$OUT/window" | tr '\n' ' ')" = "256 1024 " ] || bad "the maps of the guide's window"
     echo "textures are made, checked and refused, the guides' work, in another program too, and the stool's oak and cloth are the same"
-    on pe || return 0
-    if ! have wine; then skip wine; return; fi
-    wine_ready command
+}
+
+# The command for Windows, and folders for it with what Linux makes of them beside each.
+command_pe_build() {
+    local hada=$OUT/hada d=$OUT/command i
     cyrius build --win programs/hada.cyr "$hada.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building hada.exe"; }
-    wine "$hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
-    cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
-    wine "$hada.exe" check tests/images --kind color | tr -d '\r' | tail -1 | grep -qx "5 images, 2 problems" || bad "check on Windows"
-    rm -r "$d/game/made"
-    (cd "$d/game" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "4 files made" || bad "build on Windows"
-    cmp "$d/orm8.ktx2" "$d/game/made/new/walls/a-orm.ktx2" || bad "build makes other bytes on Windows"
-    cmp "$d/icons.ktx2" "$d/game/made/new/sheets/icons.ktx2" || bad "an atlas has other bytes on Windows"
-    cp "$d/game/made/new/hada.state" "$d/windows.state"
-    (cd "$d/game" && ../../hada build) | grep -qx "0 files made, 4 unchanged" || bad "what Windows made is made again"
-    "$hada" build "$d/game/hada.cyml" --again > /dev/null
-    cmp "$d/windows.state" "$d/game/made/new/hada.state" || bad "the state is another one on Windows"
+    "$hada" build "$d/game/hada.cyml" --again | tail -1 | grep -qx "4 files made" || bad "a folder for Windows"
+    "$hada" build "$d/packs/hada.cyml" --again | tail -1 | grep -qx "2 files made" || bad "packs for Windows"
+    for i in game packs; do mv "$d/$i/made" "$d/$i-linux"; done
     cyrius build --win examples/oak.cyr "$d/all/bin/oak.exe" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building oak.exe"; }
     sed -i 's/rings = 900/rings = 4/' "$d/all/hada.cyml"
     # Windows looks for bin/oak.exe beside hada.exe first. There lies another program, which must not be the one.
     mkdir -p "$OUT/bin"
     cp "$hada.exe" "$OUT/bin/oak.exe"
-    rm -r "$d/all/made"
-    (cd "$d/all" && wine ../../hada.exe build --programs) | tr -d '\r' | tail -1 | grep -qx "5 files made" || bad "a program on Windows"
-    for i in color normal orm; do cmp "$d/four/oak-$i.ktx2" "$d/all/made/wood/board-$i.ktx2" || bad "another oak on Windows"; done
-    rm -r "$d/packs/made"
-    (cd "$d/packs" && wine ../../hada.exe build) | tr -d '\r' | tail -1 | grep -qx "2 files made" || bad "packs on Windows"
-    cmp "$d/steel.ktx2" "$d/packs/made/walls/steel-orm.ktx2" || bad "a pack has other bytes on Windows"
-    # Windows knows \ between folders as well. No name in rules or in a state may lead out of the folder by it.
-    mkdir -p "$d/out/game/art" "$d/out/game/made"
+    mkdir -p "$d/out/game/art"
     cp tests/images/ramp.png "$d/out/game/art/a.png"
     echo precious > "$d/out/mine.txt"
+}
+
+# What it does on Windows: the same files, the same state, and no way out of a folder.
+command_pe_run() {
+    local d=$OUT/command i
+    windows() { tr -d '\r' | tail -1; }
+    # shellcheck disable=SC2086 # nothing, or a command, here and below
+    $WINE "./$OUT/hada.exe" convert tests/images/ramp.png "$d/win.ktx2" --kind color > /dev/null || bad "converting on Windows"
+    cmp "$d/one.ktx2" "$d/win.ktx2" || bad "other bytes on Windows"
+    $WINE "./$OUT/hada.exe" check tests/images --kind color | windows | grep -qx "5 images, 2 problems" || bad "check on Windows"
+    for i in game packs all out/game; do rm -rf "${d:?}/${i:?}/made"; done          # from the last time
+    (cd "$d/game" && $WINE ../../hada.exe build) | windows | grep -qx "4 files made" || bad "build on Windows"
+    (cd "$d/packs" && $WINE ../../hada.exe build) | windows | grep -qx "2 files made" || bad "packs on Windows"
+    # Every file, and the state, so that what Windows has made isn't made again on Linux.
+    for i in game packs; do diff -r "$d/$i-linux" "$d/$i/made" || bad "$i: Windows makes other files than Linux"; done
+    (cd "$d" && $WINE ../hada.exe build 'game\hada.cyml') | windows | grep -qx "0 files made, 4 unchanged" || bad "rules in a path with \\"
+    (cd "$d/all" && $WINE ../../hada.exe build --programs) | windows | grep -qx "5 files made" || bad "a program on Windows"
+    for i in color normal orm; do cmp "$d/four/oak-$i.ktx2" "$d/all/made/wood/board-$i.ktx2" || bad "another oak on Windows"; done
+    # Windows knows \ between folders as well. No name in rules or in a state may lead out of the folder by it.
     printf '%s\n' 'from = "art"' 'to = "made"' '[[atlas]]' "file = '..\\..\\outside'" 'match = "*"' 'kind = "color"' > "$d/out/game/hada.cyml"
-    (cd "$d/out/game" && wine ../../../hada.exe build 2>&1) | grep -q "atlas 1: file: it has to be a name that stays" \
+    (cd "$d/out/game" && $WINE ../../../hada.exe build 2>&1) | grep -q "atlas 1: file: it has to be a name that stays" \
         || bad "a name that leads out of the folder on Windows"
+    for i in '..\outside' '../outside' 'made\..\..\outside' 'C:/outside' 'C:\outside'; do
+        printf '%s\n' "from = 'art'" "to = '$i'" '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/out/game/hada.cyml"
+        (cd "$d/out/game" && $WINE ../../../hada.exe build 2>&1) | grep -q "outside: the files would leave the folder" \
+            || bad "files that go to $i on Windows"
+    done
     printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' > "$d/out/game/hada.cyml"
     i=$(sha256sum < "$d/out/mine.txt" | cut -c1-64)
+    mkdir -p "$d/out/game/made"
     printf 'hada.state 1\n%s %s ..\\..\\mine.txt\n' "$i" "$i" > "$d/out/game/made/hada.state"
-    (cd "$d/out/game" && wine ../../../hada.exe build --prune) > /dev/null 2>&1
+    (cd "$d/out/game" && $WINE ../../../hada.exe build --prune) > /dev/null 2>&1
     [ -e "$d/out/mine.txt" ] && [ "$(find "$d/out" -name 'outside*' | wc -l)" -eq 0 ] && [ -e "$d/out/game/made/a.ktx2" ] \
         || bad "--prune follows a state out of the folder on Windows"
     echo "the same bytes from hada.exe, and no name leads it out of its folder"
@@ -716,6 +826,34 @@ part_load() {
 # own. It takes kiran by its tag, and hada from here.
 part_engine() {
     local hada=$OUT/hada-engine d=$OUT/engine name flag how exe i
+    ! here || engine_here
+    for name in $TARGETS; do
+        flag="" how="" exe=build/game-$name
+        case $name in
+            aarch64) can "$QEMU" || continue
+                flag=$ARM how=$QEMU ;;
+            pe) flag=--win how=$WINE exe=$exe.exe ;;
+        esac
+        if here; then
+            # shellcheck disable=SC2086 # nothing, or one word
+            (cd "$d" && cyrius build $flag game.cyr "$exe") > "$d/$name.log" 2>&1 || { tail -5 "$d/$name.log"; bad "building the game on $name"; }
+            # With kiran's the tables come to 158 KB.
+            ! warnings "$d/$name.log" | grep -v 'large static data (15[0-9]\{4\} bytes)' | head -5 | grep . || bad "warnings in the game on $name"
+        fi
+        if [ "$name" = pe ]; then
+            pe_run || continue
+            wine_ready engine
+        fi
+        rm -f "${d:?}"/*.ktx2
+        # shellcheck disable=SC2086 # nothing, or a command
+        (cd "$d" && $how "./$exe") | tr -d '\r' > "$d/told"
+        [ "$(tr '\n' '|' < "$d/told")" = "wall.ktx2: BC7|wall-normal.ktx2: BC7|wall-orm.ktx2: BC7|" ] || { cat "$d/told"; bad "what the game says on $name"; }
+        for i in wall wall-normal wall-orm; do cmp "$d/$i.ktx2" "$d/build/$i.ktx2" || bad "the game's $i.ktx2 on $name"; done
+        echo "a game with kiran's list of steps makes the files of hada convert on $name"
+    done
+}
+# The project, and the files that it has to make.
+engine_here() {
     rm -rf "$d"
     mkdir -p "$d/build"
     python3 - docs/guides/in-an-engine.md "$d" "$(sed -n 's/^cyrius = "\(.*\)"$/\1/p' cyrius.cyml)" <<'PY' || bad "the code in the guide"
@@ -736,59 +874,50 @@ PY
         cp tests/images/ramp.png "$d/${i#*:}.png"
         "$hada" convert tests/images/ramp.png "$d/build/${i#*:}.ktx2" --kind "${i%:*}" --format bc7 > /dev/null || bad "converting $i"
     done
-    for name in $TARGETS; do
-        flag="" how="" exe=build/game-$name
-        case $name in
-            aarch64) have qemu-aarch64 || { skip qemu-aarch64; continue; }
-                flag=--aarch64 how=qemu-aarch64 ;;
-            pe) have wine || { skip wine; continue; }
-                wine_ready engine
-                flag=--win how=wine exe=$exe.exe ;;
-        esac
-        rm -f "$d"/*.ktx2
-        # shellcheck disable=SC2086 # nothing, or one word
-        (cd "$d" && cyrius build $flag game.cyr "$exe") > "$d/$name.log" 2>&1 || { tail -5 "$d/$name.log"; bad "building the game on $name"; }
-        # With kiran's the tables come to 158 KB.
-        ! warnings "$d/$name.log" | grep -v 'large static data (15[0-9]\{4\} bytes)' | head -5 | grep . || bad "warnings in the game on $name"
-        (cd "$d" && $how "./$exe") | tr -d '\r' > "$d/told"
-        [ "$(tr '\n' '|' < "$d/told")" = "wall.ktx2: BC7|wall-normal.ktx2: BC7|wall-orm.ktx2: BC7|" ] || { cat "$d/told"; bad "what the game says on $name"; }
-        for i in wall wall-normal wall-orm; do cmp "$d/$i.ktx2" "$d/build/$i.ktx2" || bad "the game's $i.ktx2 on $name"; done
-        echo "a game with kiran's list of steps makes the files of hada convert on $name"
-    done
 }
 # The same files in kiran itself, with the changes that hada asks it and soorat for: scripts/engine.sh.
 part_shelf() {
-    local targets=""
+    local targets="" halves=$PE
     if on elf; then targets=elf; fi
-    if on aarch64; then if have qemu-aarch64; then targets="$targets aarch64"; else skip qemu-aarch64; fi; fi
-    if on pe; then if have wine; then wine_ready shelf; targets="$targets pe"; else skip wine; fi; fi
+    if on aarch64; then if can "$QEMU"; then targets="$targets aarch64"; fi; fi
+    if on pe; then
+        targets="$targets pe"
+        if pe_run; then wine_ready shelf; else halves=build; fi
+    fi
     [ -n "$targets" ] || return 0
-    TARGETS=$targets bash scripts/engine.sh shelf || bad "kiran's shelf"
+    TARGETS=$targets PE=$halves QEMU=$QEMU ARM=$ARM WINE=$WINE bash scripts/engine.sh shelf || bad "kiran's shelf"
 }
 # The command for each platform, as a release has it. Where its programs can run, it has to write the file that the command
 # for this machine writes; a release only builds them, as CI has run them.
 part_tools() {
     local at name exe flag how
     at=build/release/hada-$(tr -d '[:space:]' < VERSION)
-    rm -rf build/release
-    mkdir -p build/release
-    cyrius build programs/hada.cyr "$OUT/hada-here" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building hada"; }
-    "$OUT/hada-here" convert tests/images/ramp.png "$OUT/here.ktx2" --kind color > /dev/null || bad "converting an image"
+    if here; then
+        rm -rf build/release
+        mkdir -p build/release
+        cyrius build programs/hada.cyr "$OUT/hada-here" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building hada"; }
+        "$OUT/hada-here" convert tests/images/ramp.png "$OUT/here.ktx2" --kind color > /dev/null || bad "converting an image"
+    fi
     for name in $TARGETS; do
         case $name in
             elf) flag="" how="" exe=$at-x86_64-linux ;;
-            aarch64) flag=--aarch64 how=qemu-aarch64 exe=$at-aarch64-linux ;;
-            pe) flag=--win how=wine exe=$at-x86_64-windows.exe ;;
+            aarch64) flag=$ARM how=$QEMU exe=$at-aarch64-linux ;;
+            pe) flag=--win how=$WINE exe=$at-x86_64-windows.exe ;;
         esac
-        # shellcheck disable=SC2086 # nothing, or one word
-        cyrius build $flag programs/hada.cyr "$exe" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building ${exe#*/*/}"; }
-        ! warnings "$OUT/tools.log" | head -5 | grep . || bad "warnings in ${exe#*/*/}"
-        chmod +x "$exe"
-        if [ -n "$how" ] && ! have "$how"; then echo "${exe#*/*/} is built, and not run here"; continue; fi
+        if here; then
+            # shellcheck disable=SC2086 # nothing, or one word
+            cyrius build $flag programs/hada.cyr "$exe" > "$OUT/tools.log" 2>&1 || { tail -5 "$OUT/tools.log"; bad "building ${exe#*/*/}"; }
+            ! warnings "$OUT/tools.log" | head -5 | grep . || bad "warnings in ${exe#*/*/}"
+            chmod +x "$exe"
+        fi
+        if { [ "$name" = pe ] && [ "$PE" = build ]; } || { [ -n "$how" ] && ! have "$how"; }; then
+            echo "${exe#*/*/} is built, and not run here"
+            continue
+        fi
         [ $name != pe ] || wine_ready tools
-        [ "$($how "$exe" version | tr -d '\r')" = "hada $(tr -d '[:space:]' < VERSION)" ] || bad "what ${exe#*/*/} says of itself"
+        [ "$($how "./$exe" version | tr -d '\r')" = "hada $(tr -d '[:space:]' < VERSION)" ] || bad "what ${exe#*/*/} says of itself"
         rm -f "$OUT/there.ktx2"
-        $how "$exe" convert tests/images/ramp.png "$OUT/there.ktx2" --kind color > /dev/null || bad "running ${exe#*/*/}"
+        $how "./$exe" convert tests/images/ramp.png "$OUT/there.ktx2" --kind color > /dev/null || bad "running ${exe#*/*/}"
         cmp "$OUT/here.ktx2" "$OUT/there.ktx2" || bad "${exe#*/*/} writes other bytes"
         echo "${exe#*/*/} converts an image as it should"
     done
@@ -814,7 +943,7 @@ fi
 
 PARTS=("$@")
 [ $# -gt 0 ] || PARTS=(hygiene elf aarch64 pe bytes command engine shelf tools fuzz load scene)
-cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+! here || cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

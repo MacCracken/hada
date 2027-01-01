@@ -3,7 +3,7 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: 0.7.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
+> **Status: 0.8.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
 > from heights. Images are checked and textures computed, and one build makes a whole folder by rules: images, packed maps, atlases and computed textures.
 > A window can follow all of it: textures change while a slider moves, and a build says how far it is
 > ([roadmap](docs/development/roadmap.md)). Names may still change before 1.0.
@@ -56,7 +56,7 @@ meet. Without `--kind` it looks at sizes and edges only.
 **Many small images in one**: `hada atlas icons.ktx2 icons/ --kind color`. Beside it, `icons.json` says where each lies. No texel mixes two of them, at any level.
 
 **A whole folder**: `hada build` makes all textures of a game, as the rules in `hada.cyml` or `hada.toml` say: what kind an image is by its name or folder, how large it may be,
-with how much effort, and which images are packed into one. Computed textures go along with `--programs`. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
+with how much effort, and which images are packed into one. Computed textures go along with `--programs`, and files that go to another folder than that of the rules with `--outside`. A second build makes only what has changed. [A whole folder](docs/guides/a-whole-folder.md) shows how.
 
 | Option, for `.ktx2` | Does |
 |---|---|
@@ -93,7 +93,7 @@ In the `cyrius.cyml` of your project:
 ```cyml
 [deps.hada]
 git = "https://github.com/MacCracken/hada.git"
-tag = "0.7.0"
+tag = "0.8.0"
 modules = ["dist/hada.cyr"]
 ```
 

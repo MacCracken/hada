@@ -284,7 +284,9 @@ fn faults() {
 fn starts_as(path: cstring, want: cstring): i64 {
     var name = _hada_program_name(path);
     for (var i = 0; load8(name + i) != 0; i = i + 1) { if (load8(name + i) == 92) { store8(name + i, 47); } }
-    return streq(name, want);
+    var ok = streq(name, want);
+    fl_free(name);
+    return ok;
 }
 
 # The folders that programs write into.
@@ -372,16 +374,15 @@ fn main() {
     xmkdir_p(own("art"), 493);
     copy("tests/images/ramp.png", own("art/a.png"));
     permission();
-    #ifdef CYRIUS_ARCH_AARCH64
-    # qemu runs this suite, and can start another program only on a machine that is set up for it.
-    println("the programs themselves are tried on the other targets");
-    #endif
-    #ifndef CYRIUS_ARCH_AARCH64
-    making();
-    alone();
-    faults();
-    folders();
-    #endif
+    if (getenv("HADA_QEMU") != 0) {
+        # qemu runs this suite, and can start another program only on a machine that is set up for it. The gate says so.
+        println("the programs themselves are tried where they run by themselves");
+    } else {
+        making();
+        alone();
+        faults();
+        folders();
+    }
     own_end();
     return done();
 }

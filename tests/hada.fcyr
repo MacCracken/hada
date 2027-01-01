@@ -73,6 +73,38 @@ fn deep_ones(bytes, l: *HadaLimits): i64 {
     return read > 1250;
 }
 
+# What an engine hands over: damaged files, and wishes that may make no sense. 1, or 0 when a promise is broken. At
+# least a tenth has to become a file, and a tenth to be refused, or this would test nothing.
+fn converted(bytes): i64 {
+    var read = 0;
+    for (var round = 0; round < 1500; round = round + 1) {
+        var h: HadaHow;
+        var out: HadaBytes;
+        var told: HadaMade;
+        hada_bytes_init(&out);
+        memset(&h, 0, sizeof(HadaHow));
+        h.effort = below(30) > 0;                    # HADA_DRAFT, or none
+        h.format = below(HADA_BC7 + 1) + 9 * (below(30) == 0);
+        h.levels = below(4);
+        h.size = below(3) * below(40);
+        h.jobs = 1;
+        h.cutoff = f64_from(below(5) + 3 * (below(30) == 0)) / 4.0;
+        var n = damage(bytes);
+        var held = fl_live_count();
+        var code = hada_convert(bytes, n, 1 + below(HADA_MASK + (below(30) == 0)), &h, &out, &told);
+        if (code == HADA_ERR_NONE) {
+            var again: HadaMade;                     # what the file says of itself is what was told
+            if (hada_file_told(&out, HADA_AS_KTX2, &again) == 0) { return 0; }
+            if (again.width != told.width || again.height != told.height || again.levels != told.levels) { return 0; }
+            if (again.format != told.format || told.bytes != out.size) { return 0; }
+            read = read + 1;
+        } elif (out.data != 0) { return 0; }
+        hada_bytes_drop(&out);
+        if (round > 100 && fl_live_count() > held) { return 0; }
+    }
+    return read > 150 && read < 1350;
+}
+
 # 20,000 rounds: 0, or 1 at the first broken promise.
 fn main() {
     alloc_init();
@@ -116,6 +148,7 @@ fn main() {
         hada_image_drop(&im);
     }
     if (deep_ones(bytes, &l) == 0) { println("fuzz: heights with 16 bits"); return 1; }
+    if (converted(bytes) == 0) { println("fuzz: files for an engine"); return 1; }
     if (fl_live_count() != held) { println("fuzz: memory left behind"); return 1; }
     print("fuzz: ", 6);
     fmt_int(read);

@@ -1,6 +1,6 @@
 # All calls
 
-Every public call, record, enum and constant of hada, by the module that has it: 145 calls, 27 records, 9 enums and 5 constants. This page is written from the comments in the code by
+Every public call, record, enum and constant of hada, by the module that has it: 148 calls, 28 records, 9 enums and 5 constants. This page is written from the comments in the code by
 [`scripts/reference.py`](../scripts/reference.py). To begin with, see [a whole folder](guides/a-whole-folder.md), [textures in kiran](guides/in-an-engine.md), [the library from a
 program](guides/from-a-program.md), [a texture in another program](guides/in-another-program.md) and [writing a texture](guides/writing-a-texture.md).
 
@@ -30,10 +30,11 @@ program](guides/from-a-program.md), [a texture in another program](guides/in-ano
 | [source](#source) | An image as a Cyrius source file, for a program that can't load one | `hada_source` |
 | [command](#command) | What the command `hada` and the programs of computed textures have in common | `hada_usual_processes`, `hada_kind_named`, `hada_format_name`, `hada_make`, `hada_made_name`, `hada_as_named` |
 | [convert](#convert) | From the file of an image to the file that a game loads, both in memory | `hada_effort_for`, `hada_format_named`, `hada_how_asked`, `hada_convert` |
+| [path](#path) | Paths as texts, what lies in a folder and below it, and whether a path leads out of another folder | `hada_folder_of`, `hada_is_image`, `hada_paths_init`, `hada_paths_at`, `hada_paths_drop`, `hada_images_in` |
 | [rules](#rules) | Which image is to be treated how | `hada_rule`, `hada_sheet`, `hada_bundle`, `hada_craft`, `hada_sort_name`, `hada_rules_init`, `hada_rules_drop`, `hada_matches`, `hada_rules_parse`, `hada_rules_read`, `hada_rules_for`, `hada_sheet_for` |
 | [state](#state) | What a folder of files was made from, so that only what has changed is made again | `hada_version`, `hada_kept`, `hada_state_init`, `hada_state_drop`, `hada_state_find`, `hada_state_read` |
 | [program](#program) | Starting the program of a computed texture (src/run.cyr) and taking over the files that it makes | `hada_program_said`, `hada_prune_parts`, `hada_file_told` |
-| [folder](#folder) | All images of a folder at once, as rules say (src/rules.cyr) | `hada_job`, `hada_job_made`, `hada_plan_init`, `hada_plan_drop`, `hada_folder_of`, `hada_is_image`, `hada_images_in`, `hada_plan`, `hada_job_images`, `hada_job_image`, `hada_check_job`, `hada_do`, `hada_do_small`, `hada_left_over`, `hada_prune`, `hada_state_write` |
+| [folder](#folder) | All images of a folder at once, as rules say (src/rules.cyr) | `hada_job`, `hada_job_made`, `hada_plan_init`, `hada_plan_drop`, `hada_plan`, `hada_job_images`, `hada_job_image`, `hada_check_job`, `hada_do`, `hada_do_small`, `hada_left_over`, `hada_prune`, `hada_state_write` |
 | [build](#build) | A whole folder as one call | `hada_build_rules`, `hada_build_plan`, `hada_build_init`, `hada_build`, `hada_build_start`, `hada_build_busy`, `hada_build_follow`, `hada_build_stop`, `hada_build_drop` |
 | [params](#params) | The parameters of a computed texture | `hada_param_about`, `hada_params_init`, `hada_params_drop`, `hada_number`, `hada_whole`, `hada_param`, `hada_param_whole`, `hada_param_set`, `hada_set` |
 | [material](#material) | All maps of a surface at once, computed texel by texel | `hada_material_color`, `hada_material_orm`, `hada_material_init`, `hada_material_drop`, `hada_paint`, `hada_blend`, `hada_shade`, `hada_shape`, `hada_fill`, `hada_material_normals` |
@@ -86,6 +87,8 @@ enum HadaErrorCode {
     HADA_ERR_REACH = 34;             # a texel that would look around not at all, or farther than half the texture
     HADA_ERR_STOPPED = 35;           # a texture that nobody waited for any more
     HADA_ERR_QUALITY = 36;           # a quality below 0 or above 100
+    HADA_ERR_LEAVES = 37;            # files that would leave the folder of the rules, and nobody has allowed it
+    HADA_ERR_NAME = 38;              # a file's name with a control character in it
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -134,7 +137,8 @@ fn hada_text_put(t: *HadaText, s: cstring): i64
 # Adds a whole number.
 fn hada_text_int(t: *HadaText, n): i64
 
-# Adds a text in quotes, as JSON has it (RFC 8259).
+# Adds a text in quotes, as JSON has it (RFC 8259). JSON is UTF-8: a byte that is none of it becomes U+FFFD, the letter
+# that stands for such.
 fn hada_text_quoted(t: *HadaText, s: cstring): i64
 
 # Hands the text over to `out`, which holds nothing yet; to be freed with hada_bytes_drop. An error code.
@@ -644,6 +648,37 @@ fn hada_how_asked(h: *HadaHow, format, n, quality, mipmaps): i64
 fn hada_convert(bytes, size, kind, h: *HadaHow, out: *HadaBytes, told: *HadaMade): i64
 ```
 
+## path
+
+Paths as texts, what lies in a folder and below it, and whether a path leads out of another folder.
+
+Nothing here takes memory for good: a build that follows a folder (src/watch.cyr) lists it again and again.
+
+```cyrius
+# The folder that the file `path` lies in, as a text of its own: "." for one without a folder. 0 when memory is refused.
+fn hada_folder_of(path: cstring): i64
+
+# 1 when `path` has the ending of an image that can be read, in small or capital letters.
+fn hada_is_image(path: cstring): i64
+
+# Paths, `count` at `list`, with `room` for more. Each is a text of its own. `lost` is 1 once memory was refused.
+struct HadaPaths { list; count; room; lost; }
+
+# Makes `l` an empty list. Call it on a new record before anything else.
+fn hada_paths_init(l: *HadaPaths): i64
+
+# Path `i` of `l`, from 0.
+fn hada_paths_at(l: *HadaPaths, i): cstring
+
+# Frees `l` and the paths in it, and leaves it empty.
+fn hada_paths_drop(l: *HadaPaths): i64
+
+# Finds every image in `folder` and below, in the order of their names: their paths go to `paths` and, of the folders
+# that can't be read, to `failed`. Both are to be freed with hada_paths_drop either way. An error code: HADA_ERR_FOLDER
+# when some can't be read, and HADA_ERR_MEMORY. A link to a folder is not followed.
+fn hada_images_in(folder: cstring, paths: *HadaPaths, failed: *HadaPaths): i64
+```
+
 ## rules
 
 Which image is to be treated how: a file in CYML or TOML with rules by name or folder.
@@ -871,10 +906,11 @@ struct HadaJob { name; file; from; to; kind; effort; format; size; as; slopes; d
     program: *HadaProgram; map; stop; }
 
 # The jobs, `count` at `list`, in the order of their names. `to` is the folder for the files. `skipped` images were left
-# out by a rule, and `wrong` jobs have an error. `where` is the folder that can't be read, for HADA_ERR_FOLDER. The
-# `textures` programs at `programs` make the computed textures. They are started only when `starts` is 1: set it before
-# the rules are planned, and only when whoever builds has said so.
-struct HadaPlan { list; count; to; skipped; wrong; where; programs; textures; starts; }
+# out by a rule, and `wrong` jobs have an error. For HADA_ERR_FOLDER and HADA_ERR_LEAVES `where` is the folder at fault.
+# The `textures` programs at `programs` make the computed textures. They are started only when `starts` is 1: set it
+# before the rules are planned, and only when whoever builds has said so. The same goes for `outside`: with 0 the files
+# have to go to the folder of the rules or one below it, and not through a link (ADR 0027).
+struct HadaPlan { list; count; to; skipped; wrong; where; programs; textures; starts; outside; }
 
 # Job `i`, from 0.
 fn hada_job(p: *HadaPlan, i): *HadaJob
@@ -882,21 +918,12 @@ fn hada_job(p: *HadaPlan, i): *HadaJob
 # What became of a job.
 fn hada_job_made(j: *HadaJob): *HadaMade
 
-# Makes `p` an empty plan, which starts no program. Call it on a new record before anything else.
+# Makes `p` an empty plan, which starts no program and writes nothing outside. Call it on a new record before anything
+# else.
 fn hada_plan_init(p: *HadaPlan): i64
 
 # Frees what `p` holds and leaves it empty.
 fn hada_plan_drop(p: *HadaPlan): i64
-
-# The folder that the file `path` lies in, as a text of its own: "." for one without a folder. 0 when memory is refused.
-fn hada_folder_of(path: cstring): i64
-
-# 1 when `path` has the ending of an image that can be read, in small or capital letters.
-fn hada_is_image(path: cstring): i64
-
-# Finds every image in `folder` and below, in the order of their names: their paths in `paths` and, of the folders that
-# can't be read, in `failed`, both vecs of Str.
-fn hada_images_in(folder: cstring, paths, failed): i64
 
 # Plans into `p`, which holds nothing yet, what the rules `r` say of all images. `base` is the folder that the rules'
 # own folders are seen from. To be freed with hada_plan_drop either way. An error code: for HADA_ERR_RULES `r` says
@@ -969,15 +996,16 @@ enum HadaBuildStage {
 # A build. Set the first ones before it begins, or leave them 0. `effort` is one for all files, a HadaEffort, or 0 for
 # what the rules say. `processes` share the work, or as many as usual with 0. `again` 1 makes every file, also those
 # that haven't changed, `prune` 1 takes away what is left over, and `programs` 1 allows it to start those that the rules
-# name: only when whoever builds has said so (ADR 0018). tell(it, j, k) is called for each job that is done, a HadaJob
-# at `j`, and after them for each file that is left over, a HadaKept at `k`; the other one is 0. `tell` may be 0.
+# name: only when whoever builds has said so (ADR 0018). In the same way `outside` 1 allows files outside of the folder
+# of the rules, and through links (ADR 0027). tell(it, j, k) is called for each job that is done, a HadaJob at `j`, and
+# after them for each file that is left over, a HadaKept at `k`; the other one is 0. `tell` may be 0.
 #
 # The rest is what came of it. `done` of `count` jobs are done, in the order of the plan. `made` files were made, `same`
 # had not changed, and `failed` jobs have an error. Of files that no image becomes any more `left` are still there, and
 # `removed` are not. `error` is what hada_build gave back, and `stage` a HadaBuildStage. `watch` is there while somebody
 # follows it.
-struct HadaBuild { effort; processes; again; prune; programs; tell; it; watch: *HadaWatch; done; count; made; same;
-    failed; left; removed; error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart;
+struct HadaBuild { effort; processes; again; prune; programs; outside; tell; it; watch: *HadaWatch; done; count; made;
+    same; failed; left; removed; error; stage; rules: HadaRules; plan: HadaPlan; before: HadaState; stop; thread; apart;
     path; reached; planned; ended; told; }
 
 # The rules of `b`. After HADA_ERR_RULES they say what is wrong with them.

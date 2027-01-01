@@ -34,11 +34,11 @@ fn copy(from: cstring, to: cstring) {
     return hada_bytes_drop(&bytes);
 }
 
-# Takes away `folder` and all that is in it.
+# Takes away `folder` and all that is in it, and of links only themselves.
 fn own_clear(folder: Str) {
     var all = dir_list_full(folder);
     for (var i = 0; i < vec_len(all); i = i + 1) {
-        if (is_dir(vec_get(all, i)) == 1) { own_clear(vec_get(all, i)); }
+        if (is_dir(vec_get(all, i)) == 1 && is_symlink(vec_get(all, i)) == 0) { own_clear(vec_get(all, i)); }
         else { xunlink(str_cstr(vec_get(all, i))); }
     }
     return xrmdir(str_cstr(folder));

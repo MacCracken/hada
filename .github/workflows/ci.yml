@@ -86,41 +86,76 @@ jobs:
         run: bash scripts/gates.sh load scene
 
   aarch64:
-    name: aarch64 Linux (qemu)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # On a real one: qemu only imitates it, and runs no program that another one starts.
+    name: aarch64 Linux
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:
           persist-credentials: false
       - uses: ./.github/actions/cyrius
-      - name: qemu
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user >/dev/null
       - name: Suites, files, the command and kiran
         env:
           TARGETS: aarch64
-        run: bash scripts/gates.sh aarch64 bytes engine shelf tools
+        run: bash scripts/gates.sh aarch64 bytes command engine shelf tools
 
-  windows:
-    name: x86_64 Windows (wine)
+  windows-build:
+    # Cyrius's own command doesn't run on Windows, so its programs are made here and run there.
+    name: x86_64 Windows, building
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:
           persist-credentials: false
       - uses: ./.github/actions/cyrius
-      - name: wine
-        # The kernel hands programs for Windows to it through a binfmt entry for the MZ magic (muharrir's recipe).
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends wine >/dev/null
-          mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
-          [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
-            sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
-      - name: Suites, files, the command and kiran
+      - name: Suites, files, the command and kiran as programs
         env:
           TARGETS: pe
+          PE: build
+        run: bash scripts/gates.sh pe bytes command engine shelf tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (pinned)
+        with:
+          name: windows-programs
+          # The programs, and the folders that they work in: scripts/gates.sh names them.
+          path: |
+            build/release/*.exe
+            build/gates/*.exe
+            build/gates/here.ktx2
+            build/gates/bin
+            build/gates/pe/*.exe
+            build/gates/command/one.ktx2
+            build/gates/command/four
+            build/gates/command/game
+            build/gates/command/game-linux
+            build/gates/command/packs
+            build/gates/command/packs-linux
+            build/gates/command/all
+            build/gates/command/out
+            build/gates/engine/*.png
+            build/gates/engine/build
+            build/gates/shelf/run
+            build/gates/shelf/build/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    name: x86_64 Windows
+    needs: [windows-build]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2 (pinned)
+        with:
+          name: windows-programs
+          path: build
+      - name: Suites, files, the command and kiran
+        shell: bash
+        env:
+          TARGETS: pe
+          PE: run
         run: bash scripts/gates.sh pe bytes command engine shelf tools

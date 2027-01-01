@@ -41,6 +41,8 @@ enum HadaErrorCode {
     HADA_ERR_REACH = 34;             # a texel that would look around not at all, or farther than half the texture
     HADA_ERR_STOPPED = 35;           # a texture that nobody waited for any more
     HADA_ERR_QUALITY = 36;           # a quality below 0 or above 100
+    HADA_ERR_LEAVES = 37;            # files that would leave the folder of the rules, and nobody has allowed it
+    HADA_ERR_NAME = 38;              # a file's name with a control character in it
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -83,5 +85,9 @@ fn hada_error_text(code): cstring {
     if (code == HADA_ERR_REACH) { return "how far a texel looks around has to be above 0, and at most 0.5"; }
     if (code == HADA_ERR_STOPPED) { return "it was stopped before it was done"; }
     if (code == HADA_ERR_QUALITY) { return "the quality has to be from 0 to 100"; }
+    if (code == HADA_ERR_LEAVES) {
+        return "the files would leave the folder of the rules, or go through a link: --outside allows it";
+    }
+    if (code == HADA_ERR_NAME) { return "its name has a control character in it, such as a line break"; }
     return "unknown error";
 }

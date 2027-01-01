@@ -5,7 +5,7 @@
 #   hada atlas OUT IN... --kind K [--gap N] [HOW]
 #   hada check IN... [--kind K] [--repeats]
 #   hada check RULES
-#   hada build [RULES] [--again] [--prune] [--json] [--programs] [--effort draft|normal|best] [--jobs N]
+#   hada build [RULES] [--again] [--prune] [--json] [--programs] [--outside] [--effort draft|normal|best] [--jobs N]
 #   hada version
 #
 #   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
@@ -39,7 +39,8 @@
 # --effort then holds for all of them, whatever the rules say. A file is left alone when nothing has changed that goes
 # into it; --again makes all of them. --prune takes files away whose images are no more. --json reports as JSON. Rules
 # can name programs that compute textures. They are started only with --programs: whoever wrote the rules can have
-# written the programs too (ADR 0018).
+# written the programs too (ADR 0018). For the same reason files go to the folder of the rules or below it, and through
+# no link: to another place only with --outside (ADR 0027).
 #
 # --effort is normal unless told otherwise. --format takes another format than the one that suits the kind and the
 # effort. --size halves the image until no side has more than N texels. --jobs is how many processes share the work: as
@@ -60,7 +61,7 @@ fn usage(): i64 {
     _hada_warn("       hada atlas OUT IN... --kind K [--gap N] [HOW]\n");
     _hada_warn("       hada check IN... [--kind K] [--repeats]\n");
     _hada_warn("       hada check RULES\n");
-    _hada_warn("       hada build [RULES] [--again] [--prune] [--json] [--programs]\n");
+    _hada_warn("       hada build [RULES] [--again] [--prune] [--json] [--programs] [--outside]\n");
     _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
     _hada_warn("       hada version\n");
     _hada_warn("RULES is a .cyml or .toml file, for build hada.cyml or hada.toml unless told otherwise\n");
@@ -215,7 +216,7 @@ fn maps_ok(maps: *i64): i64 {
 
 # Names a problem with the image `path` that has nothing to do with its looks: 1, as it is one.
 fn tell_problem(path: cstring, name: cstring, code): i64 {
-    _hada_say(path);
+    _hada_say_path(path);
     _hada_say(": ");
     _hada_say(name);
     _hada_say(": ");
@@ -228,7 +229,7 @@ fn tell_problems(path: cstring, found): i64 {
     var n = 0;
     for (var k = 1; k <= HADA_PROBLEMS; k = k + 1) {
         if ((found >> k & 1) == 0) { continue; }
-        _hada_say(path);
+        _hada_say_path(path);
         _hada_say(": ");
         _hada_say(hada_problem_name(k));
         _hada_say(": ");
@@ -238,11 +239,13 @@ fn tell_problems(path: cstring, found): i64 {
     return n;
 }
 
-# How many problems the image in the file `path` has. It names each.
-fn look(path: cstring, kind, repeats): i64 {
+# How many problems the image in the file `path` has. It names each. `unnamed` is 1 when nobody has named it, and it was
+# found in a folder.
+fn look(path: cstring, kind, repeats, unnamed): i64 {
     var im: HadaImage;
     hada_image_init(&im);
-    var bad = hada_read(&im, path, 0);
+    var bad = HADA_ERR_NONE;
+    if (unnamed == 1) { bad = _hada_read_found(&im, path, 0); } else { bad = hada_read(&im, path, 0); }
     if (bad != HADA_ERR_NONE) { return tell_problem(path, "unreadable", bad); }
     var found = hada_check(&im, kind, repeats);
     hada_image_drop(&im);
@@ -284,7 +287,7 @@ fn planned(r: *HadaRules, p: *HadaPlan, path: cstring): i64 {
         }
     }
     if (bad == HADA_ERR_NONE) { return 1; }
-    if (bad == HADA_ERR_FOLDER) { path = p.where; }
+    if (p.where != 0) { path = p.where; }
     rules_failed(r, path, bad);
     return 0;
 }
@@ -296,6 +299,7 @@ fn look_by_rules(path: cstring, images: *i64): i64 {
     var p: HadaPlan;
     hada_rules_init(&r);
     hada_plan_init(&p);
+    p.outside = 1;                                   # nothing is written here
     var n = -1;
     if (planned(&r, &p, path) == 1) {
         n = 0;
@@ -345,23 +349,26 @@ fn check(): i64 {
             problems = problems + n;
             continue;
         }
-        if (is_dir(str_from(word)) == 0) {
+        if (_hada_is_folder(word) == 0) {
             images = images + 1;
-            problems = problems + look(word, kind, repeats);
+            problems = problems + look(word, kind, repeats, 0);
             continue;
         }
-        var paths = vec_new();
-        var failed = vec_new();
-        hada_images_in(word, paths, failed);
-        for (var k = 0; k < vec_len(failed); k = k + 1) {
-            _hada_say(str_cstr(vec_get(failed, k)));
-            println(": unreadable: the folder can't be read");
-            problems = problems + 1;
+        var paths: HadaPaths;
+        var failed: HadaPaths;
+        hada_paths_init(&paths);
+        hada_paths_init(&failed);
+        var bad = hada_images_in(word, &paths, &failed);
+        if (bad == HADA_ERR_MEMORY) { return _hada_failed("hada", word, bad); }
+        for (var k = 0; k < failed.count; k = k + 1) {
+            problems = problems + tell_problem(hada_paths_at(&failed, k), "unreadable", HADA_ERR_FOLDER);
         }
-        for (var k = 0; k < vec_len(paths); k = k + 1) {
+        for (var k = 0; k < paths.count; k = k + 1) {
             images = images + 1;
-            problems = problems + look(str_cstr(vec_get(paths, k)), kind, repeats);
+            problems = problems + look(hada_paths_at(&paths, k), kind, repeats, 1);
         }
+        hada_paths_drop(&paths);
+        hada_paths_drop(&failed);
     }
     _hada_say_int(images);
     if (images == 1) { _hada_say(" image, "); } else { _hada_say(" images, "); }
@@ -401,7 +408,7 @@ fn rules_failed_json(r: *HadaRules, path: cstring, code): i64 {
 fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
     if (code != HADA_ERR_RULES) { return _hada_failed("hada", path, code); }
     _hada_warn("hada: ");
-    _hada_warn(path);
+    _hada_warn_path(path);
     var t: u8[32];
     if (r.line > 0) {
         _hada_warn(": line ");
@@ -417,17 +424,17 @@ fn rules_failed(r: *HadaRules, path: cstring, code): i64 {
     }
     if (r.word != 0) {
         _hada_warn(": ");
-        _hada_warn(r.word);
+        _hada_warn_path(r.word);
     }
     _hada_warn(": ");
-    _hada_warn(r.why);
+    _hada_warn_path(r.why);
     _hada_warn("\n");
     return 1;
 }
 
 # Tells of the table of an atlas.
 fn tell_table(j: *HadaJob): i64 {
-    _hada_say(j.table);
+    _hada_say_path(j.table);
     _hada_say(": the places of ");
     _hada_say_int(j.count);
     if (j.count == 1) { return println(" image"); }
@@ -443,7 +450,7 @@ fn tell_failed(j: *HadaJob): i64 {
     var said = hada_program_said(j.program);
     if (load8(said) == 0) { return 0; }
     _hada_warn("    ");
-    _hada_warn(said);
+    _hada_warn_path(said);
     return _hada_warn("\n");
 }
 
@@ -522,7 +529,7 @@ fn tell_left_over(to: cstring, k: *HadaKept, prune, json, first): i64 {
         _hada_say_quoted(path);
         if (k.pruned == 1) { _hada_say(",\"state\":\"removed\"}"); } else { _hada_say(",\"state\":\"left_over\"}"); }
     } else {
-        _hada_say(path);
+        _hada_say_path(path);
         if (k.pruned == 1) { println(": removed, as no image becomes it any more"); }
         elif (prune == 1) { println(": left over, but it is not the file that was made here: it stays"); }
         else { println(": left over, as no image becomes it any more; --prune takes it away"); }
@@ -640,21 +647,24 @@ fn atlas(): i64 {
     var names = vec_new();
     for (var i = 0; i < vec_len(from); i = i + 1) {
         var word = vec_get(from, i);
-        if (is_dir(str_from(word)) == 0) {
+        if (_hada_is_folder(word) == 0) {
             var name = 0;
             for (var k = 0; load8(word + k) != 0; k = k + 1) { if (load8(word + k) == 47) { name = k + 1; } }
             vec_push(paths, word);
             vec_push(names, word + name);
             continue;
         }
-        var found = vec_new();
-        var failed = vec_new();
+        var found: HadaPaths;                        # they are needed until the end, and the command ends with them
+        var failed: HadaPaths;
+        hada_paths_init(&found);
+        hada_paths_init(&failed);
         var folder = _hada_path(".", word);
         if (folder == 0) { return _hada_failed("hada", word, HADA_ERR_MEMORY); }
-        hada_images_in(folder, found, failed);
-        if (vec_len(failed) > 0) { return _hada_failed("hada", str_cstr(vec_get(failed, 0)), HADA_ERR_FOLDER); }
-        for (var k = 0; k < vec_len(found); k = k + 1) {
-            var path = str_cstr(vec_get(found, k));
+        var bad = hada_images_in(folder, &found, &failed);
+        if (bad == HADA_ERR_FOLDER) { return _hada_failed("hada", hada_paths_at(&failed, 0), bad); }
+        if (bad != HADA_ERR_NONE) { return _hada_failed("hada", word, bad); }
+        for (var k = 0; k < found.count; k = k + 1) {
+            var path = hada_paths_at(&found, k);
             vec_push(paths, path);
             vec_push(names, path + strlen(folder) + (streq(folder, "/") == 0));
         }
@@ -701,6 +711,7 @@ fn build(): i64 {
         elif (streq(word, "--prune") == 1) { b.prune = 1; }
         elif (streq(word, "--json") == 1) { it.json = 1; }
         elif (streq(word, "--programs") == 1) { b.programs = 1; }
+        elif (streq(word, "--outside") == 1) { b.outside = 1; }
         elif (path == 0 && load8(word) != 45 && load8(word) != 0) { path = word; }
         else { return usage(); }
     }
@@ -717,7 +728,7 @@ fn build(): i64 {
     var code = 0;
     var p: *HadaPlan = hada_build_plan(&b);
     if (bad != HADA_ERR_NONE && b.stage == HADA_BUILD_PLANS) {
-        if (bad == HADA_ERR_FOLDER) { path = p.where; }
+        if (p.where != 0) { path = p.where; }
         if (it.json == 1) { code = rules_failed_json(hada_build_rules(&b), path, bad); }
         else { code = rules_failed(hada_build_rules(&b), path, bad); }
     } else {

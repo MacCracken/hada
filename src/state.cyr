@@ -5,7 +5,7 @@
 # left alone when both still hold.
 
 # The version, as VERSION has it: a new one makes every file again. The gate compares them.
-fn hada_version(): cstring { return "0.7.0"; }
+fn hada_version(): cstring { return "0.8.0"; }
 
 const _HADA_STATE_HEAD = "hada.state 1\n";           # the first line; the number is that of the layout
 const _HADA_STATE_FILE = "hada.state";
@@ -152,21 +152,20 @@ fn _hada_state_take(s: *HadaState, bytes, len): i64 {
 fn hada_state_read(s: *HadaState, folder: cstring): i64 {
     var path = _hada_path(folder, _HADA_STATE_FILE);
     if (path == 0) { return HADA_ERR_MEMORY; }
-    var len = 0;
-    var bytes = file_read_whole_a(fl_allocator(), path, _HADA_STATE_MAX, &len);
+    var file: HadaBytes;
+    var bad = _hada_load_file(path, _HADA_STATE_MAX, &file);
     fl_free(path);
-    if (bytes == 0) { return HADA_ERR_NONE; }
-    if (_hada_state_take(s, bytes, len) == 0) { hada_state_drop(s); }
-    fl_free(bytes);
+    if (bad != HADA_ERR_NONE) { return HADA_ERR_NONE; }
+    if (_hada_state_take(s, file.data, file.size) == 0) { hada_state_drop(s); }
+    fl_free(file.data);
     return HADA_ERR_NONE;
 }
 
 # The digest of the file `path` at `out`: 1, or 0 when it can't be read.
 fn _hada_file_sum(path: cstring, out): i64 {
-    var len = 0;
-    var bytes = file_read_whole_a(fl_allocator(), path, 2147483647, &len);
-    if (bytes == 0) { return 0; }
-    sha256(bytes, len, out);
-    fl_free(bytes);
+    var file: HadaBytes;
+    if (_hada_load_file(path, 2147483647, &file) != HADA_ERR_NONE) { return 0; }
+    sha256(file.data, file.size, out);
+    fl_free(file.data);
     return 1;
 }
