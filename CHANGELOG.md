@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+For those who use it: every call is on one page, and hada says which one it is. No texture changes. As with every new version, the first build after it makes every file again.
+
+### Added
+- **`hada version`** — and `hada --version`, for the command on all three platforms.
+- **[The reference](docs/reference.md)** — every public call, record, enum and constant, made from the comments in the code by `scripts/reference.py`. The gate says when it is out of date, when something
+  public has no comment, and when a guide uses a name that doesn't exist.
+- **[The library from a program](docs/guides/from-a-program.md)** — a guide to what no other one showed: several maps in one image, atlases, checks, and rules. It also says what a program for Windows has
+  to know that calls hada from a window's callback. The gate runs its code, and that in the README, and compares the files with the command's.
+- Requests to mabda, as issues there: an effort for BC7 that several threads can share, with a patch that gives the same bytes, and the compressors as a bundle of their own.
+
+### Changed
+- The [roadmap](docs/development/roadmap.md) has three releases up to 1.0.0: this one, 0.8.0 for hardening, and 0.9.0, in which all names are settled. What is found in cyrius is collected there until its pin
+  moves.
+
 ## [0.6.0] - 2026-12-31
 
 In the engine, hada's half of it: a game with kiran 2.0.0 can prepare its images by kiran's own list of steps, and build again while it runs. kiran and soorat can't show a KTX2 file

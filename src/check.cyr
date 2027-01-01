@@ -14,6 +14,8 @@ enum HadaProblem {
     HADA_SEAM_SIDES = 9;             # the left and the right edge don't meet
     HADA_SEAM_ENDS = 10;             # the upper and the lower edge don't meet
 }
+
+# How many of them there are.
 const HADA_PROBLEMS = 10;
 
 # A problem's name, for programs, and its text, in lower case and without a full stop.

@@ -16,7 +16,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for.
 | **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
 | **0.5.1** | Rules in CYML too | | released 2026-12-29 |
 | **0.6.0** | In the engine | M8, hada's half | released 2026-12-31 |
-| **0.7.0** | For those who use it | | hada alone |
+| **0.7.0** | For those who use it | | released 2026-12-31 |
 | **0.8.0** | Hardening | | hada alone |
 | **0.9.0** | Freeze | | after kiran and soorat show hada's files |
 | **1.0.0** | Stable | | |
@@ -128,18 +128,17 @@ it yet** in the versions that are released, 2.0.0 and 2.4.1. What they have to c
 - [ ] **soorat**: T4, a KTX2 file as a picture of a material
 - [ ] **kiran**: K1, a picture is read again; after T4 K2, a KTX2 file is a picture; and K4, normals and roughness in a level. All of it is in its roadmap under 2.4.0
 
-## 0.7.0 — For those who use it
+## 0.7.0 — For those who use it ✅
 
 *Done when* whoever writes a game finds every call on one page, and can tell which hada they have.
 
-- [ ] **9.1 The requests to mabda are filed**, checked against its newest version first. They come first, as it needs time for them: an effort for BC7 (T1), if possible without state in globals
-      (T1b), and the compressors as a bundle of their own (T2). Those to cyrius are [collected](#when-the-pin-of-cyrius-moves).
-- [ ] **9.2 `hada version`.** The command can't say which one it is, and a release has it for three platforms now.
-- [ ] **9.3 A reference**: every public call, record, enum and constant on a page, made by a script from the comments in the code, and the gate says when it is out of date. Of 145 calls 86 are in no
-      guide (2026-12-31).
-- [ ] **9.4 The guides read against the code**, and what none of them shows yet: atlases, packed maps, checks and rules from another program.
-      And what a program for Windows has to know that calls hada from a callback (W1).
-- [ ] **Release 0.7.0**
+- [x] **9.1 The requests to mabda are filed** (2026-12-31), as issues in its repository for a later release, tried with its 4.5.8 and cyrius 6.8.7: an effort for BC7 without state in globals, with a patch that gives the same bytes (T1,
+      T1b), and the compressors as a bundle of their own (T2). Those to cyrius are [collected](#when-the-pin-of-cyrius-moves).
+- [x] **9.2 `hada version`** (2026-12-31). The command couldn't say which one it is, and a release has it for three platforms.
+- [x] **9.3 A reference** (2026-12-31): every public call, record, enum and constant on [a page](../reference.md), made by a script from the comments in the code. The gate says when it is out of date.
+- [x] **9.4 The guides read against the code** (2026-12-31), and [a new one](../guides/from-a-program.md) for what none of them showed: atlases, packed maps, checks and rules from another
+      program, and what a program for Windows has to know that calls hada from a callback (W1).
+- [x] **Release 0.7.0** (2026-12-31)
 
 ## 0.8.0 — Hardening
 
@@ -168,6 +167,7 @@ It waits for T4 in soorat, and for K1 and K2 in kiran.
 - [ ] **11.3 Names and shapes are settled**: those of the calls, the records, the keys of `hada.cyml`, the commands, the reports and the state. The proposals come as one list, and the maintainer
       decides. Whatever is to change changes here, with a guide for projects from before, and from then on the gate names whatever is gone or has changed. Known so far: `processes` that are
       threads ([ADR 0021](../adr/0021-small-first-in-threads.md)), and records that have to be cleared by hand, such as `HadaHow`, which got more fields in three of six releases.
+      Fourteen records are only hada's own and are called like public ones; `scripts/reference.py` names them.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable

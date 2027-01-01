@@ -45,6 +45,7 @@ part_hygiene() {
     # src/lib.cyr and [lib] name the same modules in the same order.
     diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
         || bad "src/lib.cyr and [lib] differ"
+    python3 scripts/reference.py --check || bad "the reference"
     cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/hada.cyr is not current"; }
 }
 
@@ -214,7 +215,10 @@ PY
         "$hada" convert ${i%% *} "$d/none.ktx2" --kind color ${i#"${i%% *}"} > /dev/null 2>&1
         [ $? -eq 1 ] && [ ! -e "$d/none.ktx2" ] || bad "an image that can't be converted: $i"
     done
-    for i in "" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.jpg --kind color" \
+    for i in version --version; do
+        [ "$("$hada" $i)" = "hada $(tr -d '[:space:]' < VERSION)" ] || bad "what hada $i says"
+    done
+    for i in "" "version 1" "versions" "convert" "turn a.png b.ktx2 --kind color" "convert a.png b.ktx2" "convert a.png b.jpg --kind color" \
         "convert a.png b.ktx2 --kind colour" "convert a.png b.ktx2 --kind color --jobs 0" "convert a.png b.ktx2 --kind" \
         "convert a.png b.ktx2 --kind color --jobs 65" "convert a.png b.ktx2 c --kind color" "convert a.png .ktx2 --kind color" \
         "convert a.png b.ktx2 --kind color --effort high" "convert a.png b.ktx2 --kind color --format bc4" \
@@ -561,6 +565,32 @@ PY
     kill $live
     [ "$(wc -l < "$d/live")" -eq 3 ] || { cat "$d/live"; bad "the guide's program loads what has not changed"; }
     echo "another program builds a folder, as the guide shows it, and goes on when an image changes"
+    # The library from a program: the pieces of its guide are one, which writes what the command writes. And the lines in the README.
+    rm -rf "$d/from"
+    mkdir -p "$d/from"
+    python3 - docs/guides/from-a-program.md README.md "$OUT/from.cyr" "$OUT/readme.cyr" <<'PY' || bad "the code about the library"
+import re, sys
+code = [re.findall(r"^```cyrius\n(.*?)^```$", open(f).read(), re.S | re.M) for f in sys.argv[1:3]]
+open(sys.argv[3], "w").write("\n".join(code[0]))
+lines, = code[1]
+open(sys.argv[4], "w").write('include "src/lib.cyr"\nfn main(): i64 {\nalloc_init();\n' + lines + "return bad;\n}\nvar r = main();\nsys_exit_group(r);\n")
+PY
+    for i in from readme; do
+        cyrius build "$OUT/$i.cyr" "$OUT/$i" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building the code of $i"; }
+        ! warnings "$hada.log" | head -5 | grep . || bad "warnings in the code of $i"
+    done
+    for i in rough a oak; do cp tests/images/ramp.png "$d/from/$i.png"; done
+    cp tests/images/plain.jpg "$d/from/b.jpg"
+    printf '%s\n' 'from = "art"' 'to = "made"' '[[rule]]' 'match = "*"' 'kind = "color"' '[[rule]]' 'match = "*-orm.png"' 'kind = "orm"' > "$d/from/hada.cyml"
+    sed 's/"orm"$/"omr"/' "$d/from/hada.cyml" > "$d/from/wrong.cyml"
+    (cd "$d/from" && ../../from > told && ../../readme && ../../hada pack p.ktx2 --roughness rough.png --metalness 0.5 \
+        && ../../hada atlas s.ktx2 a.png b.jpg --kind color) > /dev/null || { cat "$d/from/told"; bad "the code about the library"; }
+    [ "$(tr '\n' '|' < "$d/from/told")" = "b is 16 texels wide|it is partly transparent, which this kind ignores|it doesn't look like a normal map|\
+the rules say orm|rule 2: it has to be \"color\", \"normal\", \"orm\", \"height\" or \"mask\"|" ] || { cat "$d/from/told"; bad "what the guide's program says"; }
+    for i in "orm.ktx2 p.ktx2" "sheet.ktx2 s.ktx2" "sheet.json s.json" "oak.ktx2 ../one.ktx2"; do
+        cmp "$d/from/${i% *}" "$d/from/${i#* }" || bad "the library and the command: $i"
+    done
+    echo "the library from a program, as its guide and the README show it, writes what the command writes"
     cyrius build tests/torn.cyr "$OUT/torn" > "$hada.log" 2>&1 || { tail -5 "$hada.log"; bad "building torn"; }
     "$OUT/torn" params --json --set size=8 | python3 -c '
 import json, sys
@@ -756,6 +786,7 @@ part_tools() {
         chmod +x "$exe"
         if [ -n "$how" ] && ! have "$how"; then echo "${exe#*/*/} is built, and not run here"; continue; fi
         [ $name != pe ] || wine_ready tools
+        [ "$($how "$exe" version | tr -d '\r')" = "hada $(tr -d '[:space:]' < VERSION)" ] || bad "what ${exe#*/*/} says of itself"
         rm -f "$OUT/there.ktx2"
         $how "$exe" convert tests/images/ramp.png "$OUT/there.ktx2" --kind color > /dev/null || bad "running ${exe#*/*/}"
         cmp "$OUT/here.ktx2" "$OUT/there.ktx2" || bad "${exe#*/*/} writes other bytes"

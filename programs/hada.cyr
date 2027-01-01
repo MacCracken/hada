@@ -6,6 +6,7 @@
 #   hada check IN... [--kind K] [--repeats]
 #   hada check RULES
 #   hada build [RULES] [--again] [--prune] [--json] [--programs] [--effort draft|normal|best] [--jobs N]
+#   hada version
 #
 #   HOW: [--size N] [--effort draft|normal|best] [--format bc1|bc3|bc4|bc5|bc7] [--jobs N]
 #
@@ -44,6 +45,8 @@
 # effort. --size halves the image until no side has more than N texels. --jobs is how many processes share the work: as
 # many as there are processors, up to 8, unless told otherwise.
 #
+# version says which hada this is, as "hada 1.2.3". --version does the same.
+#
 # The exit code is 0, 1 when the image or the file failed or check found something, and 2 when the command line is
 # wrong.
 
@@ -59,6 +62,7 @@ fn usage(): i64 {
     _hada_warn("       hada check RULES\n");
     _hada_warn("       hada build [RULES] [--again] [--prune] [--json] [--programs]\n");
     _hada_warn("                    [--effort draft|normal|best] [--jobs N]\n");
+    _hada_warn("       hada version\n");
     _hada_warn("RULES is a .cyml or .toml file, for build hada.cyml or hada.toml unless told otherwise\n");
     _hada_warn("OUT is a .ktx2, .png or .cyr file, X an image or a number from 0 to 1\n");
     _hada_warn("HOW: [--size N], and for .ktx2 [--effort draft|normal|best]\n");
@@ -735,6 +739,11 @@ fn main(): i64 {
     if (streq(argv(1), "check") == 1) { return check(); }
     if (streq(argv(1), "build") == 1) { return build(); }
     if (streq(argv(1), "atlas") == 1) { return atlas(); }
+    if (argc() == 2 && (streq(argv(1), "version") == 1 || streq(argv(1), "--version") == 1)) {
+        _hada_say("hada ");
+        println(hada_version());
+        return 0;
+    }
     var packs = streq(argv(1), "pack");
     if (packs == 0 && streq(argv(1), "convert") == 0) { return usage(); }
     if (understand(&o, &maps, packs) == 0) { return usage(); }

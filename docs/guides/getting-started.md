@@ -23,12 +23,14 @@ There each platform has a machine of its own ([ci.yml](../../.github/workflows/c
 - `tests/reference/` — calculations in Python that gave the suites their expected values
 - `tests/chain.cyr`, `tests/files.cyr` — write mipmaps and files whose bytes have to be the same on every target; `tests/golden/` has their digests
 - `tests/gpu/load.cyr` — draws the files on a graphics card; `scripts/build-load.sh` builds it
+- `tests/engine/` — a scene and the shelf of kiran; `scripts/engine.sh` builds them
+- `docs/reference.md` — every call, made by `scripts/reference.py` from the comments in the code
 - `scripts/probes/` — the program that answered M0's questions. It has a manifest of its own and is no part of the library
 - `dist/hada.cyr` — the library in one file, made by `cyrius distlib`
 
 ## A change
 
 1. Write the test first. Its expected value comes from a formula, a source or another reader, never from a run of hada.
-2. Change `src/`, then run `cyrius distlib`.
+2. Change `src/`, then run `python3 scripts/reference.py` and `cyrius distlib`.
 3. When bytes were meant to change, run `bash scripts/gates.sh golden` and say so in the CHANGELOG.
 4. Run `bash scripts/gates.sh`.

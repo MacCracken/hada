@@ -128,15 +128,15 @@ Beyond the questions: a computed image as PNG, and its BC7 file with every mipma
 
 ## 5. Requests to other projects
 
-Each is checked against the target's issues first. T4 is filed, with its code and files to test against; what kiran has to do is a
-[request](requests/kiran-2.0.0.md) with patches. Those to mabda are filed in phase 9.1. Those to cyrius are
+Each is checked against the target's issues first. T4 is filed in soorat, with its code and files to test against; what kiran has to do is a
+[request](requests/kiran-2.0.0.md) with patches. Those to mabda are filed, as issues there, for a later release of it. Those to cyrius are
 collected until its pin moves, and go there in one sweep ([roadmap](roadmap.md#when-the-pin-of-cyrius-moves)).
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 11.2 |
-| T1b | mabda | **BC7 without state in globals**, so that threads can share the work | nothing yet, processes do |
-| T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB | M1, worked around |
+| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Filed on 2026-12-31 with a patch against 4.5.8 that gives the same bytes, `docs/development/issues/2026-12-31-bc7-with-an-effort-and-in-threads.md` there. Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 11.2 |
+| T1b | mabda | **BC7 without state in globals**, so that threads can share the work. In the same issue and patch as T1. In 4.5.8 four threads spoil about 3,000 of 4,096 blocks; with the patch none | nothing yet, processes do |
+| T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB, the small one would have 163 KB. Filed on 2026-12-31, `2026-12-31-the-block-compressors-as-a-bundle.md`. A game that has soorat too would have them twice, which the issue leaves open | M1, worked around |
 | T3 | soorat | **More maps on a static mesh.** It took a color map only (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | **done in soorat 2.1.2**: `SrModelPipeline`'s materials take five pictures, and kiran 2.0.0 draws with them |
 | T4 | soorat | **KTX2 as a material's texture**, and the third part of a normal, which BC5 leaves out. Filed on 2026-12-31 as `docs/development/issues/2026-12-31-ktx2-pictures-for-a-material.md` there, open in 2.4.1. Tried as [soorat-2.4.1-ktx2.patch](requests/soorat-2.4.1-ktx2.patch) | M8 on the screen |
 | T5 | chitra | **PNG with 16 bits a channel kept**, as a choice | done in chitra 1.5.0 and used since 6.4 |

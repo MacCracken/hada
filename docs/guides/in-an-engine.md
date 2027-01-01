@@ -27,7 +27,7 @@ modules = ["dist/kiran.cyr"]
 
 [deps.hada]
 git = "https://github.com/MacCracken/hada.git"
-tag = "0.6.0"
+tag = "0.7.0"
 modules = ["dist/hada.cyr"]
 ```
 

@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.6.0**, released on 2026-12-31. 0.3.0 to 0.5.1 are from 2026-12-29, 0.1.0 and 0.2.0 from the day before that.
+**0.7.0**, released on 2026-12-31, as 0.6.0 was. 0.3.0 to 0.5.1 are from 2026-12-29, 0.1.0 and 0.2.0 from the day before that.
 
 ## Where it stands
 
@@ -44,7 +44,8 @@
 - **Phase 8.3 is done as far as hada goes**: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)). What kiran
   has to do to show it is a [request](requests/kiran-2.0.0.md) with patches.
 - **M8 is done**, hada's half of it. Released kiran and soorat show no KTX2 file yet; with the changes in copies of them a scene shows a wall with its bumps, and an image that changes.
-- **Next: 0.7.0, for those who use it**: the requests to mabda, `hada version` and a reference. Then 0.8.0, hardening, and 0.9.0, the freeze, once kiran and soorat show hada's files
+- **Phases 9.1 to 9.4 are done**: the requests to mabda, `hada version`, [a reference](../reference.md) of 145 calls, and [a guide](../guides/from-a-program.md) to the library from a program.
+- **Next: 0.8.0, hardening**: fuzzers for rules and states, real machines, recorded benchmarks and the audit. Then 0.9.0, the freeze, once kiran and soorat show hada's files
   ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
 
 ## Toolchain
@@ -64,7 +65,8 @@
 - computed textures: oak, stone, steel and cloth, the walls in the guide, the oak inside another program, and one that is wrong on purpose
 - a fuzzer under poisoned memory: 20,000 damaged or invented images a run
 - `bash scripts/gates.sh` runs all of it. In CI each platform has a machine of its own, and a missing one is a failure, not a skipped part
-- the command for each platform, as a release has it, writes the same file
+- the command for each platform, as a release has it, writes the same file and says its version
+- the code in the guides and the README, and every name that they use
 
 ## Speed
 

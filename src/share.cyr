@@ -8,6 +8,7 @@
 # other's blocks (docs/architecture/002). Processes don't share those. On Windows there are none, and this one does all
 # of it.
 
+# The most processes or threads that can share the work.
 const HADA_MAX_PROCESSES = 64;
 
 # 1 when a process can have children that begin where it is.
