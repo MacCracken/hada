@@ -33,7 +33,7 @@ is set that every thread looks at after 64 texels. Files are still compressed by
 - **Negative** — The functions of a texture must not write to global variables. The guide said before that they must not remember anything. In a process of its own that did no
   harm, now it may.
 - **Negative** — The large maps are begun in every short pause, and thrown away when the slider moves on. That costs work, but no time that anyone waits.
-- **Neutral** — The names still say `processes`. What they are to be called is decided in phase 9.1.
+- **Neutral** — The names still say `processes`. What they are to be called is decided in phase 11.3.
 
 ## Alternatives considered
 

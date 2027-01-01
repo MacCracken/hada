@@ -16,8 +16,13 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for.
 | **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
 | **0.5.1** | Rules in CYML too | | released 2026-12-29 |
 | **0.6.0** | In the engine | M8, hada's half | released 2026-12-31 |
-| **0.9.0** | Hardening | | |
+| **0.7.0** | For those who use it | | hada alone |
+| **0.8.0** | Hardening | | hada alone |
+| **0.9.0** | Freeze | | after kiran and soorat show hada's files |
 | **1.0.0** | Stable | | |
+
+What comes before 1.0.0 was looked through on 2026-12-31, after 0.6.0. What hada can do alone comes first and waits for nobody. Names and shapes are settled last, in 0.9.0, as
+[katachi](https://github.com/MacCracken/katachi/blob/main/docs/development/roadmap.md) did it: what comes up while hada's files are used in a game can still change a call.
 
 ## 0.1.0 — From an image to a texture ✅
 
@@ -118,45 +123,91 @@ it yet** in the versions that are released, 2.0.0 and 2.4.1. What they have to c
       [ADR 0024](../adr/0024-times-say-when-to-look.md)). What kiran has to do to show them is a [request](requests/kiran-2.0.0.md) with patches (2026-12-31).
 - [x] **Release 0.6.0** (2026-12-31)
 
-**Left for others**, and nothing here waits for it:
+**Left for others.** 0.7.0 and 0.8.0 don't wait for it, 0.9.0 does:
 
 - [ ] **soorat**: T4, a KTX2 file as a picture of a material
-- [ ] **kiran**: K1, a picture is read again; after T4 K2, a KTX2 file is a picture; and K4, normals and roughness in a level
-- [ ] Then here: the patches leave the gate (W9), and the scene is tried with the releases alone
+- [ ] **kiran**: K1, a picture is read again; after T4 K2, a KTX2 file is a picture; and K4, normals and roughness in a level. All of it is in its roadmap under 2.4.0
 
-## 0.9.0 — Hardening
+## 0.7.0 — For those who use it
 
-- [ ] **9.0 The scene with released versions.** Once kiran and soorat have their halves of 0.6.0, `scripts/engine.sh` runs without patches.
-- [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.cyml`, and of the reports. Whatever is to change changes here, with a guide for projects
-      from before.
-- [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It
-      goes when mabda has an effort for BC7 (T1) and the maintainer has moved the pin.
-- [ ] **9.3 The hardening pass** (P(-1)): what is [worked around](plan.md#worked-around-to-be-repaired-later) is gone or still has its reason; cleanliness, tests, benchmarks before and after, dead code.
-- [ ] **9.4 Security audit** in `docs/audit/`: images, `hada.cyml`, `hada.state`, command lines, and what 5.2 decided about programs. Rules and states get fuzzers of
-      their own, as images have one.
-- [ ] **9.5 Documents**: every public function, and the guides read against the code.
+*Done when* whoever writes a game finds every call on one page, and can tell which hada they have.
+
+- [ ] **9.1 The requests to mabda are filed**, checked against its newest version first. They come first, as it needs time for them: an effort for BC7 (T1), if possible without state in globals
+      (T1b), and the compressors as a bundle of their own (T2). Those to cyrius are [collected](#when-the-pin-of-cyrius-moves).
+- [ ] **9.2 `hada version`.** The command can't say which one it is, and a release has it for three platforms now.
+- [ ] **9.3 A reference**: every public call, record, enum and constant on a page, made by a script from the comments in the code, and the gate says when it is out of date. Of 145 calls 86 are in no
+      guide (2026-12-31).
+- [ ] **9.4 The guides read against the code**, and what none of them shows yet: atlases, packed maps, checks and rules from another program.
+      And what a program for Windows has to know that calls hada from a callback (W1).
+- [ ] **Release 0.7.0**
+
+## 0.8.0 — Hardening
+
+*Done when* the gate tries everything that reads a stranger's file with damaged ones, the audit has no open finding, and every platform is a real one.
+
+- [ ] **10.1 Fuzzers for rules and states**, as images have one. A throwaway one found nothing in 1.5 million rounds (2026-12-31). It wasn't in the gate, and the folders and programs that rules name
+      weren't in it.
+- [ ] **10.2 Real machines.** hada has run on aarch64 and Windows only by qemu and wine, and its releases have a command for both. In CI the suites run on a real aarch64, and programs for
+      Windows are built on Linux and run on a real Windows, as katachi's are. Two things are tried there for the first time: the 35 checks that qemu leaves out, and the time of a file on
+      Windows, which is asked for by a number of cyrius' own (W8).
+- [ ] **10.3 Benchmarks are recorded** for each release in a file that can be compared, with the machine and its load. Until now they are single measurements in [state.md](state.md#speed).
+- [ ] **10.4 The hardening pass** (P(-1)): what is [worked around](plan.md#worked-around-to-be-repaired-later) is gone or still has its reason; cleanliness, tests, benchmarks before and after,
+      dead code. Listing a folder leaves no memory behind any more (W7), which hada can do by itself.
+- [ ] **10.5 Security audit** in `docs/audit/`: images, `hada.cyml`, `hada.state`, command lines, what 5.2 decided about programs, and what an engine hands to `hada_convert`.
+- [ ] **Release 0.8.0**
+
+## 0.9.0 — Freeze
+
+It waits for T4 in soorat, and for K1 and K2 in kiran.
+
+*Done when* a scene in kiran shows hada's files with released versions alone, and every name is the one that it keeps.
+
+- [ ] **11.1 What kiran and soorat bring up is repaired**, and the scene is tried without patches: they leave `scripts/engine.sh` and the gate (W9).
+- [ ] **11.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so a new version of mabda can break it. 4.5.8 still has them. It goes
+      when mabda has an effort for BC7 (T1) and the maintainer has moved the pin.
+- [ ] **11.3 Names and shapes are settled**: those of the calls, the records, the keys of `hada.cyml`, the commands, the reports and the state. The proposals come as one list, and the maintainer
+      decides. Whatever is to change changes here, with a guide for projects from before, and from then on the gate names whatever is gone or has changed. Known so far: `processes` that are
+      threads ([ADR 0021](../adr/0021-small-first-in-threads.md)), and records that have to be cleared by hand, such as `HadaHow`, which got more fields in three of six releases.
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
 
 What is marked with ° holds today and has to stay so.
 
-- [ ] Every public function documented and tested. The suites run 80 % of the functions or more, by `cyrius coverage --exec` ° (95 % on 2026-12-28)
-- [ ] The same bytes for every sample on three targets, in CI °
+- [ ] Every public function on a page of the reference, and tested. The suites run 80 % of the functions or more, by `cyrius coverage --exec` ° (140 of 145, 96 %, on 2026-12-31)
+- [ ] The same bytes for every sample on three targets, in CI °, on real machines
 - [ ] Every file accepted by Khronos's validator, in CI °
 - [ ] A limit in dB for every format and effort, held by the gate °
 - [ ] Every texture that is computed here repeats without a seam, held by the gate °
-- [ ] Hostile images °, rules and states fuzzed
-- [ ] Benchmarks recorded for every release
-- [ ] Two users: katachi °, and kiran or the frontend
-- [ ] The security audit has no open finding
+- [ ] Hostile images °, rules and states fuzzed in the gate
+- [ ] Benchmarks recorded for every release since 0.8.0
+- [ ] Two users: katachi °, and a release of kiran that shows a KTX2 file made here, or the frontend
+- [ ] The gate changes no other project, and hada calls nothing from the inside of one
+- [ ] The security audit has no open finding, also for what came after it
 - [ ] From here on a call, a key in `hada.cyml` or a command doesn't change its meaning without 2.0.0. The bytes of a texture may, as better compressors come, but
       never without a line in the CHANGELOG
 
 ## For every release
 
 - **The pins stay**: cyrius and the libraries keep their versions until the maintainer moves them, for all projects together. No phase moves one by itself.
-- It is tried from a fresh project through a tag in a clone before it is tagged, and from GitHub afterwards.
+- **cyrius stays at 6.7.24** (the maintainer, 2026-12-31), and sigil at 3.14.9, which comes with it. What is worked around because of either stays so: W1, W8 and W10 in the
+  [plan](plan.md#worked-around-to-be-repaired-later).
+- **What is found in cyrius is collected** in the next section and not filed one by one.
+- It is tried from a fresh project through a tag in a clone before it is tagged, and from GitHub afterwards, with the files that are published there.
+- It is tagged once CI is green on `main`.
+
+## When the pin of cyrius moves
+
+No release waits for this. What hada finds in the language, its standard library or its tools is kept here, and goes to cyrius in one sweep once the maintainer moves the pin (decided on
+2026-12-31). Each item is tried again with the cyrius of that day first: some will have been repaired by then, as T8 was.
+
+- [ ] **T6**: ending a program that `exec_feed` has started, from another thread. Open in 6.8.7
+- [ ] **T7**: the time of a file on Windows, for which `xstat` has no answer. Open in 6.8.7. Once it has one, `src/watch.cyr` needs no number of cyrius' own any more (W8)
+
+And here, with the new pin:
+
+- [ ] sigil 3.14.10 or later, which comes with cyrius from 6.8.0 on. Programs for Windows can then call hada from a callback (W1), and the guide no longer warns of it
+- [ ] `flock` leaves the gate, as several `cyrius deps` can run at once since 6.8.0 (T8, W10)
 
 ## When somebody asks for it
 

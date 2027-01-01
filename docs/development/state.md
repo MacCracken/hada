@@ -44,7 +44,8 @@
 - **Phase 8.3 is done as far as hada goes**: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)). What kiran
   has to do to show it is a [request](requests/kiran-2.0.0.md) with patches.
 - **M8 is done**, hada's half of it. Released kiran and soorat show no KTX2 file yet; with the changes in copies of them a scene shows a wall with its bumps, and an image that changes.
-- **Next: 0.9.0, hardening** ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
+- **Next: 0.7.0, for those who use it**: the requests to mabda, `hada version` and a reference. Then 0.8.0, hardening, and 0.9.0, the freeze, once kiran and soorat show hada's files
+  ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
 
 ## Toolchain
 

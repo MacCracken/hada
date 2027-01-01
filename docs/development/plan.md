@@ -129,23 +129,24 @@ Beyond the questions: a computed image as PNG, and its BC7 file with every mipma
 ## 5. Requests to other projects
 
 Each is checked against the target's issues first. T4 is filed, with its code and files to test against; what kiran has to do is a
-[request](requests/kiran-2.0.0.md) with patches.
+[request](requests/kiran-2.0.0.md) with patches. Those to mabda are filed in phase 9.1. Those to cyrius are
+collected until its pin moves, and go there in one sweep ([roadmap](roadmap.md#when-the-pin-of-cyrius-moves)).
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
-| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 9.2 |
+| T1 | mabda | **An effort for BC7**: `mabda_bc7_encode` with the few modes that matter most (6, 5, 4, and mode 1 or 7 with the two best partitions where a block is still off). Measured in [ADR 0004](../adr/0004-bc-formats-and-three-efforts.md) | worked around: `src/bc7.cyr` calls internal functions of the pinned version, until phase 11.2 |
 | T1b | mabda | **BC7 without state in globals**, so that threads can share the work | nothing yet, processes do |
 | T2 | mabda | **The compressors as a bundle of their own.** They need no graphics card, and the whole bundle has 2.7 MB | M1, worked around |
 | T3 | soorat | **More maps on a static mesh.** It took a color map only (L5 in [katachi's plan](https://github.com/MacCracken/katachi/blob/main/docs/development/plan.md)) | **done in soorat 2.1.2**: `SrModelPipeline`'s materials take five pictures, and kiran 2.0.0 draws with them |
 | T4 | soorat | **KTX2 as a material's texture**, and the third part of a normal, which BC5 leaves out. Filed on 2026-12-31 as `docs/development/issues/2026-12-31-ktx2-pictures-for-a-material.md` there, open in 2.4.1. Tried as [soorat-2.4.1-ktx2.patch](requests/soorat-2.4.1-ktx2.patch) | M8 on the screen |
 | T5 | chitra | **PNG with 16 bits a channel kept**, as a choice | done in chitra 1.5.0 and used since 6.4 |
-| T6 | cyrius | **Ending a program that `exec_feed` has started**, when another thread says so | stopping a build in the middle of a computed texture; it is waited for |
+| T6 | cyrius | **Ending a program that `exec_feed` has started**, when another thread says so. Still open in 6.8.7 (read on 2026-12-31): it gives no number of the program, and ends one only when its time is up | stopping a build in the middle of a computed texture; it is waited for |
 | K1 | kiran | **A picture is read again** when its file has changed. Needs nothing else ([request](requests/kiran-2.0.0.md)) | M8 on the screen |
 | K2 | kiran | **A KTX2 file is a picture** on the shelf and on the card. After T4 | M8 on the screen |
 | K3 | kiran | **Its two steps done by hada**, if kiran is to do them itself. A game can today | nothing |
 | K4 | kiran | **Normals and packed roughness in a level's `material`**, whose names the maintainer chooses | bumps without a model's file or code |
-| T7 | cyrius | **A file's time on Windows.** `xstat` has no answer there, as `GetFileAttributesExW` isn't wired | worked around: W8 |
-| T8 | cyrius | **Two `cyrius deps` at once.** When both clone the same release into `~/.cyrius/deps`, one of them finds half of it, says that its object store is broken, and fails. Seen on GitHub with an empty cache, and again here (2026-12-31) | worked around: W10 |
+| T7 | cyrius | **A file's time on Windows.** `xstat` always answers -1 there, as `GetFileAttributesExW` isn't wired. Still so in 6.8.7 (read on 2026-12-31), which gives "no consumer" as the reason: hada is one | worked around: W8 |
+| T8 | cyrius | **Two `cyrius deps` at once.** When both clone the same release into `~/.cyrius/deps`, one of them finds half of it and fails | **done in cyrius 6.8.0** (2026-12-21), which kana had asked for. With 6.7.24 it is worked around: W10 |
 
 ### Worked around, to be repaired later
 
@@ -153,15 +154,15 @@ All of it works today. A repair that needs another version of a library waits un
 
 | # | What | Where | Repaired when |
 |---|---|---|---|
-| W1 | **sigil stays at 3.14.9**, the version that cyrius 6.7.24 ships; 0.2.0 was released with 3.16.2, which belongs to cyrius 6.8. On Windows, 3.14.9's SHA-256 changes registers (rdi, rsi, xmm6, xmm7) that a caller written in C expects back. The command never meets that. A Windows program that calls hada from a callback, such as a window's, may | `cyrius.cyml` | the pins move; sigil repaired it in 3.14.10 |
-| W2 | **Four functions from the inside of mabda** make BC7 fast: `_bc7_init`, `_bc7_cand`, `_bc7_part_errs`, `_bc7_top_parts` | `src/bc7.cyr`, `src/blocks.cyr` | T1, phase 9.2 |
+| W1 | **sigil stays at 3.14.9**, the version that cyrius 6.7.24 ships; 0.2.0 was released with 3.16.2, which belongs to cyrius 6.8. On Windows, 3.14.9's SHA-256 changes registers (rdi, rsi, xmm6, xmm7) that a caller written in C expects back. The command never meets that. A Windows program that calls hada from a callback, such as a window's, may | `cyrius.cyml` | the pin of cyrius moves to 6.8.0 or later, which comes with sigil 3.14.10. Until then it stays (the maintainer, 2026-12-31) |
+| W2 | **Four functions from the inside of mabda** make BC7 fast: `_bc7_init`, `_bc7_cand`, `_bc7_part_errs`, `_bc7_top_parts` | `src/bc7.cyr`, `src/blocks.cyr` | T1, phase 11.2 |
 | W3 | **Processes in place of threads** for compressing, as mabda's BC7 keeps its state in globals. Windows has no such processes, so one does all of that there. Computed textures have threads since 7.2 | `src/share.cyr` | T1b |
 | W4 | **All of mabda is built in** for its compressors. The gate leaves out its warnings about graphics calls that Windows doesn't have | `cyrius.cyml`, `scripts/gates.sh` | T2 |
 | W5 | **The gate leaves out one more warning**: the libraries' tables take 144 KB, more than cyrius advises | `scripts/gates.sh` | T2, for the most part |
-| W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | cyrius lists a folder with an allocator of the caller, as it does elsewhere with `_a` |
-| W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7 |
+| W7 | **Listing a folder leaves memory behind**: `dir_walk_checked` and the like take it where nothing is freed, about 0.2 kB for each image and build. Only a program that builds again and again notices | `src/folder.cyr` | phase 10.4, here: `dir_list_into`, which cyrius 6.7.24 has and `src/watch.cyr` uses, leaves nothing behind |
+| W8 | **`FindFirstFileW` by its number**, for the time and size of a file on Windows, as cyrius' own `lib/fs_win.cyr` calls it. The number belongs to the toolchain and could change with it; the tests under Wine would show that | `src/watch.cyr` | T7, once the pin of cyrius moves |
 | W9 | **The gate changes kiran and soorat**: its parts `shelf` and `scene` take their releases and put the code in that hada asks for | `scripts/engine.sh`, `docs/development/requests/` | both are released with K1, K2 and T4 |
-| W10 | **The gate's parts take releases one after the other**, with `flock` around `cyrius deps` | `scripts/gates.sh`, `scripts/engine.sh` | T8 |
+| W10 | **The gate's parts take releases one after the other**, with `flock` around `cyrius deps` | `scripts/gates.sh`, `scripts/engine.sh` | the pin of cyrius moves to 6.8.0 or later (T8) |
 
 ---
 
