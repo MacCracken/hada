@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
+In the engine, hada's half of it: a game with kiran 2.0.0 can prepare its images by kiran's own list of steps, and build again while it runs. kiran and soorat can't show a KTX2 file
+yet. What they have to change is written down with its code, and with it a scene in kiran shows hada's files with their bumps.
+
 ### Added
 - **`hada_convert`** and **`hada_how_asked`** — from the bytes of an image to those of a KTX2 file, as an engine asks for it: a format by its name, a quality from 0 to 100, with or
   without smaller copies. Below 50 it is a draft, from 95 on best. A format that can't hold a picture gives way to one that can ([guide](docs/guides/in-an-engine.md),

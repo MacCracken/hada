@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-29
+**Last updated**: 2026-12-31
 
 ## Version
 
-**0.5.1**, released on 2026-12-29, as 0.5.0, 0.4.0 and 0.3.0 were. 0.1.0 and 0.2.0 are from the day before.
+**0.6.0**, released on 2026-12-31. 0.3.0 to 0.5.1 are from 2026-12-29, 0.1.0 and 0.2.0 from the day before that.
 
 ## Where it stands
 
@@ -39,9 +39,12 @@
 - **Phase 6.4 is done**: a normal map from a PNG with 16 bits a channel uses them all.
 - **M7 is done**, hada's half of it. That the surface follows on the model is for the frontend to show.
 - **The rules are CYML or TOML** since 0.5.1: `hada.cyml`, or `hada.toml` when there is none.
-- **Phase 8.3 is half done**, not released yet: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)).
-  Loading it is kiran's half.
-- **Next: the rest of 0.6.0, in the engine.** 8.1 waits for phase 5.4 of kiran's port, which is at 1.3; 8.2 is work in soorat and waits for nothing. 7.5, a texture as a list of steps, comes with the window ([roadmap](roadmap.md)).
+- **Phase 8.1 is done**: a game with kiran 2.0.0 prepares its images by kiran's list of steps, done by `hada_convert` ([guide](../guides/in-an-engine.md)).
+- **Phase 8.2 is done as far as hada goes**: that soorat takes a KTX2 file is an issue there (T4), with its code and nine files to test against.
+- **Phase 8.3 is done as far as hada goes**: `hada_build_follow` makes a changed image again while a program runs ([guide](../guides/a-whole-folder.md#while-the-program-runs)). What kiran
+  has to do to show it is a [request](requests/kiran-2.0.0.md) with patches.
+- **M8 is done**, hada's half of it. Released kiran and soorat show no KTX2 file yet; with the changes in copies of them a scene shows a wall with its bumps, and an image that changes.
+- **Next: 0.9.0, hardening** ([roadmap](roadmap.md)). 7.5, a texture as a list of steps, comes with the window.
 
 ## Toolchain
 
@@ -49,7 +52,9 @@
 
 ## Tests
 
-- 19 suites with 1265 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- 20 suites with 1321 checks, run on x86_64, aarch64 (qemu) and Windows (wine). Under qemu 35 are left out: one program can't start another there
+- a game with kiran's released bundle and its list of steps, as the guide shows it, on the same three
+- kiran's shelf and a scene of kiran's on the graphics card, with what hada asks kiran and soorat to change. Tried on 2026-12-31 on a Radeon and with Mesa's software driver
 - the mipmaps of 64 images, 29 KTX2 files, a PNG and a source file, the same bytes on all three. Khronos's `ktx validate` 4.4.2 accepts the files without a warning
 - the same files drawn on a graphics card, or by Mesa's software driver, and compared with the images. Both were tried on 2026-12-28. In the meantime threads
   make a texture, as in a window (2026-12-29)
@@ -82,6 +87,9 @@ One step of a slider in another program, on 2026-12-29 at a load of about 25: th
 A window that calls `hada_texture_follow` every 16 ms gets new small maps in every second picture while a slider moves (cloth: every third or fourth), and those at full size 0.2 to
 0.4 s after it rests (cloth: 0.6 to 0.9 s). A call takes 0.03 to 0.25 ms on average and 1 to 3 ms at most, on 2026-12-29 at a load of 4 to 8. Under Wine it is much the same.
 
+From an image in memory to BC7 with every mipmap, eight processes, oak and stone of 1024 × 1024 at a load of 4 to 6 (2026-12-31): 0.5 to 0.7 s as a draft, 0.7 to 1.0 s normal, 8.4 to
+8.5 s best. Reading the PNG isn't in that.
+
 Oak with all its maps at 1024 × 1024, at a load of 14: 1.4 s as PNG, 4.4 s as KTX2 with eight processes; 3.2 s and 27 s with one. A draft takes 2.5 s and 15 s,
 nearly all of it for the normal map, as BC5 knows no efforts.
 
@@ -98,5 +106,6 @@ nearly all of it for the normal map, as BC5 knows no efforts.
 
 ## Users
 
+- kiran: none yet. Its 2.0.0 has hada named for two steps and does nothing in them; a game can use both together (since 0.6.0)
 - katachi: the oak and the cloth of its stool, as six PNG files in its `examples/textures/` ([ADR 0007](../adr/0007-katachi-first.md)). It holds the files and doesn't
   depend on hada. The gate keeps their digests, so a change to them shows here

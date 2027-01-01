@@ -4,7 +4,7 @@
 > [plan](plan.md) has the reasons and the measurements; [`state.md`](state.md) says where it stands.
 
 **The goal**: every texture of a game, painted or computed, comes out right from one build, and the same library stands under kiran and under the frontend for
-modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The kiran port keeps priority over all of this.
+modeling that [katachi](https://github.com/MacCracken/katachi) is made for.
 
 | Release | Theme | Milestone | State |
 |---|---|---|---|
@@ -15,7 +15,7 @@ modeling that [katachi](https://github.com/MacCracken/katachi) is made for. The 
 | **0.4.0** | More surfaces | M6 | released 2026-12-29 |
 | **0.5.0** | Ready for the frontend | M7, hada's half | released 2026-12-29 |
 | **0.5.1** | Rules in CYML too | | released 2026-12-29 |
-| **0.6.0** | In the engine | M8 | after kiran's port |
+| **0.6.0** | In the engine | M8, hada's half | released 2026-12-31 |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -102,23 +102,31 @@ window itself is still to show it. Until then a program without a window stands 
 Not in a release yet: **7.5 A texture as a list of steps**, which 7.4 decided: its file, reading and computing it, writing it out as a program, and a fuzzer. It comes when the
 window does.
 
-## 0.6.0 — In the engine (M8)
+## 0.6.0 — In the engine (M8, hada's half) ✅
 
-It waits for kiran's port, and for nothing before it but 7.3. When the port is done earlier, this release comes earlier.
+kiran's port is done: kiran 2.0.0 is out since 2026-12-31.
 
-*Done when* a scene in kiran shows a KTX2 file made here with its bumps, and an image that is changed while the game runs is seen in it.
+*Done when* a scene in kiran shows a KTX2 file made here with its bumps, and an image that is changed while the game runs is seen in it. **hada's half is there; kiran and soorat can't do
+it yet** in the versions that are released, 2.0.0 and 2.4.1. What they have to change is written and tried: with it in copies of their releases the scene does both, and the gate holds that.
 
-- [ ] **8.1 kiran's steps.** `CompressTexture` and `GenerateMipmaps` only write a line into a log, and the port keeps it so. Now they call hada. How kiran's quality from
-      0 to 100 becomes one of three efforts is decided here.
-- [ ] **8.2 On the screen.** soorat takes a KTX2 file for a material (T4), with normals, roughness and metalness (T3). It works out the third part of a normal, which
-      BC5 leaves out.
-- [ ] **8.3 New files while the game runs**: a changed image is made again, and kiran loads it. **hada's half is done** (2026-12-29), as it needs nothing from kiran:
-      `hada_build_follow` builds again when something changes, and says which files are new ([ADR 0024](../adr/0024-times-say-when-to-look.md)). Loading them waits for the port's
-      phases 4.3 and 5.4.
-- [ ] **Release 0.6.0**
+- [x] **8.1 kiran's steps** (2026-12-31). `CompressTexture` and `GenerateMipmaps` only write a line into a log in kiran 2.0.0. `hada_convert` does both, and a game can put it in their place
+      today ([guide](../guides/in-an-engine.md)). A quality below 50 is a draft, from 95 on best ([ADR 0025](../adr/0025-an-engine-asks-in-its-own-words.md)). Files of solid colors say so,
+      as an engine has to know what one can see through ([ADR 0026](../adr/0026-solid-colors-say-so.md)).
+- [x] **8.2 On the screen, hada's part** (2026-12-31). soorat's materials take normals, roughness and metalness since 2.1.2 (T3). That it takes a KTX2 file, and works out the third part of
+      a normal, which BC5 leaves out, is an issue there with its code and nine files to test against (T4).
+- [x] **8.3 New files while the game runs, hada's part**: `hada_build_follow` builds again when something changes, and says which files are new (2026-12-29,
+      [ADR 0024](../adr/0024-times-say-when-to-look.md)). What kiran has to do to show them is a [request](requests/kiran-2.0.0.md) with patches (2026-12-31).
+- [x] **Release 0.6.0** (2026-12-31)
+
+**Left for others**, and nothing here waits for it:
+
+- [ ] **soorat**: T4, a KTX2 file as a picture of a material
+- [ ] **kiran**: K1, a picture is read again; after T4 K2, a KTX2 file is a picture; and K4, normals and roughness in a level
+- [ ] Then here: the patches leave the gate (W9), and the scene is tried with the releases alone
 
 ## 0.9.0 — Hardening
 
+- [ ] **9.0 The scene with released versions.** Once kiran and soorat have their halves of 0.6.0, `scripts/engine.sh` runs without patches.
 - [ ] **9.1 Names and shapes are settled**: those of the calls, of `hada.cyml`, and of the reports. Whatever is to change changes here, with a guide for projects
       from before.
 - [ ] **9.2 Nothing from the inside of another library.** `src/bc7.cyr` calls functions of mabda that are not public, so every new version of mabda can break it. It

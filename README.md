@@ -3,7 +3,7 @@
 **hada** (肌, Japanese: skin, the surface of a thing) is a [Cyrius](https://github.com/MacCracken/cyrius) library and command that turn painted or
 computed images into the textures a game loads: with mipmaps, compressed for the graphics card, and checked.
 
-> **Status: 0.5.1.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
+> **Status: 0.6.0.** Colors, normal maps, roughness with metalness, heights and masks work, from the command and as a library, and normal maps
 > from heights. Images are checked and textures computed, and one build makes a whole folder by rules: images, packed maps, atlases and computed textures.
 > A window can follow all of it: textures change while a slider moves, and a build says how far it is
 > ([roadmap](docs/development/roadmap.md)). Names may still change before 1.0.
@@ -93,7 +93,7 @@ In the `cyrius.cyml` of your project:
 ```cyml
 [deps.hada]
 git = "https://github.com/MacCracken/hada.git"
-tag = "0.5.1"
+tag = "0.6.0"
 modules = ["dist/hada.cyr"]
 ```
 
@@ -117,6 +117,9 @@ hada_bytes_drop(&file);
 hada_mipmaps_drop(&m);
 hada_image_drop(&im);
 ```
+
+A game with [kiran](https://github.com/MacCracken/kiran) can prepare its images with `hada_convert`, from bytes to bytes, as kiran's list of steps says, and build again while it runs:
+[Textures in kiran](docs/guides/in-an-engine.md).
 
 ## Who does what
 
